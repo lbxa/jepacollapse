@@ -47,15 +47,31 @@ def _append_result(path, row):
         writer.writerow(row)
 
 
+def previous_result(path, run_id):
+    """Read the last recorded attempt, including work after the last checkpoint."""
+    if not path or not Path(path).is_file():
+        return None
+    with Path(path).open(newline="") as file:
+        fcntl.flock(file, fcntl.LOCK_SH)
+        previous = None
+        for row in csv.DictReader(file, delimiter="\t"):
+            if row["run_id"] == run_id:
+                previous = row
+        return previous
+
+
 class EvaluationHarness:
-    def __init__(self, cfg, architecture, model, *, predictor=None, run=None):
+    def __init__(self, cfg, architecture, model, *, predictor=None, run=None, resume=None):
+        resume = resume or {}
         self.cfg = cfg
         self.architecture = architecture
         self.model = model
         self.predictor = predictor
         self.device = next(model.parameters()).device
         self.run = run
-        self.run_id = run.id if run is not None else uuid4().hex[:12]
+        self.run_id = run.id if run is not None else (cfg.get("run_id") or resume.get("run_id") or uuid4().hex[:12])
+        if resume and self.run_id != resume["run_id"]:
+            raise ValueError("The checkpoint belongs to a different run.")
         self.output = Path(cfg.out_path) / "probes" / self.run_id
         self.probe_every = cfg.train.get("probe_every")
         collapse_every = cfg.train.get("collapse_every")
@@ -65,24 +81,37 @@ class EvaluationHarness:
             if interval is not None and (type(interval) is not int or interval < 1):
                 extra = "'probes', " if key == "collapse_every" else ""
                 raise ValueError(f"train.{key} must be {extra}a positive integer or null.")
-        self.steps = 0
-        self.last_probe_step = None
-        self.total_eval_seconds = 0.
-        self.best = {}
-        self.best_mean_mse = float("inf")
+        self.steps = resume.get("steps", 0)
+        self.last_probe_step = resume.get("last_probe_step")
+        self.total_eval_seconds = resume.get("total_eval_seconds", 0.)
+        self.best = resume.get("best", {})
+        self.best_mean_mse = resume.get("best_mean_mse", float("inf"))
+        self.previous_totals = resume.get("totals", {})
         self.world_size = dist.get_world_size() if dist.is_initialized() else 1
         self.primary = self.world_size == 1 or dist.get_rank() == 0
+
+    def state_dict(self):
+        """Save evaluation progress alongside a trainer checkpoint."""
+        peak = torch.cuda.max_memory_allocated(self.device) if self.device.type == "cuda" else 0
+        return {
+            "run_id": self.run_id, "steps": self.steps, "last_probe_step": self.last_probe_step,
+            "total_eval_seconds": self.total_eval_seconds, "best": self.best,
+            "best_mean_mse": self.best_mean_mse, "totals": self.tracker.totals(peak),
+        }
 
     @contextmanager
     def training(self, optimizer, *, total_steps=None):
         """Count actual optimizer updates, including across epoch boundaries."""
         self.total_steps = total_steps
         self.tracker = TrainingMetrics(self.cfg, self.architecture, optimizer, self.run)
+        # W&B and the local checkpoint can each be ahead of the other.
+        for key, value in self.previous_totals.items():
+            self.tracker.previous[key] = max(self.tracker.previous.get(key, 0), value)
         self.evaluate = self.cfg.dataset.name == "active_matter" and bool(self.cfg.get("results_path"))
         status = "failed"
         hook = optimizer.register_step_post_hook(self._after_step)
         try:
-            if self.evaluate and self.collapse_every:
+            if self.evaluate and self.collapse_every and not self.steps:
                 self._evaluate(probes=False, diagnostics=True)
             yield self
             if not self.evaluate:
@@ -157,10 +186,14 @@ class EvaluationHarness:
         now = monotonic()
         self.total_eval_seconds += now - start
         metrics["compute/eval_seconds"] = now - start
-        metrics["compute/eval_fraction"] = self.total_eval_seconds / (now - self.tracker.started)
+        elapsed = now - self.tracker.started + 60 * self.tracker.previous.get("wall_minutes", 0)
+        metrics["compute/eval_fraction"] = self.total_eval_seconds / elapsed
         print(f"Step {self.steps} evaluation took {now - start:.1f}s "
               f"({metrics['compute/eval_fraction']:.1%} of run time so far)")
-        with (self.output / "evaluations.jsonl").open("a") as history:
+        # A restart can replay a final evaluation before its results row was committed.
+        final_only = not self.probe_every and not self.collapse_every
+        mode = "w" if final_only and self.cfg.train.get("restart_every") else "a"
+        with (self.output / "evaluations.jsonl").open(mode) as history:
             history.write(json.dumps(metrics, allow_nan=False) + "\n")
         if self.run is not None:
             self.run.log(metrics)

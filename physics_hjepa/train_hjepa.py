@@ -1,6 +1,7 @@
 """Train H-JEPA on contiguous Active Matter clips."""
 
 import argparse
+from itertools import islice
 from math import ceil, prod
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from eval.embeddings import check_embedding_dim
-from eval.harness import EvaluationHarness
+from eval.harness import EvaluationHarness, previous_result
 from eval.tracking import training_run
 from physics_jepa.data import get_dataset
 from physics_jepa.utils.hydra import compose
@@ -28,6 +29,13 @@ def probe_shape(cfg, resolution):
         shape = readout.shape[1:]
     check_embedding_dim(prod(shape))
     return tuple(shape)
+
+
+def _save(path, state):
+    # A killed writer must leave the last complete checkpoint available.
+    temporary = path.with_suffix(".tmp")
+    torch.save(state, temporary)
+    temporary.replace(path)
 
 
 def train(cfg, *, check_config=False):
@@ -59,18 +67,68 @@ def train(cfg, *, check_config=False):
     )
     output = Path(cfg.out_path)
     output.mkdir(parents=True, exist_ok=True)
+    interval = settings.get("restart_every")
+    if interval is not None and (type(interval) is not int or interval < 1):
+        raise ValueError("train.restart_every must be a positive integer or null.")
+    restart = output / "restart.pt"
+    state = {}
+    if interval and restart.is_file():
+        # Keep RNG and sampler states on CPU. load_state_dict places parameters and
+        # optimizer buffers on the current allocation's device.
+        state = torch.load(restart, map_location="cpu", weights_only=True)
+        if state["config"] != OmegaConf.to_container(cfg, resolve=True) or state["windows"] != dataset.index:
+            raise ValueError(f"Configuration or training windows changed since {restart}.")
+        evaluation = state["evaluation"]
+        previous = previous_result(cfg.get("results_path"), evaluation["run_id"])
+        if previous:
+            if previous["status"] in ("completed", "collapsed"):
+                print(f"Skipping finished run {evaluation['run_id']}")
+                return
+            for key, value in evaluation["totals"].items():
+                evaluation["totals"][key] = max(value, float(previous[key]))
+        model.load_state_dict(state.pop("model"))
+        optimizer.load_state_dict(state.pop("optimizer"))
+        scheduler.load_state_dict(state["scheduler"])
+        loader.generator.set_state(state["shuffle"])
+
     with training_run(cfg) as run:
-        harness = EvaluationHarness(cfg, "hjepa", model, run=run)
+        harness = EvaluationHarness(cfg, "hjepa", model, run=run, resume=state.get("evaluation"))
         with harness.training(optimizer, total_steps=updates * settings.num_epochs):
+            if state:
+                torch.set_rng_state(state["cpu_rng"])
+                if state["cuda_rng"] is not None:
+                    torch.cuda.set_rng_state(state["cuda_rng"], harness.device)
+                print(f"Resuming {restart} after optimizer update {harness.steps}")
             _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness)
 
 
 def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness):
     settings = cfg.train
-    for epoch in range(settings.num_epochs):
+    interval = settings.get("restart_every")
+    config = OmegaConf.to_container(cfg, resolve=True)
+
+    def save_restart(shuffle_state):
+        _save(output / "restart.pt", {
+            "config": config, "windows": loader.dataset.index,
+            "model": model.state_dict(), "optimizer": optimizer.state_dict(),
+            "scheduler": scheduler.state_dict(), "evaluation": harness.state_dict(),
+            "shuffle": shuffle_state, "cpu_rng": torch.get_rng_state(),
+            "cuda_rng": torch.cuda.get_rng_state(harness.device) if harness.device.type == "cuda" else None,
+        })
+
+    updates = ceil(len(loader) / settings.accumulation)
+    first_epoch, completed = divmod(harness.steps, updates)
+    for epoch in range(first_epoch, settings.num_epochs):
         harness.tracker.begin_epoch(epoch + 1)
-        batches = tqdm(loader, desc=f"Epoch {epoch + 1}/{settings.num_epochs}")
-        for i, batch in enumerate(batches):
+        # Replay the epoch permutation, skipping indices before any HDF5 reads.
+        shuffle_state = loader.generator.get_state()
+        start = completed * settings.accumulation if epoch == first_epoch else 0
+        remaining = loader
+        if start:
+            remaining = DataLoader(loader.dataset, batch_sampler=islice(loader.batch_sampler, start, None),
+                                   generator=loader.generator)
+        batches = tqdm(remaining, initial=start, total=len(loader), desc=f"Epoch {epoch + 1}/{settings.num_epochs}")
+        for i, batch in enumerate(batches, start):
             if i % settings.accumulation == 0:
                 # The final update can contain fewer batches.
                 group_size = min(settings.accumulation, len(loader) - i)
@@ -83,10 +141,14 @@ def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness):
                 scheduler.step()
                 optimizer.step()
                 batches.set_postfix(loss=metrics["loss"].item())
+                if interval and harness.steps % interval == 0 and i + 1 < len(loader):
+                    save_restart(shuffle_state)
 
         harness.tracker.end_epoch(harness.steps)
-        torch.save({"config": OmegaConf.to_container(cfg, resolve=True), "model": model.state_dict()},
-                   output / "model.pt")
+        _save(output / "model.pt", {"config": config, "model": model.state_dict()})
+        if interval:
+            # The exhausted sampler now points to the next epoch, including before final probes.
+            save_restart(loader.generator.get_state())
 
 
 def main():

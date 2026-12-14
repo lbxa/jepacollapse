@@ -1,0 +1,13 @@
+defaults:
+  - train_activematter_hjepa
+  - _self_
+  - screen: l1-w2s2c3_l2-w1s2c3
+
+train:
+  seed: 0
+  num_epochs: 2
+  warmup_epochs: 1
+  probe_every: null
+  collapse_every: probes
+
+out_path: ./checkpoints/hjepa_screen/${experiment}

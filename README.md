@@ -36,7 +36,20 @@ source .venv/bin/activate
 
 ### Environment setup
 
-Set `THE_WELL_DATA_DIR` to the directory containing [The Well](https://github.com/PolymathicAI/the_well) datasets. The reference shell scripts also source `scripts/env_setup.sh`.
+The launchers source [scripts/env_setup.sh](scripts/env_setup.sh). On Burst,
+`THE_WELL_DATA_DIR` defaults to `/scratch/$USER`. For `lc6424` this resolves to
+`/scratch/lc6424`, with shards in `/scratch/lc6424/active_matter/data/{train,valid,test}`.
+To use another location, export `THE_WELL_DATA_DIR` as the parent directory of
+`active_matter` before invoking a launcher or sourcing the script.
+
+For interactive training, export and scoring, run this once per Bash session
+from the checkout. The configuration check reads the training index without
+starting training or logging a W&B run.
+
+```bash
+source scripts/env_setup.sh
+python -m physics_hjepa.train_hjepa configs/train_hjepa_rapid.yaml --check-config
+```
 
 ## Training
 
@@ -109,6 +122,119 @@ python -m physics_hjepa.train_hjepa configs/train_activematter_hjepa.yaml
 Training replaces `model.pt` after each epoch. Set `out_path=...` to keep runs separate.
 See [Experiment tracking](#experiment-tracking) for the metrics and reporting schedule.
 Run the CPU tests with `python -m unittest discover -s tests`.
+
+### H-JEPA screening on NYU Burst
+
+Submit from the repository root on Burst. The jobs request one A100, eight CPUs and
+32 GB of host memory on `c12m85-a100-1` under `ds_ga_1008_002-2026fa`.
+Use `sbatch --account=...` if your allocation differs. The scripts use the
+checkout's `.venv` and load the dataset path automatically.
+
+#### Check training and evaluation
+
+```bash
+sbatch scripts/active_matter/hjepa_smoke.slurm
+```
+
+The [20-minute smoke job](scripts/active_matter/hjepa_smoke.slurm) runs
+`l1-w2s2c11_l2-w1s2c6` at 224 × 224 with both long contexts. It links the first and last HDF5 shards
+from each split into a private directory, trains for one epoch with window
+starts 32 frames apart, and checks for a checkpoint, frozen embeddings,
+collapse diagnostics and a results file. It disables W&B. These subset scores
+only verify execution. The source data and repository results stay untouched.
+Look for `Finished l1-w2s2c11_l2-w1s2c6` in `/scratch/$USER/slurm-hjepa-smoke-<job_id>.out`.
+
+#### Screen the hypotheses
+
+Use your existing W&B login or export `WANDB_API_KEY`. The default destination
+is `noga-nyu/JEPA-anti-collapse`. Use `WANDB_MODE=offline` for a disconnected job.
+Choose **one** submission below. Each runs the requested experiments sequentially
+on one GPU, stopping on the first error or at the eight-hour limit.
+
+```bash
+# Default rapid comparison of the four context combinations
+sbatch scripts/active_matter/hjepa_screen.slurm
+
+# Rapid comparison of all ten runs
+sbatch scripts/active_matter/hjepa_screen.slurm rapid \
+  l1-w2s2c3_l2-w1s2c3 l1-w2s2c3_l2-w1s2c6 l1-w2s2c11_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6 \
+  l1-w2s2c3 l1-w2s2c11 l1-w2s2c3_l2-w1s2c2 l1-w2s2c3_l2-w1s2c5 \
+  l1-w2s2c3_l2-w1s4c3 l1-w6s2c3_l2-w1s4c3
+
+# Standard training density for selected runs
+sbatch scripts/active_matter/hjepa_screen.slurm screen l1-w2s2c3_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
+```
+
+Both schedules use seed 0, two epochs, one warmup epoch, teacher forcing,
+VICReg at every level and one shared final probe and collapse pass.
+[Rapid](configs/train_hjepa_rapid.yaml) spaces **training window starts** eight
+frames apart. [Screen](configs/train_hjepa_screen.yaml) uses every start.
+On the 175-trajectory training set these give 306 and 2,188 optimizer updates
+respectively. Both evaluate every original window and score validation only.
+Compare runs within a schedule. Check measured GPU time before budgeting all ten.
+
+Each [experiment name](configs/screen) records window (`w`), stride (`s`) and
+context (`c`) for each level. For example, `l1-w2s2c3_l2-w1s2c6` uses 2/2/3
+at Level 1 and 1/2/6 at Level 2. Use the same name for the trainer's
+`screen=` override. History is the longest predictor input span in raw frames,
+including any gaps.
+
+| Run | Question | L1 | L2 | L1 history | L2 history |
+|---|---|---|---|---:|---:|
+| `l1-w2s2c3_l2-w1s2c3` | Two-level baseline | 2/2/3 | 1/2/3 | 6 | 10 |
+| `l1-w2s2c3_l2-w1s2c6` | Long upper context | 2/2/3 | 1/2/6 | 6 | 22 |
+| `l1-w2s2c11_l2-w1s2c3` | Long lower context | 2/2/11 | 1/2/3 | 22 | 10 |
+| `l1-w2s2c11_l2-w1s2c6` | Both contexts long | 2/2/11 | 1/2/6 | 22 | 22 |
+| `l1-w2s2c3` | Single level | 2/2/3 | — | 6 | — |
+| `l1-w2s2c11` | Single level, long context | 2/2/11 | — | 22 | — |
+| `l1-w2s2c3_l2-w1s2c2` | Minimal upper context | 2/2/3 | 1/2/2 | 6 | 6 |
+| `l1-w2s2c3_l2-w1s2c5` | Intermediate upper context | 2/2/3 | 1/2/5 | 6 | 18 |
+| `l1-w2s2c3_l2-w1s4c3` | Longer prediction horizon | 2/2/3 | 1/4/3 | 6 | 18 |
+| `l1-w6s2c3_l2-w1s4c3` | Wider lower window | 6/2/3 | 1/4/3 | 10 | 22 |
+
+Check every level for collapse before comparing the two equally weighted
+probe errors. The first four runs vary the upper and lower contexts independently.
+Compare each single-level run with its two-level counterpart at upper context 3
+to test depth. At lower context 3, upper contexts 2, 3, 5 and 6 span increasing
+histories. Increasing upper stride from 2 to 4 doubles the forecast step.
+The wider lower window adds four frames of overlap and exports 768 features
+instead of 1,024, so treat that comparison as exploratory.
+
+Each job writes to `/scratch/$USER/jepacollapse/<mode>/<job_id>/<experiment>/`.
+Set `HJEPA_SCRATCH` to relocate job outputs independently of the dataset. Smoke and rapid jobs keep
+`results.tsv` in their job directory. Standard screens append to the repository
+[results.tsv](results.tsv). The Slurm log, W&B run ID and checkpoint paths
+identify each experiment.
+
+#### Recover an interrupted screen
+
+Only the smoke job sets `--no-requeue`. Rapid and standard screens request
+[`--requeue`](https://slurm.schedmd.com/sbatch.html#OPT_requeue). If Burst
+requeues a job, Slurm starts the script again with the same job ID. The
+launcher skips experiments marked `completed` or `collapsed` in `results.tsv`
+and continues the first unfinished experiment.
+
+If the job times out or fails without being requeued, fix the cause and
+resubmit from the same checkout with the original mode and **original job ID**.
+Replace `12345` with that ID and run the matching command.
+
+```bash
+sbatch scripts/active_matter/hjepa_screen.slurm rapid --resume 12345
+sbatch scripts/active_matter/hjepa_screen.slurm screen --resume 12345
+```
+
+Keep the same scratch root, data and configuration. The launcher reads
+`experiments.txt` from the original job directory and reuses its output paths
+and W&B run IDs. Online W&B runs request resume. Offline logs stay separate.
+Failed and stopped attempts remain in `results.tsv`.
+
+Each screen atomically replaces `restart.pt` every 50 optimizer updates and
+at every epoch boundary, including just before final evaluation. It saves
+model weights, AdamW, the learning-rate schedule, batch order, random
+generator states and evaluation progress. A retry replays work since the
+last save. Before the first save it starts that experiment from scratch.
+If only final evaluation failed, it reruns the probes and collapse checks
+without retraining. Older `model.pt` files lack optimizer state.
 
 ### 1. JEPA pretraining
 
@@ -439,7 +565,7 @@ used for scoring (the flattened final grid for H-JEPA). If every probed checkpoi
 fails the collapse check, record `collapsed`, leave the four checkpoint
 fields blank and keep the evaluation history for analysis.
 
-1. `run_id` — W&B run ID when available, otherwise a locally generated ID
+1. `run_id` — W&B run ID when available, otherwise the launcher's ID or a locally generated ID
 2. `author` — quota owner supplied with `+author=...`, defaulting to the Slurm user or local login
 3. `model` — model architecture
 4. `regularizer` — anti-collapse criterion

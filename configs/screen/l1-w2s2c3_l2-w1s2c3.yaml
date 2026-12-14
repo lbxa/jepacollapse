@@ -1,0 +1,7 @@
+# @package _global_
+# Two-level baseline
+experiment: l1-w2s2c3_l2-w1s2c3
+model:
+  levels:
+    - {encoder: frame_cnn, window: 2, stride: 2, context: 3, encoder_batch_size: 8, compression: [64, 8]}
+    - {encoder: latent_mlp, window: 1, stride: 2, context: 3, channels: 8, hidden: 384, input_norm: true, dense_readout: true}

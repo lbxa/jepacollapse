@@ -1,5 +1,6 @@
 """Check the video state hierarchy and its training objective."""
 
+from copy import deepcopy
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -47,6 +48,48 @@ class HierarchyTests(unittest.TestCase):
     def compressed_config(*overrides):
         config = Path(__file__).resolve().parents[1] / "configs/train_activematter_hjepa.yaml"
         return compose(str(config), overrides)
+
+    def test_screen_matrix_and_rapid_schedule(self):
+        # Lower window, lower context, upper stride, upper context, history in frames.
+        cases = [
+            (2, 3, 2, 3, [6, 10]), (2, 3, 2, 6, [6, 22]),
+            (2, 11, 2, 3, [22, 10]), (2, 11, 2, 6, [22, 22]),
+            (2, 3, None, None, [6]), (2, 11, None, None, [22]),
+            (2, 3, 2, 2, [6, 6]), (2, 3, 2, 5, [6, 18]),
+            (2, 3, 4, 3, [6, 18]), (6, 3, 4, 3, [10, 22]),
+        ]
+        configs = Path(__file__).resolve().parents[1] / "configs"
+        baseline = self.compressed_config()
+        for window, context, stride, upper_context, histories in cases:
+            label = f"l1-w{window}s2c{context}"
+            if stride is not None:
+                label += f"_l2-w1s{stride}c{upper_context}"
+            with self.subTest(label=label):
+                cfg = compose(str(configs / "train_hjepa_screen.yaml"), [f"screen={label}"])
+                rapid = compose(str(configs / "train_hjepa_rapid.yaml"), [f"screen={label}"])
+                self.assertEqual((cfg.experiment, rapid.experiment), (label, label))
+                self.assertEqual((Path(cfg.out_path).name, Path(rapid.out_path).name), (label, label))
+                self.assertEqual((cfg.dataset.offset, rapid.dataset.offset), (1, 8))
+                self.assertEqual(cfg.train, rapid.train)
+                self.assertEqual((cfg.train.num_epochs, cfg.train.warmup_epochs), (2, 1))
+                self.assertEqual((cfg.train.probe_every, cfg.train.collapse_every), (None, "probes"))
+                self.assertNotEqual(rapid.results_path, cfg.results_path)
+                expected = deepcopy(baseline.model)
+                expected.levels[0].window = window
+                expected.levels[0].context = context
+                if stride is None:
+                    expected.levels.pop()
+                else:
+                    expected.levels[1].stride = stride
+                    expected.levels[1].context = upper_context
+                self.assertEqual(cfg.model, expected)
+                self.assertEqual(rapid.model, expected)
+                span, step = 1, 1
+                for level, history in zip(cfg.model.levels, histories, strict=True):
+                    span += (level.window - 1) * step
+                    step *= level.stride
+                    self.assertEqual(span + (level.context - 1) * step, history)
+                self.assertEqual(probe_shape(cfg, (224, 224)), (6 if window == 6 else 8, 8, 4, 4))
 
     def test_probe_shape_validated_before_training(self):
         cfg = self.compressed_config()

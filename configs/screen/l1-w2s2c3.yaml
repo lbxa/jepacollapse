@@ -1,0 +1,6 @@
+# @package _global_
+# Single level
+experiment: l1-w2s2c3
+model:
+  levels:
+    - {encoder: frame_cnn, window: 2, stride: 2, context: 3, encoder_batch_size: 8, compression: [64, 8]}

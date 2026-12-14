@@ -161,6 +161,61 @@ class EmbeddingTests(unittest.TestCase):
                 train(cfg)
         torch.testing.assert_close(orders["teacher_forced"], orders["sliding"], rtol=0, atol=0)
 
+    def test_hjepa_restart_replays_partial_accumulation_and_preserves_training(self):
+        cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "dataset.offset=1",
+                          "train.accumulation=5", "+train.restart_every=1", "+run_id=reference", frames=16)
+        # Twelve batches per epoch, including a short final update.
+        cfg.out_path = str(self.run_dir / "reference")
+        train(cfg)
+        reference = torch.load(Path(cfg.out_path) / "restart.pt", weights_only=True)
+        cfg.out_path, cfg.run_id = str(self.run_dir), "recovered"
+        forward = HierarchicalJEPA.forward
+        calls = 0
+
+        def interrupt(model, video):
+            nonlocal calls
+            calls += 1
+            if calls == 7:
+                raise KeyboardInterrupt
+            return forward(model, video)
+
+        with patch.object(HierarchicalJEPA, "forward", interrupt), self.assertRaises(KeyboardInterrupt):
+            train(cfg)
+        restart = self.run_dir / "restart.pt"
+        self.assertEqual(torch.load(restart, weights_only=True)["evaluation"]["steps"], 1)
+        cfg.train.seed += 1
+        with self.assertRaisesRegex(ValueError, "Configuration or training windows changed"):
+            train(cfg)
+        cfg.train.seed -= 1
+        train(cfg)
+        recovered = torch.load(restart, weights_only=True)
+        for key in ("model", "optimizer", "scheduler", "shuffle", "cpu_rng"):
+            torch.testing.assert_close(recovered[key], reference[key], rtol=0, atol=0)
+        with (self.run_dir / "results.tsv").open() as file:
+            baseline, stopped, resumed = csv.DictReader(file, delimiter="\t")
+        self.assertEqual((stopped["status"], stopped["steps"]), ("stopped", "1"))
+        self.assertEqual((resumed["run_id"], resumed["steps"]), ("recovered", "6"))
+        self.assertEqual(resumed["status"], "completed")
+        for key in ("linear_mse", "knn_mse", "covariance_rank", "rms_std"):
+            self.assertEqual(resumed[key], baseline[key])
+
+    def test_hjepa_restart_after_final_probe_failure_only_retries_evaluation(self):
+        cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "+train.restart_every=50", frames=16)
+        with patch("eval.harness.validation_scores", side_effect=RuntimeError("probe failed")):
+            with self.assertRaisesRegex(RuntimeError, "probe failed"):
+                train(cfg)
+        with patch.object(HierarchicalJEPA, "forward", side_effect=AssertionError("retrained")):
+            train(cfg)
+        with patch("physics_hjepa.train_hjepa.training_run", side_effect=AssertionError("already finished")):
+            train(cfg)
+        with (self.run_dir / "results.tsv").open() as file:
+            failed, recovered = csv.DictReader(file, delimiter="\t")
+        self.assertEqual((failed["status"], recovered["status"]), ("failed", "completed"))
+        self.assertEqual(failed["run_id"], recovered["run_id"])
+        self.assertEqual(failed["steps"], recovered["steps"])
+        self.assertGreater(float(recovered["wall_minutes"]), float(failed["wall_minutes"]))
+        self.assertTrue((self.run_dir / "probes" / recovered["run_id"] / "embeddings.npz").is_file())
+
     def test_default_final_evaluation_records_cost_and_preserves_all_metrics(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
                           "train.warmup_epochs=0", "model.prediction_mode=sliding")

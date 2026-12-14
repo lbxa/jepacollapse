@@ -1,0 +1,10 @@
+defaults:
+  - train_hjepa_screen
+  - _self_
+
+# Space training window starts eight frames apart. Frozen evaluation stays at stride one.
+dataset:
+  offset: 8
+
+out_path: ./checkpoints/hjepa_rapid/${experiment}
+results_path: ./checkpoints/hjepa_rapid/results.tsv
