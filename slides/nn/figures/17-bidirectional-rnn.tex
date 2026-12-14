@@ -1,0 +1,20 @@
+\begin{tikzpicture}[x=3.9cm,y=1cm]
+  \foreach \i [evaluate=\i as \j using int(\i-1)] in {1,...,4} {
+    \node[nn input,nn small] (x\i) at (\i-.23,0) {$x_\i$};
+    \node[nn latent,nn small] (f\i) at (\i,1.42) {$\vec h_\i$};
+    \node[nn variable=nnDecode,nn small] (b\i) at (\i,-1.42) {$\overleftarrow{h}_\i$};
+    \node[nn decoder,nn compact] (d\i) at (\i+.19,0) {$D$};
+    \node[nn output,nn small] (y\i) at (\i+.47,0) {$\tilde y_\i$};
+    \draw[nn arrow] (x\i.north) -- (f\i.south west);
+    \draw[nn arrow] (x\i.south) -- (b\i.north west);
+    \draw[nn arrow] (f\i.south east) -- (d\i.north);
+    \draw[nn arrow] (b\i.north east) -- (d\i.south);
+    \draw[nn arrow] (d\i) -- (y\i);
+    \ifnum\i>1
+      \draw[nn arrow,draw=nnLatent] (f\j) -- (f\i);
+      \draw[nn arrow,draw=nnDecode] (b\i) -- (b\j);
+    \fi
+  }
+  \node[nn caption,text=nnLatent] at (2.5,2.05) {forward sweep};
+  \node[nn caption,text=nnDecode] at (2.5,-2.05) {backward sweep};
+\end{tikzpicture}

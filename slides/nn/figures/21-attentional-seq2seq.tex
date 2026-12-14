@@ -1,0 +1,25 @@
+\begin{tikzpicture}[x=2.55cm,y=1cm]
+  \node[nn layer=nnLatent,nn compact,minimum width=87mm] (memory)
+    at (2.5,2.55) {Encoder memory \(S=[s_1,\dots,s_T]\)};
+  \foreach \i [evaluate=\i as \j using int(\i-1)] in {1,...,4} {
+    \node[nn input,nn small] (x\i) at (\i,0) {$x_\i$};
+    \node[nn latent,nn small] (h\i) at (\i,1.15) {$s_\i$};
+    \draw[nn arrow] (x\i) -- (h\i);
+    \draw[nn arrow,draw=nnDecode] (h\i.north) -- (h\i.north |- memory.south);
+    \ifnum\i>1 \draw[nn arrow] (h\j) -- (h\i); \fi
+  }
+  \foreach \j/\at in {1/1.8,2/3.25} {
+    \node[nn layer=nnPrior,nn compact] (a\j) at (\at,3.88) {Attend};
+    \node[nn decoder,nn compact] (d\j) at (\at,5.25) {Dec};
+    \node[nn output,nn small] (y\j) at (\at,6.48) {$\tilde y_\j$};
+    \draw[nn arrow,draw=nnDecode] (a\j.south |- memory.north) -- (a\j.south);
+    \draw[nn arrow,draw=nnPrior] (a\j.north)
+      -- node[right=2mm,nn caption] {$c_\j$} (d\j.south);
+    \draw[nn arrow] (d\j) -- (y\j);
+  }
+  \node[nn junction] (tap) at ($(d1.east)!.5!(d2.west)$) {};
+  \draw[nn wire] (d1.east) -- (tap);
+  \draw[nn arrow] (tap) -- (d2.west);
+  \draw[nn arrow,draw=nnPrior] (tap.south) |- (a2.west);
+  \node[nn caption,anchor=west] at (4.24,3.88) {$c_t=\sum_i \alpha_{it}s_i$};
+\end{tikzpicture}

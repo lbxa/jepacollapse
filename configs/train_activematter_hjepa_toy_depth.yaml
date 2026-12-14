@@ -1,0 +1,34 @@
+defaults:
+  - train_activematter_hjepa
+  - tracking: active_matter
+  - _self_
+
+dataset:
+  num_frames: 9 # Two consecutive halves of an 18-frame clip.
+
+model:
+  # Shorten this list to compare depths with the same lower levels.
+  levels:
+    - {stride: 1, window: 1, context: 3}
+    - {stride: 1, window: 2, context: 5}
+    - {stride: 2, window: 2, context: 1}
+    - {stride: 2, window: 2, context: 1}
+
+train:
+  optimize_cpu: true
+  num_epochs: 4
+  batches_per_epoch: 8
+
+tracking:
+  entity: noga-nyu
+  project: JEPA-anti-collapse
+  group: active-matter-toy-depth
+  tags: [toy, depth, vicreg]
+  hash_shards: true
+  selection_metric: val/probe/attention/level_4/linear/mse_mean # Match this level to model depth.
+  evaluation:
+    starts: [0, 32]
+    batch_size: 8
+    pooling: [attention]
+
+out_path: ${cache_path}/active_matter_depth_runs

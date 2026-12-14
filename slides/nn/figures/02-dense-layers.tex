@@ -1,0 +1,19 @@
+\begin{tikzpicture}[x=3.05cm,y=7.2mm]
+  \foreach \layer/\count/\tone/\label in {
+    0/4/nnInput/$x$,1/6/nnLatent/$h^{(1)}$,
+    2/6/nnLatent/$h^{(2)}$,3/3/nnOutput/$\tilde y$} {
+    \foreach \i in {1,...,\count}
+      \node[nn unit=\tone] (u-\layer-\i) at (\layer,{(\count+1)/2-\i}) {};
+    \node[nn heading] at (\layer,-3.35) {\label};
+  }
+  \begin{scope}[on background layer]
+    \foreach \left/\right/\a/\b in {0/1/4/6,1/2/6/6,2/3/6/3} {
+      \foreach \i in {1,...,\a}
+        \foreach \j in {1,...,\b}
+          \draw[nn wire, draw=nnWire!58, line width=.45pt]
+            (u-\left-\i) -- (u-\right-\j);
+    }
+  \end{scope}
+  \foreach \position/\label in {.5/$W^{(1)}$,1.5/$W^{(2)}$,2.5/$W^{(3)}$}
+    \node[nn caption] at (\position,3.0) {\label};
+\end{tikzpicture}

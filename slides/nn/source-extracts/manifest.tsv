@@ -1,0 +1,65 @@
+deck	page	figure	slug	clip_x0_y0_x1_y1	mask_x0_y0_x1_y1
+01	1	28	optimal-control	20,210,980,963	
+03	5	02	fully-connected-architecture	20,36,999,988	
+03	6	01	supervised-inference	19,54,304,932	
+05	2	01	predictor-decoder-log-output	19,77,313,925	
+05	3	03	decoder-derivatives	0,53,291,957	
+05	4	03	activation-input-gradient	325,55,999,936	
+05	6	03	affine-parameter-gradient	329,58,999,952	
+05	8	03	affine-input-gradient	324,54,999,952	
+05	20	06	cross-entropy-classifier	20,260,300,957	
+05	20	06	negative-linear-energy	694,260,998,957	
+05	21	06	loss-functional-pipelines	13,52,989,947	
+06	12	07	locality-and-sparsity	68,222,905,990	
+06	13	08	local-and-shared-taps	48,248,873,984	
+06	14	08	toeplitz-weight-sharing	66,259,956,975	
+06	16	08	multichannel-1d-kernels	28,215,961,975	
+06	17	08	1d-zero-padding	48,188,941,975	
+06	20	11	lenet-5	52,255,983,734	
+06	21	09	convolution-window	66,182,971,955	
+06	22	09	convolution-plane-view	204,216,828,949	
+06	23	09	stride-plane-view	190,168,861,949	
+06	24	09	padding-plane-view	171,44,948,972	
+06	25	10	pooling-window	44,179,941,893	
+06	26	12	spatial-cnn-residual	492,5,997,999	
+07	2	13	folded-rnn	326,47,985,676	
+07	3	14	unrolled-rnn-training	48,238,982,985	
+07	4	15	sequence-io-layouts	15,49,998,999	
+07	11	16	bptt-overlays	52,240,982,986	
+07	15	14	language-model-batches	73,18,941,933	
+08	3	28	optimal-control-shared-dynamics	21,207,985,968	
+08	4	04	fanout-and-sum-gradients	22,322,989,811	
+08	5	05	weight-transform	69,100,931,910	
+08	6	05	weight-sharing-gradient	18,12,998,969	
+08	8	05	gradient-routing-matrix	6,2,997,990	
+10	2	16	vanishing-recurrent-signal	10,4,990,970	
+10	3	16	gated-recurrent-signal	10,3,990,970	
+10	5	18	gate-expanded	272,239,744,698	
+10	6	19	unrolled-lstm	164,34,944,963	
+10	7	19	folded-lstm	34,208,947,699	
+12	5	29	unconditional-generator	570,11,987,253	
+12	6	29	unconditional-energy	568,20,994,673	568,332,830,673
+12	34	29	conditional-generator	563,6,994,669	563,399,594,669
+12	35	29	conditional-energy	569,13,994,677	
+12	38	29	regularized-conditional-energy	569,13,994,677	569,620,620,677
+13	4	26	graph-convolution	55,92,986,954	
+14	5	17	bidirectional-rnn	54,3,993,975	
+14	8	20	rnn-machine-translation	51,216,995,966	
+14	13	21	attentional-rnn-translation	53,94,984,983	
+14	15	22	self-attention-circuit	680,78,980,932	
+14	16	22	cross-attention-circuit	668,78,967,928	
+14	20	23	transformer-translation	259,32,992,987	259,32,344,488
+14	21	24	transformer-encoder	63,13,940,964	
+14	22	25	transformer-target-block	64,11,961,972	
+14	23	25	transformer-target-block-decomposed	75,12,956,977	
+15	4	26	graph-convolution-recap	49,92,986,959	
+15	7	27	residual-gated-graph-cnn	45,50,979,954	
+16	4	30	regularized-latent-decoder	447,80,994,694	447,212,665,694
+16	6	30	kmeans-decoder	447,72,997,686	447,214,882,686
+16	11	30	sparse-decoder	448,73,994,677	448,211,847,677
+16	20	31	target-propagation	455,72,990,683	455,383,574,683
+16	21	31	target-propagation-nonlinear	452,73,991,690	452,383,575,690
+18	2	31	target-propagation-isolated	447,82,992,738	
+18	3	32	regularized-autoencoder	449,75,992,678	
+17	1	33	denoising-autoencoder	518,82,993,704	518,674,549,704
+18	6	34	hidden-layer-capacity	130,255,907,961	

@@ -1,0 +1,18 @@
+\begin{tikzpicture}
+  \foreach \offset/\width/\label in {0/2/Undercomplete,7/4/Overcomplete} {
+    \begin{scope}[xshift=\offset cm]
+      \node[nn heading] at (0,4.96) {\label};
+      \foreach \layer/\count/\tone/\lname in {
+        0/3/nnInput/{$y$},1/\width/nnLatent/{$h$},2/3/nnOutput/{$\tilde y$}} {
+        \foreach \i in {1,...,\count}
+          \node[nn unit=\tone] at ({(\i-(\count+1)/2)*.62},2*\layer) {};
+        \pgfmathsetmacro{\half}{.36+.31*(\count-1)}
+        \draw[nn tensor=\tone,fill=none]
+          (-\half,2*\layer-.35) rectangle (\half,2*\layer+.35);
+        \node[nn caption] at (1.82,2*\layer) {\lname};
+      }
+      \draw[nn arrow] (0,.35) -- node[right=5pt,nn caption] {$W_h$} (0,1.65);
+      \draw[nn arrow] (0,2.35) -- node[right=5pt,nn caption] {$W_{\tilde y}$} (0,3.65);
+    \end{scope}
+  }
+\end{tikzpicture}

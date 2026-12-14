@@ -1,0 +1,32 @@
+defaults:
+  - train_activematter_toy
+  - _self_
+
+dataset:
+  num_frames: 32 # each half of the contiguous 64-frame training clip
+  context_frames: null # the hierarchy uses model.levels context lengths
+  target_gap: 0
+
+model:
+  objective: hjepa
+  # Window and stride count input states at each level. Level 1 input states are frames.
+  # Context counts encoded states at that level. Each prediction advances one stride.
+  levels:
+    - window: 16
+      stride: 16
+      context: 1
+      sim_coeff: ${train.sim_coeff}
+      std_coeff: ${train.std_coeff}
+      cov_coeff: ${train.cov_coeff}
+    - window: 1
+      stride: 2
+      context: 1
+      sim_coeff: ${train.sim_coeff}
+      std_coeff: ${train.std_coeff}
+      cov_coeff: ${train.cov_coeff}
+
+train:
+  log_embedding_stats: false
+  run_name: hjepa-toy
+
+out_path: ${cache_path}/active_matter_hjepa_runs

@@ -1,0 +1,14 @@
+\begin{tikzpicture}
+  \node[nn variable=nnPrior] (z) at (2.2,2.1) {$z$};
+  \node[nn term] (r) at (0,2.1) {$R$};
+  \node[nn decoder] (dec) at (5.05,2.1) {$Wz$};
+  \node[nn output] (pred) at (8.05,2.1) {$\tilde y$};
+  \node[nn term] (c) at (8.05,.35) {$C$};
+  \node[nn input] (y) at (8.05,-1.32) {$y$};
+  \foreach \a/\b in {z/r,z/dec,dec/pred,pred/c,y/c}
+    \draw[nn arrow] (\a) -- (\b);
+  \node[nn annotation,anchor=west] at (0,-.1) {K-means \(\quad z\) one-hot};
+  \node[nn annotation,anchor=west] at (0,-.77) {Sparse coding \(\quad R(z)=\lambda\lVert z\rVert_1\)};
+  \node[nn annotation,anchor=west] at (0,-1.49)
+    {Inference \(\quad \check z\in\arg\min_z E(y,z)\)};
+\end{tikzpicture}

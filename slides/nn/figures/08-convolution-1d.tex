@@ -1,0 +1,21 @@
+\begin{tikzpicture}[x=1.45cm]
+  \foreach \i in {0,...,6} {
+    \ifnum\i=0
+      \node[nn variable=nnBracket,nn small,dashed] (x\i) at (\i,0) {$0$};
+    \else\ifnum\i=6
+      \node[nn variable=nnBracket,nn small,dashed] (x\i) at (\i,0) {$0$};
+    \else
+      \node[nn input,nn small] (x\i) at (\i,0) {$x_{\i}$};
+    \fi\fi
+  }
+  \foreach \i in {1,...,5} {
+    \node[nn latent,nn small] (o\i) at (\i,2.05) {$h_{\i}$};
+    \foreach \shift/\colorname in {-1/nnPrior,0/nnDecode,1/nnOutput} {
+      \pgfmathtruncatemacro{\j}{\i+\shift}
+      \draw[nn wire,draw=\colorname] (x\j) -- (o\i);
+    }
+  }
+  \node[nn caption] at (3,-.86)
+    {$h_i=\textcolor{nnPrior}{k_{-1}}x_{i-1}
+        +\textcolor{nnDecode}{k_0}x_i+\textcolor{nnOutput}{k_1}x_{i+1}$};
+\end{tikzpicture}

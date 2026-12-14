@@ -1,0 +1,27 @@
+\begin{tikzpicture}[x=1.02cm,y=1cm]
+  \foreach \dx/\dy/\style/\label in {
+    0/0/1/{Sequence to vector},
+    7/0/2/{Vector to sequence},
+    0/-3.7/3/{Sequence to vector to sequence},
+    7/-3.7/4/{Sequence to sequence}} {
+    \begin{scope}[shift={(\dx,\dy)}]
+      \node[nn heading] at (2.5,1.7) {\label};
+      \foreach \i [evaluate=\i as \j using int(\i-1)] in {0,...,5} {
+        \node[nn unit=nnLatent] (h\i) at (\i,0) {};
+        \ifnum\i>0 \draw[nn arrow] (h\j) -- (h\i); \fi
+        \pgfmathtruncatemacro{\hasin}{
+          (\style==1)||(\style==2&&\i==0)||(\style==3&&\i<3)||(\style==4)}
+        \pgfmathtruncatemacro{\hasout}{
+          (\style==1&&\i==5)||(\style==2)||(\style==3&&\i>=3)||(\style==4)}
+        \ifnum\hasin=1
+          \node[nn unit=nnInput] (x\i) at (\i,-.76) {};
+          \draw[nn arrow] (x\i) -- (h\i);
+        \fi
+        \ifnum\hasout=1
+          \node[nn unit=nnOutput] (o\i) at (\i,.76) {};
+          \draw[nn arrow] (h\i) -- (o\i);
+        \fi
+      }
+    \end{scope}
+  }
+\end{tikzpicture}

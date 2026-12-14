@@ -1,0 +1,24 @@
+\begin{tikzpicture}[x=6.4mm,y=6.4mm]
+  \node[nn heading] at (4,1.05) {Input};
+  \node[nn heading] at (14,1.05) {Pooled output};
+  \foreach \r in {0,...,5}
+    \foreach \c in {0,...,8} {
+      \pgfmathtruncatemacro{\v}{9*\r+\c+1}
+      \node[nn cell] (x-\r-\c) at (\c,-\r) {\v};
+    }
+  \foreach \r in {0,...,2}
+    \foreach \c in {0,...,2}
+      {
+        \pgfmathtruncatemacro{\marked}{(\r==0&&\c==0)||(\r==2&&\c==2)}
+        \ifnum\marked=0
+          \node[nn cell] at (13+\c,-1-\r) {};
+        \fi
+      }
+  \draw[draw=nnDecode,line width=1.15pt]
+    (x-0-0.north west) rectangle (x-1-2.south east);
+  \draw[draw=nnOutput,line width=1.15pt]
+    (x-4-6.north west) rectangle (x-5-8.south east);
+  \node[nn cell,draw=nnDecode,fill=nnDecode!22] at (13,-1) {12};
+  \node[nn cell,draw=nnOutput,fill=nnOutput!22] at (15,-3) {54};
+  \draw[nn arrow] (9,-2) -- node[above,nn caption] {$2\times3$ max} (12.3,-2);
+\end{tikzpicture}

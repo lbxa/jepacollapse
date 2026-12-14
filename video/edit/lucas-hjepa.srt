@@ -1,0 +1,71 @@
+1
+00:00:00,460 --> 00:00:04,300
+VICReg gave our baseline JEPA
+high performance across the board.
+
+2
+00:00:04,510 --> 00:00:07,500
+Even so, our probes struggled
+to estimate zeta.
+
+3
+00:00:07,580 --> 00:00:10,160
+Zeta sets the strength
+of the steric interactions
+
+4
+00:00:10,200 --> 00:00:12,030
+that tend to align nearby rods.
+
+5
+00:00:12,250 --> 00:00:14,060
+Could we make zeta easier to estimate
+
+6
+00:00:14,100 --> 00:00:16,320
+by training the model to predict
+both short-term
+
+7
+00:00:16,360 --> 00:00:18,360
+and long-term patterns of alignment?
+
+8
+00:00:19,210 --> 00:00:21,260
+We drew on Yann LeCun's idea
+
+9
+00:00:21,300 --> 00:00:24,570
+of using more abstract representations
+to predict further ahead.
+
+10
+00:00:24,710 --> 00:00:26,590
+In our hierarchical JEPA architecture,
+
+11
+00:00:26,630 --> 00:00:28,240
+level one predicts the next frame.
+
+12
+00:00:28,280 --> 00:00:30,560
+Level two learns to summarise
+eight frames at a time,
+
+13
+00:00:30,600 --> 00:00:34,590
+then predicts those summaries
+8, 16 and 32 frames ahead.
+
+14
+00:00:34,910 --> 00:00:37,540
+This model used VICReg at all levels.
+
+15
+00:00:37,580 --> 00:00:39,760
+With a linear probe on level one,
+
+16
+00:00:39,900 --> 00:00:42,630
+zeta error fell 31.8%.
+

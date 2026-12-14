@@ -1,0 +1,86 @@
+/* Capture-only composition on the deck's 1600 × 900 stage. */
+.pageno, #notes, .tip { display: none !important; }
+#stage { box-shadow: none; }
+.slide { padding-top: 48px; }
+.slide:first-child > div {
+  margin: 0 !important;
+  position: absolute;
+  top: 252px;
+  left: 86px;
+}
+.slide:first-child h1 {
+  font-size: 76px;
+  line-height: 1.09;
+}
+.slide:first-child h1 span { color: var(--accent); }
+.slide:first-child .d2 { font-size: 32px !important; letter-spacing: -.015em; }
+.slide:first-child .d3 { font-size: 22px !important; }
+.slide:first-child canvas {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 600px;
+  height: 900px;
+}
+.seg button {
+  padding: 8px 14px;
+  font-weight: 500;
+  border-radius: 5px;
+}
+.collapse-examples {
+  width: 1170px;
+  gap: 30px;
+}
+.collapse-controls { margin-top: 82px; }
+.slide[data-enter=enterCollapse] .col.waiting { opacity: .64; }
+.slide[data-enter=enterCollapse] > svg { margin-top: 85px !important; }
+.slide[data-enter=enterPooling] .row { align-items: flex-start; margin-top: 70px; }
+.slide[data-enter=enterPooling] .row > .col:first-child {
+  transform-origin: left top;
+  transform: translate(158px, 0) scale(1.19);
+  transition: transform .65s cubic-bezier(.35,0,.15,1);
+}
+.slide[data-enter=enterPooling].compare .row > .col:first-child { transform: none; }
+.slide[data-enter=enterPooling] .row > .col:last-child {
+  opacity: 0;
+  margin-top: 42px;
+  transition: opacity .38s ease .27s;
+}
+.slide[data-enter=enterPooling].compare .row > .col:last-child { opacity: 1; }
+.slice-demo { margin-left: 112px; width: 1100px; }
+.pca-comparison { position: relative; }
+.pca-counts { transform: translateY(-83px); gap: 24px; }
+.pca-counts .bigcap { transition: color .4s; }
+.pca-counts.compare > .bigcap { color: var(--accent); }
+#pcaMovie { opacity: 0; aspect-ratio: 16 / 9; border: none !important; }
+#rankSlide img {
+  position: absolute;
+  width: 1330px;
+  left: 135px;
+  top: 106px;
+  margin: 0;
+}
+.plot-veil {
+  position: absolute;
+  background: white;
+  opacity: 0;
+  transition: opacity .42s ease-in-out;
+}
+.plot-line {
+  height: 4px;
+  border-radius: 2px;
+  position: absolute;
+  opacity: 0;
+  background: var(--accent);
+  transition: opacity .36s ease-in-out;
+}
+.slide[data-enter=enterHjepa] #hjepaBars > g { transition: opacity .5s !important; }
+.slide[data-enter=enterHjepa].result #hjepaBars > g:nth-of-type(n+3) { opacity: .5; }
+.slide[data-enter=enterHjepa].result #hjepaBars > text:nth-of-type(2) { fill: var(--muted); }
+.slide[data-enter=enterHjepa].result #hjepaBars > text:first-of-type { fill: var(--accent); }
+.slide[data-enter=enterResults] .results {
+  margin-top: 23px;
+  row-gap: 20px;
+  align-content: start;
+}
+.results svg > * { transition: opacity .42s ease; }

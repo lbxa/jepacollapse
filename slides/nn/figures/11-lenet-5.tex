@@ -1,0 +1,27 @@
+\begin{tikzpicture}
+  \foreach \x/\stack/\s/\colorname/\caption/\dims in {
+    0/1/1.04/nnInput/Input/{$32{\times}32$},
+    2.75/5/.88/nnDecode/C1/{$6{\times}28{\times}28$},
+    5.45/5/.72/nnDecode/S2/{$6{\times}14{\times}14$},
+    8.05/6/.52/nnLatent/C3/{$16{\times}10{\times}10$},
+    10.5/6/.38/nnLatent/S4/{$16{\times}5{\times}5$},
+    12.57/1/.32/nnEncode/C5/{$120$},
+    14.46/1/.30/nnEncode/F6/{$84$},
+    16.54/1/.24/nnOutput/Output/{$10$}} {
+      \draw[nn tensor=\colorname,shift={(\x,0)}]
+        (-\s,-\s) rectangle (\s,\s);
+      % Draw only the exposed top and right edges of the rear planes.
+      \ifnum\stack>1
+        \foreach \i in {2,...,\stack}
+          \draw[nn wire,draw=\colorname,shift={({\x+.085*(\i-1)},{.085*(\i-1)})}]
+            (-\s,\s) -- (\s,\s) -- (\s,-\s);
+      \fi
+      \node[nn heading] at (\x,2.16) {\caption};
+      \node[nn caption] at (\x,-1.75) {\dims};
+  }
+  \node[font=\sffamily\Large,text=nnInput] at (0,0) {\(A\)};
+  \foreach \a/\b/\name in {1.09/1.82/Conv,4.01/4.69/Pool,
+        6.56/7.49/Conv,9.04/10.07/Pool,11.36/12.21/Conv,
+        12.94/14.11/FC,14.81/16.25/Gaussian}
+    \draw[nn arrow] (\a,-.2) -- node[below=3pt,nn caption] {\name} (\b,-.2);
+\end{tikzpicture}

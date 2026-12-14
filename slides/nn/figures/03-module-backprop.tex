@@ -1,0 +1,32 @@
+\begin{tikzpicture}
+  \node[nn latent] (x) at (0,3.10) {$h$};
+  \node[nn decoder] (f) at (3.4,3.10) {Affine};
+  \node[nn variable=nnPrior] (s) at (6.8,3.10) {$s$};
+  \node[nn variable=nnEncode] (w) at (3.4,4.8) {$W$};
+  \node[nn term=nnDecode, nn small] (jh) at (1.7,.90) {$J_h$};
+  \node[nn term=nnDecode, nn small] (jw) at (5.1,.90) {$J_W$};
+  \node[nn variable=nnPrior] (gs) at (6.8,-.35) {$\bar s$};
+  \node[nn operator] (mulh) at (1.7,-.35) {$\cdot$};
+  \node[nn operator] (mulw) at (5.1,-.35) {$\cdot$};
+  \node[nn latent] (gh) at (0,-.35) {$\bar h$};
+  \node[nn variable=nnEncode] (gw) at (5.1,-1.8) {$\bar W$};
+  \draw[nn arrow] (x) -- (f);
+  \draw[nn arrow] (f) -- (s);
+  \draw[nn arrow] (w) -- (f);
+  \node[nn junction, below=6mm of f.south] (jacobians) {};
+  \draw[nn wire] (f.south) -- (jacobians.north);
+  \draw[nn arrow] (jacobians.west) -| (jh.north);
+  \draw[nn arrow] (jacobians.east) -| (jw.north);
+  \node[nn junction] (upstream) at (6.04,-.35) {};
+  \draw[nn wire, draw=nnCost, densely dashed] (gs) -- (upstream);
+  \draw[nn backward] (upstream) -- (mulw.east);
+  \draw[nn backward] (upstream) -- (6.04,-2.65)
+    -- (1.7,-2.65) -- (mulh.south);
+  \node[nn caption,anchor=north west] at (2,-2.82) {upstream gradient};
+  \draw[nn backward] (jh) -- (mulh);
+  \draw[nn backward] (jw) -- (mulw);
+  \draw[nn backward] (mulh) -- (gh);
+  \draw[nn backward] (mulw) -- (gw);
+  \node[nn caption, below=1mm of gh] {$J_h^{\mathsf T}\bar s$};
+  \node[nn caption, right=3mm of gw] {$J_W^{\mathsf T}\bar s$};
+\end{tikzpicture}

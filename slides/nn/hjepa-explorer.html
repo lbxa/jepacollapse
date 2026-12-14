@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>H-JEPA Architecture Explorer</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Avenir Next", system-ui, sans-serif;
+      color: #132b36;
+      background: #eff3f3;
+      --ink: #132b36;
+      --muted: #50666f;
+      --border: #d8e2e4;
+      --paper: #fff;
+      --accent: #0f634e;
+      --context: #8ce4bb;
+      --target: #ddc1ff;
+      --shared: #ffd38f;
+      --mono: ui-monospace, "SF Mono", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    body, button, select, input { font-size: 14px; }
+    button, select, input { font-family: inherit; color: inherit; }
+    button, select { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .42; }
+    :focus-visible { outline: 2px solid #1b9271; outline-offset: 3px; }
+    h1, h2, h3, p, dl, dd { margin: 0; }
+
+    main {
+      width: min(1250px, calc(100% - 64px));
+      margin: 0 auto;
+      padding-block: 42px 38px;
+    }
+    .page-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--accent);
+      font-weight: 750;
+      font-size: 11px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 16px; height: 2px; background: currentColor; }
+    h1 {
+      margin-block: 7px 5px;
+      font-size: clamp(29px, 4vw, 48px);
+      line-height: 1.07;
+      font-weight: 750;
+      letter-spacing: -.045em;
+    }
+    .subtitle { color: var(--muted); font-size: 15px; line-height: 1.5; }
+    .preset-field { display: grid; gap: 5px; min-width: 213px; }
+    .preset-field label, .field label { color: var(--muted); font-size: 12px; font-weight: 650; }
+    .preset-field select {
+      min-height: 40px;
+      border: 1px solid #c9d7da;
+      border-radius: 8px;
+      background-color: var(--paper);
+      padding-inline: 10px 26px;
+      font-weight: 650;
+    }
+
+    .workspace { display: grid; grid-template-columns: minmax(0,1fr) 337px; gap: 18px; align-items: start; }
+    .visualization, .configuration {
+      border-radius: 14px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      box-shadow: 0 3px 12px #15354208;
+      min-width: 0;
+    }
+    .visualization { overflow: hidden; }
+    .stage {
+      background: radial-gradient(ellipse at 100% 0%, #203546, #111e29 70%);
+      color: #eef6f8;
+      padding: 20px 0 0;
+    }
+    .stage-header, .forecast-header, .level-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+    }
+    .stage-header { padding-inline: 22px; }
+    h2 { font-size: 19px; font-weight: 730; letter-spacing: -.025em; }
+    h3 { font-size: 14px; font-weight: 740; }
+    .frame-range { color: #a7bbc6; font: 11px/1.5 var(--mono); margin-top: 3px; }
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #f0f4f4;
+      padding: 3px;
+      gap: 3px;
+    }
+    .segmented button {
+      border: 0;
+      border-radius: 5px;
+      min-height: 30px;
+      padding: 4px 10px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .segmented button[aria-pressed="true"] { background: #fff; color: var(--accent); box-shadow: 0 1px 3px #112f2c20; }
+    .stage .segmented { border-color: #415665; background: #14242f; }
+    .stage .segmented button { color: #bfced5; }
+    .stage .segmented button[aria-pressed="true"] { background: #375465; color: #fff; }
+
+    .timeline-scroll { margin-top: 16px; overflow: auto; }
+    .timeline {
+      display: grid;
+      grid-template-columns: 112px minmax(0,1fr);
+      min-width: 550px;
+      margin: 0 22px;
+      border-radius: 9px;
+      border: 1px solid #3a4d5b;
+      background: #142530;
+      overflow: hidden;
+    }
+    .lane-labels { border-right: 1px solid #3a4d5b; background: #172b37; z-index: 2; }
+    .axis, .rail, .lane-label { position: relative; border-bottom: 1px solid #2c414e; }
+    .axis { height: 30px; }
+    .rail, .lane-label { height: 67px; }
+    .rail:last-child, .lane-label:last-child { border-bottom: 0; }
+    .lane-label {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding-inline: 11px;
+      gap: 2px;
+      white-space: nowrap;
+    }
+    .lane-label strong { font-size: 12px; }
+    .lane-label small { font-size: 10.5px; color: #a7bbc6; }
+    .axis-title { padding: 7px 11px 0; font-size: 11px; color: #a7bbc6; }
+    .plot {
+      position: relative;
+      isolation: isolate;
+      background-image: linear-gradient(to right, #8ba4b01a 1px, transparent 1px);
+      background-size: calc(100% / var(--slots, 16)) 100%;
+    }
+    .plot canvas { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .frame-tick {
+      position: absolute;
+      top: 50%;
+      left: var(--x);
+      transform: translate(-50%, -50%);
+      z-index: 2;
+      font: 10px/1 var(--mono);
+      color: #a7bbc6;
+    }
+    .frame-tick.context, .frame-tick.target {
+      padding: 3px 4px;
+      border-radius: 3px;
+      font-weight: bold;
+    }
+    .frame-tick.context { background: #214238; color: var(--context); }
+    .frame-tick.target { background: #493563; color: var(--target); }
+    .playhead {
+      position: absolute;
+      top: 30px;
+      bottom: 0;
+      z-index: 0;
+      left: 0;
+      pointer-events: none;
+      transition: left .32s cubic-bezier(.22,.7,.3,1);
+    }
+    .playhead.context { border-left: 1px dashed #8ce4bb70; }
+    .playhead.target { border-left: 1px dashed #ddc1ff95; }
+    .state {
+      position: absolute;
+      top: 50%;
+      left: var(--x);
+      transform: translate(-50%, -50%);
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      height: 26px;
+      width: min(29px, calc(94% / var(--slots)));
+      border-radius: 6px;
+      border: 1px solid #516b71;
+      background: #23393f;
+      color: #c1d2d2;
+      font: 12px/1 var(--mono);
+      transition: background .2s, border-color .2s;
+    }
+    .state sub, .token sub { font-size: .74em; }
+    .state.raw { background: #233548; border-color: #49647e; color: #a9c7e6; }
+    .state.context { background: #244a40; border-color: #6fc8a3; color: var(--context); }
+    .state.target { background: #4b3965; border-color: #bc99ed; color: var(--target); }
+    .state.shared { background: #513e28; border-color: #d5a963; color: var(--shared); }
+    .plot.dense .state { font-size: 10px; }
+    .plot.dense .state:not(.context,.target,.shared) { width: 7px; height: 7px; font-size: 0; }
+    .plot.dense .state:not(.context,.target,.shared) sub { display: none; }
+
+    .legend {
+      padding: 12px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      color: #b9cbd3;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .legend span::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      border: 1px solid currentColor;
+      background: currentColor;
+    }
+    .legend .context::before { color: var(--context); }
+    .legend .target::before { color: var(--target); }
+    .legend .shared::before { color: var(--shared); }
+    .player {
+      display: grid;
+      grid-template-columns: auto auto minmax(42px,1fr) auto;
+      gap: 11px;
+      align-items: center;
+      border-top: 1px solid #324652;
+      background: #192d38;
+      padding: 12px 22px;
+    }
+    .button-pair { display: flex; gap: 4px; }
+    .play, .skip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 34px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 750;
+    }
+    .play { min-width: 80px; padding-inline: 9px; border: 1px solid #8ce4bb; background: #a6eccb; color: #133a2e; }
+    .play:hover:enabled { background: #c4f7dd; }
+    .play-icon { width: 0; height: 0; border-block: 5px solid transparent; border-left: 8px solid currentColor; }
+    .play[aria-pressed="true"] .play-icon { width: 8px; height: 10px; border: 0; border-inline: 2px solid currentColor; }
+    .skip { min-width: 31px; color: #cbdde5; background: #223845; border: 1px solid #476071; }
+    .skip:hover:enabled { background: #305063; }
+    .player input { width: 100%; margin: 0; accent-color: #8ce4bb; }
+    .player output { min-width: 85px; text-align: right; font: 11px/1.4 var(--mono); color: #becfd8; }
+
+    .forecast { padding: 18px 22px 20px; }
+    .horizon {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      padding: 5px 9px;
+      border: 1px solid #e3d6f0;
+      border-radius: 7px;
+      background: #f6effb;
+      color: #5c437d;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .horizon strong { font: 700 13px var(--mono); }
+    .forecast-flow {
+      display: grid;
+      grid-template-columns: minmax(128px, 1.4fr) auto minmax(115px, 1.1fr) auto minmax(76px,.75fr) minmax(91px,.85fr);
+      gap: 10px;
+      align-items: start;
+      margin-top: 16px;
+    }
+    .forecast-part { min-width: 0; text-align: center; }
+    .forecast-part:first-child { text-align: left; }
+    .forecast-part:last-child { border-left: 1px dashed #cddadd; padding-left: 9px; }
+    .forecast-label { display: block; font-size: 11px; color: var(--muted); font-weight: 700; margin-bottom: 6px; }
+    .flow-arrow { align-self: center; color: #5b747e; font-size: 19px; }
+    .token-list { display: flex; flex-wrap: wrap; gap: 4px; }
+    .token {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #e6f5ed;
+      border: 1px solid #b9ddcd;
+      color: #1d634d;
+      border-radius: 5px;
+      min-width: 32px;
+      height: 29px;
+      padding-inline: 4px;
+      font: 13px/1 var(--mono);
+    }
+    .token.padding { background: #f0f2f5; color: #586974; border-color: #d4dee4; border-style: dashed; }
+    .token.target, .token.prediction { background: #f2eaf8; border-color: #dfcaec; color: #644280; }
+    .operation {
+      align-self: center;
+      border-radius: 7px;
+      padding: 6px 8px;
+      background: #eff0f9;
+      border: 1px solid #dbdcec;
+      color: #474676;
+      text-align: center;
+    }
+    .operation strong, .operation small { display: block; }
+    .operation strong { font-size: 12px; }
+    .operation small { font-size: 10px; margin-top: 2px; }
+    .end-frame { margin-top: 5px; color: var(--muted); font: 10px/1.4 var(--mono); }
+    .horizon-detail { margin-top: 13px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+    .warning { margin-top: 12px; color: #7d3927; padding: 11px; background: #fff1e9; border-radius: 7px; line-height: 1.45; }
+
+    .configuration { padding: 20px; }
+    .mode-settings { margin-top: 15px; }
+    .mode-settings > span { font-weight: 700; font-size: 12px; }
+    .mode-settings .segmented { display: flex; margin-block: 6px; }
+    .mode-settings button { flex: 1; }
+    .mode-note { min-height: 35px; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .level-settings { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
+    .state-count { color: #586f7a; font: 11px var(--mono); }
+    .fields { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; margin-top: 10px; }
+    .field { display: grid; gap: 4px; }
+    .stepper {
+      display: grid;
+      grid-template-columns: 24px minmax(21px,1fr) 24px;
+      border: 1px solid #cddbdd;
+      border-radius: 7px;
+      background: #f7f9fa;
+      min-height: 35px;
+    }
+    .stepper button, .stepper input { border: 0; background: transparent; }
+    .stepper button { color: #346658; font-size: 15px; padding: 0; }
+    .stepper button:hover:enabled { background: #e0eee8; }
+    .stepper input {
+      min-width: 0;
+      width: 100%;
+      padding: 0;
+      text-align: center;
+      font: 700 13px var(--mono);
+      appearance: textfield;
+    }
+    .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+    .definitions {
+      margin-top: 16px;
+      padding: 10px 11px;
+      border-radius: 8px;
+      background: #eff5f3;
+      font-size: 11px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+    .definitions div { display: grid; grid-template-columns: 55px 1fr; gap: 4px; }
+    .definitions div + div { margin-top: 4px; }
+    .definitions dt { font-weight: 750; color: #245b4e; }
+    .source-link { margin-top: 12px; font-size: 11px; color: var(--accent); }
+    .source-link a { color: inherit; text-underline-offset: 3px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+
+    @media (max-width: 1050px) {
+      main { width: calc(100% - 40px); }
+      .workspace { grid-template-columns: minmax(0,1fr) 300px; }
+      .configuration { padding-inline: 15px; }
+    }
+    @media (max-width: 930px) {
+      .workspace { grid-template-columns: minmax(0,1fr); }
+      .configuration { padding-inline: 20px; }
+      .stepper { grid-template-columns: 1fr 1fr 1fr; }
+    }
+    @media (max-width: 600px) {
+      main { width: calc(100% - 24px); padding-block: 24px; }
+      .page-header { align-items: start; flex-direction: column; gap: 13px; margin-bottom: 15px; }
+      .subtitle { font-size: 13px; }
+      .stage-header, .legend, .player { padding-inline: 13px; }
+      .timeline { margin-inline: 13px; grid-template-columns: 86px minmax(0,1fr); min-width: 0; }
+      .lane-label, .axis-title { padding-inline: 7px; }
+      .state { height: 20px; border-radius: 4px; font-size: 9px; }
+      .plot.dense .state { height: 10px; font-size: 0; }
+      .plot.dense .state sub { display: none; }
+      .frame-tick { font-size: 9px; }
+      .frame-tick.context, .frame-tick.target { padding-inline: 1px; }
+      .player { gap: 6px; }
+      .player output { min-width: 60px; font-size: 10px; }
+      .forecast { padding: 14px; }
+      .forecast-flow { grid-template-columns: 1fr 1fr; gap: 13px; }
+      .forecast-part { text-align: left; }
+      .forecast-part:last-child { padding-left: 0; border-left: 0; }
+      .flow-arrow { display: none; }
+      .operation { align-self: start; }
+      .configuration { padding: 15px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">Active Matter</p>
+        <h1>H-JEPA architecture explorer</h1>
+        <p class="subtitle">Trace video frames through two encoders, then play the next-state predictions.</p>
+      </div>
+      <div class="preset-field">
+        <label for="preset">Experiment preset</label>
+        <select id="preset">
+          <option value="reference">Reference</option>
+          <option value="longer_stride">Longer stride</option>
+          <option value="adjacent_windows">Adjacent windows</option>
+          <option value="overlapping_windows" selected>Overlapping windows</option>
+          <option value="custom" disabled>Custom</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="visualization" aria-labelledby="timeline-title">
+        <div class="stage">
+          <header class="stage-header">
+            <div>
+              <h2 id="timeline-title">Encoding timeline</h2>
+              <p class="frame-range" id="frame-range"></p>
+            </div>
+            <div class="segmented" role="group" aria-label="Forecast level">
+              <button type="button" data-focus-level="0" aria-pressed="false">Level 1</button>
+              <button type="button" data-focus-level="1" aria-pressed="true">Level 2</button>
+            </div>
+          </header>
+
+          <div class="timeline-scroll">
+            <div class="timeline" aria-hidden="true">
+              <div class="lane-labels">
+                <div class="axis axis-title">Frame</div>
+                <div class="lane-label"><strong>Video</strong><small>Input frames</small></div>
+                <div class="lane-label"><strong>Level 1</strong><small id="frame-encoder">Frame CNN</small></div>
+                <div class="lane-label"><strong>Level 2</strong><small>Window CNN</small></div>
+              </div>
+              <div class="plot" id="plot">
+                <canvas id="wires"></canvas>
+                <div class="playhead context" id="context-end"></div>
+                <div class="playhead target" id="target-end"></div>
+                <div class="axis" id="frame-ticks"></div>
+                <div class="rail" id="video-frames"></div>
+                <div class="rail" id="level-1-states"></div>
+                <div class="rail" id="level-2-states"></div>
+              </div>
+            </div>
+          </div>
+          <div class="legend" aria-hidden="true">
+            <span class="context">Context path</span>
+            <span class="target">Target path</span>
+            <span class="shared">Shared input</span>
+          </div>
+
+          <div class="player" role="group" aria-label="Playback">
+            <button class="play" type="button" id="play" aria-pressed="false">
+              <span class="play-icon" aria-hidden="true"></span><span id="play-label">Play</span>
+            </button>
+            <div class="button-pair">
+              <button type="button" class="skip" id="previous" aria-label="Previous prediction">‹</button>
+              <button type="button" class="skip" id="next" aria-label="Next prediction">›</button>
+            </div>
+            <input id="scrubber" type="range" min="1" max="3" value="3" aria-label="Prediction step">
+            <output for="scrubber" id="step-count" aria-live="off"></output>
+          </div>
+        </div>
+
+        <section class="forecast" aria-labelledby="forecast-title">
+          <header class="forecast-header">
+            <h2 id="forecast-title">Level 2 prediction</h2>
+            <div class="horizon" id="horizon-badge"><span>Horizon</span><strong id="horizon-value"></strong></div>
+          </header>
+          <p id="warning" class="warning" role="alert" hidden></p>
+          <div class="forecast-flow" id="forecast-flow">
+            <div class="forecast-part">
+              <span class="forecast-label">Context states</span>
+              <div class="token-list" id="context-tokens"></div>
+              <p class="end-frame" id="context-frame"></p>
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="operation">
+              <strong>CNN predictor</strong>
+              <small id="projection">Concatenate → 1×1 conv</small>
+            </div>
+            <div class="flow-arrow" aria-hidden="true">→</div>
+            <div class="forecast-part">
+              <span class="forecast-label">Prediction</span>
+              <div id="prediction-token"></div>
+            </div>
+            <div class="forecast-part">
+              <span class="forecast-label">Encoded target</span>
+              <div id="target-token"></div>
+              <p class="end-frame" id="target-frame"></p>
+            </div>
+          </div>
+          <p class="horizon-detail" id="horizon-detail"></p>
+        </section>
+      </section>
+
+      <aside class="configuration" aria-labelledby="configuration-title">
+        <h2 id="configuration-title">Model settings</h2>
+        <section class="mode-settings" aria-labelledby="mode-label">
+          <span id="mode-label">Prediction mode</span>
+          <div class="segmented" role="group" aria-labelledby="mode-label">
+            <button type="button" data-mode="teacher_forced" aria-pressed="true">Teacher-forced</button>
+            <button type="button" data-mode="sliding" aria-pressed="false">Sliding</button>
+          </div>
+          <p class="mode-note" id="mode-note"></p>
+        </section>
+
+        <section class="level-settings" aria-labelledby="level-1-title">
+          <header class="level-header">
+            <h3 id="level-1-title">Level 1</h3><span class="state-count" id="level-1-count"></span>
+          </header>
+          <div class="fields" id="level-1-fields"></div>
+        </section>
+        <section class="level-settings" aria-labelledby="level-2-title">
+          <header class="level-header">
+            <h3 id="level-2-title">Level 2</h3><span class="state-count" id="level-2-count"></span>
+          </header>
+          <div class="fields" id="level-2-fields"></div>
+        </section>
+
+        <dl class="definitions">
+          <div><dt>Window</dt><dd>Inputs combined per encoded state.</dd></div>
+          <div><dt>Stride</dt><dd>Inputs between window starts.</dd></div>
+          <div><dt>Context</dt><dd>State slots given to the predictor.</dd></div>
+          <div><dt>Horizon</dt><dd>Video frames from the last context end to the target end.</dd></div>
+        </dl>
+        <p class="source-link"><a href="../../baselines/physics_hjepa/hjepa.py">Model source</a></p>
+      </aside>
+    </div>
+    <p class="sr-only" id="announcement" aria-live="polite"></p>
+  </main>
+  <noscript><p>Enable JavaScript to use the architecture explorer.</p></noscript>
+  <script>
+    "use strict";
+
+    const frameCount = 32;
+    const levelOnePreset = { window: 1, stride: 1, context: 3 };
+    const levelTwoPresets = {
+      reference: { window: 1, stride: 2, context: 3 },
+      longer_stride: { window: 1, stride: 3, context: 3 },
+      adjacent_windows: { window: 2, stride: 2, context: 3 },
+      overlapping_windows: { window: 3, stride: 2, context: 3 }
+    };
+    const parameters = [
+      { key: "window", label: "Window", max: 16 },
+      { key: "stride", label: "Stride", max: frameCount },
+      { key: "context", label: "Context", max: frameCount - 1 }
+    ];
+    const settings = {
+      levels: [{ ...levelOnePreset }, { ...levelTwoPresets.overlapping_windows }],
+      mode: "teacher_forced",
+      focus: 1,
+      step: 0
+    };
+
+    const byId = id => document.getElementById(id);
+    const plot = byId("plot");
+    const canvas = byId("wires");
+    const rails = ["video-frames", "level-1-states", "level-2-states"].map(byId);
+    const preset = byId("preset");
+    const modeButtons = [...document.querySelectorAll("[data-mode]")];
+    const levelButtons = [...document.querySelectorAll("[data-focus-level]")];
+    const seek = byId("scrubber");
+    const play = byId("play");
+    const previous = byId("previous");
+    const next = byId("next");
+    const frameStates = Array.from({ length: frameCount }, (_, index) => ({
+      symbol: "x", index, start: index, end: index, parents: []
+    }));
+    const controls = [];
+
+    let streams = [];
+    let pairs = [];
+    let invalidLevel = -1;
+    let timer = null;
+    let visibleTimeline;
+
+    function element(tag, className, text) {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    function plural(count, word) {
+      return count + " " + word + (count === 1 ? "" : "s");
+    }
+
+    // Mirror hjepa.py: the stride moves a window over the previous level's states.
+    function encodeTimeline(inputs, { window, stride }, symbol) {
+      const outputs = [];
+      for (let start = 0; start + window <= inputs.length; start += stride) {
+        const parents = inputs.slice(start, start + window);
+        outputs.push({
+          symbol,
+          index: outputs.length,
+          start: parents[0].start,
+          end: parents.at(-1).end,
+          parents
+        });
+      }
+      return outputs;
+    }
+
+    function forecastPairs(states, context, mode) {
+      if (states.length <= context) return [];
+      const teacherForced = mode === "teacher_forced";
+      const targets = teacherForced ? states.slice(1, context + 1) : states.slice(context);
+      return targets.map(target => {
+        const historyStart = teacherForced ? 0 : target.index - context;
+        const history = states.slice(historyStart, target.index);
+        return { history, target, padding: context - history.length };
+      });
+    }
+
+    function allInputs(states) {
+      const included = new Set(states);
+      for (const state of included) {
+        for (const parent of state.parents) included.add(parent);
+      }
+      return included;
+    }
+
+    function stateRole(state, historyInputs, targetInputs) {
+      if (targetInputs.has(state)) return historyInputs.has(state) ? "shared" : "target";
+      return historyInputs.has(state) ? "context" : "";
+    }
+
+    function timelineBounds(pair) {
+      if (!pair) return { start: 0, count: 16 };
+      const firstInput = pair.history[0].start;
+      const count = Math.min(frameCount, Math.max(16, pair.target.end - firstInput + 3));
+      const start = Math.max(0, Math.min(frameCount - count, firstInput - 2));
+      return { start, count };
+    }
+
+    function stateLabel(state, prediction = false) {
+      const label = element("span", "", prediction ? { z: "ẑ", h: "ĥ" }[state.symbol] : state.symbol);
+      label.append(element("sub", "", state.index));
+      return label;
+    }
+
+    function spanLabel(state) {
+      return state.start === state.end
+        ? "frame " + state.end
+        : "frames " + state.start + "–" + state.end;
+    }
+
+    function renderTimeline(pair) {
+      const { start, count } = timelineBounds(pair);
+      const stop = start + count;
+      const historyInputs = allInputs(pair?.history ?? []);
+      const targetInputs = allInputs(pair ? [pair.target] : []);
+      const framePosition = frame => ((frame - start + 0.5) / count) * 100;
+      const place = (node, frame) => node.style.setProperty("--x", framePosition(frame) + "%");
+      const contextEnd = pair?.history.at(-1).end;
+      const targetEnd = pair?.target.end;
+
+      byId("frame-range").textContent = "Frames " + start + "–" + (stop - 1) + " of " + frameCount;
+      plot.style.setProperty("--slots", count);
+      plot.classList.toggle("dense", count > 20);
+      const frameTicks = [];
+      for (let frame = start; frame < stop; frame++) {
+        const role = frame === targetEnd ? "target" : frame === contextEnd ? "context" : "";
+        if (role || frame === start || frame === stop - 1 || frame % (count > 20 ? 4 : 2) === 0) {
+          const tick = element("span", "frame-tick " + role, frame);
+          place(tick, frame);
+          frameTicks.push(tick);
+        }
+      }
+      byId("frame-ticks").replaceChildren(...frameTicks);
+
+      for (const [id, position] of [["context-end", contextEnd], ["target-end", targetEnd]]) {
+        const line = byId(id);
+        line.hidden = position === undefined;
+        if (!line.hidden) line.style.left = framePosition(position) + "%";
+      }
+
+      const visibleStreams = streams.map(stream => stream.filter(state => state.end >= start && state.end < stop));
+      for (const [index, states] of visibleStreams.entries()) {
+        const nodes = states.map(state => {
+          const role = stateRole(state, historyInputs, targetInputs);
+          const node = element("span", "state " + (index === 0 ? "raw " : "") + role);
+          node.append(stateLabel(state));
+          node.title = state.symbol + state.index + " spans " + spanLabel(state);
+          place(node, state.end);
+          return node;
+        });
+        rails[index].replaceChildren(...nodes);
+      }
+      visibleTimeline = { visibleStreams, historyInputs, targetInputs, start, stop, framePosition };
+      drawWires();
+    }
+
+    function drawWires() {
+      if (!visibleTimeline) return;
+      const { visibleStreams, historyInputs, targetInputs, start, stop, framePosition } = visibleTimeline;
+      const width = plot.clientWidth;
+      const height = plot.clientHeight;
+      const density = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(width * density);
+      canvas.height = Math.round(height * density);
+      const brush = canvas.getContext("2d");
+      brush.scale(density, density);
+      brush.lineWidth = 1.15;
+      const colors = { context: "#77c9a88a", target: "#ccaff4aa", shared: "#e0ba7faa" };
+      const x = frame => framePosition(frame) * width / 100;
+      const rowCenters = rails.map(rail => rail.offsetTop + rail.clientHeight / 2);
+      const nodeHeight = plot.querySelector(".state.context, .state.target")?.offsetHeight ?? 26;
+
+      for (const level of [1, 2]) {
+        const fromY = rowCenters[level - 1] + nodeHeight / 2;
+        const toY = rowCenters[level] - nodeHeight / 2;
+        const elbowY = (fromY + toY) / 2;
+        for (const state of visibleStreams[level]) {
+          const role = stateRole(state, historyInputs, targetInputs);
+          if (!role) continue;
+          brush.strokeStyle = colors[role];
+          for (const parent of state.parents) {
+            if (parent.end < start || parent.end >= stop) continue;
+            brush.beginPath();
+            brush.moveTo(x(parent.end), fromY);
+            brush.bezierCurveTo(x(parent.end), elbowY, x(state.end), elbowY, x(state.end), toY);
+            brush.stroke();
+          }
+        }
+      }
+    }
+
+    function token(state, role) {
+      const item = element("span", "token " + role);
+      item.append(stateLabel(state, role === "prediction"));
+      return item;
+    }
+
+    function renderForecast(pair) {
+      byId("forecast-title").textContent = "Level " + (settings.focus + 1) + " prediction";
+      byId("forecast-flow").hidden = !pair;
+      byId("horizon-badge").hidden = !pair;
+      const horizonDetail = byId("horizon-detail");
+      horizonDetail.hidden = !pair;
+      const warning = byId("warning");
+      warning.hidden = !!pair;
+      if (!pair) {
+        const available = streams[invalidLevel + 1].length;
+        const needed = settings.levels[invalidLevel].context + 1;
+        warning.textContent = "Level " + (invalidLevel + 1) + " has " + plural(available, "state") +
+          " in this clip and needs " + needed + ". Try a smaller window, stride, or context.";
+        return;
+      }
+      const contextEnd = pair.history.at(-1).end;
+      const padding = Array.from({ length: pair.padding }, () => {
+        const zero = element("span", "token padding", "0");
+        zero.title = "Zero-padded context slot";
+        return zero;
+      });
+      byId("context-tokens").replaceChildren(...padding, ...pair.history.map(state => token(state, "context")));
+      byId("context-frame").textContent = "Ends at frame " + contextEnd;
+      byId("target-frame").textContent = "Ends at frame " + pair.target.end;
+      byId("prediction-token").replaceChildren(token(pair.target, "prediction"));
+      byId("target-token").replaceChildren(token(pair.target, "target"));
+      byId("horizon-value").textContent = "+" + plural(pair.target.end - contextEnd, "frame");
+      const stride1 = settings.levels[0].stride;
+      const stride2 = settings.levels[1].stride;
+      horizonDetail.textContent = settings.focus === 0
+        ? "One Level 1 step spans its stride of " + plural(stride1, "video frame") + "."
+        : "One Level 2 step spans the product of both strides (" + stride1 + " × " + stride2 + " video frames).";
+      byId("projection").hidden = settings.levels[settings.focus].context === 1;
+    }
+
+    function renderPlayer() {
+      const count = pairs.length;
+      const position = count ? settings.step + 1 : 0;
+      byId("step-count").textContent = position + " / " + count + " steps";
+      seek.max = Math.max(1, count);
+      seek.value = Math.max(1, position);
+      seek.setAttribute("aria-valuetext", position + " of " + count);
+      seek.disabled = count < 2;
+      play.disabled = count < 2;
+      play.setAttribute("aria-pressed", String(timer !== null));
+      byId("play-label").textContent = timer === null ? "Play" : "Pause";
+      previous.disabled = position <= 1;
+      next.disabled = !count || position === count;
+    }
+
+    function render() {
+      const pair = pairs[settings.step];
+      renderTimeline(pair);
+      renderForecast(pair);
+      renderPlayer();
+    }
+
+    function updateControls() {
+      for (const { level, parameter, input, decrease, increase } of controls) {
+        const value = settings.levels[level][parameter.key];
+        input.value = value;
+        decrease.disabled = value === 1;
+        increase.disabled = value === parameter.max;
+      }
+      for (const [level, stream] of streams.slice(1).entries()) {
+        byId("level-" + (level + 1) + "-count").textContent = plural(stream.length, "state");
+      }
+      const matches = (current, sample) => parameters.every(({ key }) => current[key] === sample[key]);
+      const standardHistory = matches(settings.levels[0], levelOnePreset) && settings.mode === "teacher_forced";
+      const matchedPreset = Object.keys(levelTwoPresets).find(name => matches(settings.levels[1], levelTwoPresets[name]));
+      preset.value = standardHistory && matchedPreset ? matchedPreset : "custom";
+      for (const button of modeButtons) {
+        button.setAttribute("aria-pressed", String(button.dataset.mode === settings.mode));
+      }
+      for (const button of levelButtons) {
+        button.setAttribute("aria-pressed", String(Number(button.dataset.focusLevel) === settings.focus));
+      }
+      byId("mode-note").textContent = settings.mode === "teacher_forced"
+        ? "Predict from growing prefixes at the start of the clip. Empty slots are zero-padded."
+        : "Predict after every complete context as it slides through the clip.";
+      byId("frame-encoder").textContent = settings.levels[0].window === 1 ? "Frame CNN" : "Window CNN";
+    }
+
+    function pause() {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+    }
+
+    function announcePrediction() {
+      const pair = pairs[settings.step];
+      if (!pair) return;
+      byId("announcement").textContent = "Level " + (settings.focus + 1) + ", prediction " + (settings.step + 1) +
+        " of " + pairs.length + ". Context ends at frame " + pair.history.at(-1).end +
+        ". Target ends at frame " + pair.target.end + ".";
+    }
+
+    function refresh() {
+      pause();
+      const levelOne = encodeTimeline(frameStates, settings.levels[0], "z");
+      const levelTwo = encodeTimeline(levelOne, settings.levels[1], "h");
+      streams = [frameStates, levelOne, levelTwo];
+      invalidLevel = settings.levels.findIndex(({ context }, level) => streams[level + 1].length <= context);
+      pairs = invalidLevel < 0
+        ? forecastPairs(streams[settings.focus + 1], settings.levels[settings.focus].context, settings.mode)
+        : [];
+      settings.step = settings.mode === "teacher_forced" && pairs.length ? pairs.length - 1 : 0;
+      updateControls();
+      render();
+      announcePrediction();
+    }
+
+    function setParameter(level, parameter, value) {
+      if (Number.isInteger(value)) {
+        settings.levels[level][parameter.key] = Math.min(parameter.max, Math.max(1, value));
+      }
+      refresh();
+    }
+
+    function addStepper(level, parameter) {
+      const labelText = "Level " + (level + 1) + " " + parameter.key;
+      const field = element("div", "field");
+      const label = element("label", "", parameter.label);
+      const stepper = element("div", "stepper");
+      const input = element("input", "");
+      input.id = "level-" + (level + 1) + "-" + parameter.key;
+      input.type = "number";
+      input.min = "1";
+      input.max = parameter.max;
+      input.step = "1";
+      input.inputMode = "numeric";
+      input.setAttribute("aria-label", labelText);
+      label.htmlFor = input.id;
+      input.addEventListener("change", () => setParameter(level, parameter, input.valueAsNumber));
+
+      const decrease = element("button", "", "−");
+      const increase = element("button", "", "+");
+      for (const [button, change, verb] of [[decrease, -1, "Decrease"], [increase, 1, "Increase"]]) {
+        button.type = "button";
+        button.setAttribute("aria-label", verb + " " + labelText);
+        button.addEventListener("click", () => setParameter(level, parameter, settings.levels[level][parameter.key] + change));
+      }
+      stepper.append(decrease, input, increase);
+      field.append(label, stepper);
+      byId("level-" + (level + 1) + "-fields").append(field);
+      controls.push({ level, parameter, input, decrease, increase });
+    }
+
+    function moveTo(step) {
+      if (step < 0 || step >= pairs.length) return;
+      pause();
+      settings.step = step;
+      render();
+      announcePrediction();
+    }
+
+    for (const level of [0, 1]) {
+      for (const parameter of parameters) addStepper(level, parameter);
+    }
+    for (const button of modeButtons) {
+      button.addEventListener("click", () => {
+        settings.mode = button.dataset.mode;
+        refresh();
+      });
+    }
+    for (const button of levelButtons) {
+      button.addEventListener("click", () => {
+        settings.focus = Number(button.dataset.focusLevel);
+        refresh();
+      });
+    }
+    preset.addEventListener("change", () => {
+      settings.levels = [{ ...levelOnePreset }, { ...levelTwoPresets[preset.value] }];
+      settings.mode = "teacher_forced";
+      refresh();
+    });
+    seek.addEventListener("input", () => moveTo(seek.valueAsNumber - 1));
+    previous.addEventListener("click", () => moveTo(settings.step - 1));
+    next.addEventListener("click", () => moveTo(settings.step + 1));
+
+    play.addEventListener("click", () => {
+      if (timer !== null) {
+        pause();
+        renderPlayer();
+        return;
+      }
+      if (settings.step === pairs.length - 1) settings.step = 0;
+      timer = window.setInterval(() => {
+        if (settings.step + 1 === pairs.length) pause();
+        else settings.step++;
+        render();
+      }, 950);
+      render();
+    });
+    new ResizeObserver(drawWires).observe(plot);
+    refresh();
+  </script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "wandb-autoresearch": {
+      "commit": "4ad6eb297aaa9c27367e91e78e3d7b686822ada5",
+      "computedHash": "7c39eaf7032a3892d7da194aefe4c27e66269d31b0ed47ac5578d39b914484aa",
+      "skillPath": "skills/wandb-autoresearch/SKILL.md",
+      "source": "wandb/skills",
+      "sourceType": "github"
+    },
+    "wandb-primary": {
+      "commit": "4ad6eb297aaa9c27367e91e78e3d7b686822ada5",
+      "computedHash": "980e83e11811d31e2299fc277c6fcb82b434e9ba61fa7d2a3c8ed4b4bb7b11f1",
+      "skillPath": "skills/wandb-primary/SKILL.md",
+      "source": "wandb/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

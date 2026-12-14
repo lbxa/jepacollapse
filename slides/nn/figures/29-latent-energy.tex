@@ -1,0 +1,25 @@
+\begin{tikzpicture}
+  \foreach \offset/\heading in {0/Unconditional,8.6/Conditional with regularizer} {
+    \begin{scope}[xshift=\offset cm]
+      \node[nn heading] at (2.6,4.2) {\heading};
+      \node[nn variable=nnPrior,nn small] (z) at (0,2.86) {$z$};
+      \node[nn decoder,nn compact] (g) at (2.45,2.86) {Decoder};
+      \node[nn output,nn small] (pred) at (5.02,2.86) {$\tilde y$};
+      \node[nn term,nn small] (cost) at (5.02,1.4) {$C$};
+      \node[nn input,nn small] (y) at (5.02,0) {$y$};
+      \foreach \a/\b in {z/g,g/pred,pred/cost,y/cost}
+        \draw[nn arrow] (\a) -- (\b);
+      \ifdim\offset pt>0pt
+        \node[nn input,nn small] (x) at (1.48,0) {$x$};
+        \node[nn encoder,nn compact] (f) at (1.48,1.4) {Predictor};
+        \node[nn term,nn small] (r) at (0,1.4) {$R$};
+        \draw[nn arrow] (x) -- (f);
+        \draw[nn arrow] (f.north) -| (g.south);
+        \draw[nn arrow] (z) -- (r);
+        \node[nn caption] at (2.6,-.86) {$E(x,y,z)=C(y,\tilde y)+R(z)$};
+      \else
+        \node[nn caption] at (2.6,-.86) {$E(y,z)=C(y,\tilde y)$};
+      \fi
+    \end{scope}
+  }
+\end{tikzpicture}

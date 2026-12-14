@@ -1,0 +1,84 @@
+\begin{tikzpicture}[nn spacing,
+  frame state/.style={nn small,minimum size=8.2mm},
+  window encoder/.style={
+    nn layer=nnEncode,nn compact,minimum width=36.8mm,minimum height=7mm,
+    font=\normalsize
+  },
+  prediction block/.style={nn encoder,nn compact,minimum height=8.6mm}
+]
+  \node[nn title] at (0,0) {H-JEPA with overlapping windows};
+  \node[nn annotation,anchor=east] at (17.1,0) {First nine frames shown};
+
+  \node[nn heading,anchor=west] at (0,-1.22) {Video frames};
+  \node[nn encoder,nn compact,minimum width=126mm,minimum height=7mm]
+    (frame-encoder) at (10.8,-2.63) {Shared CNN \(f_1\) applied to each frame};
+  \node[nn heading,anchor=west] at (0,-4.04) {Level 1 states};
+  \node[nn annotation,anchor=west] at (0,-4.44) {Window \(=1\), stride \(=1\)};
+
+  \foreach \index in {0,...,8} {
+    \pgfmathsetmacro{\column}{5+1.45*\index}
+    \node[nn input,frame state] (x\index) at (\column,-1.22) {\(x_{\index}\)};
+    \node[nn latent,frame state] (z\index) at (\column,-4.04) {\(z_{\index}\)};
+    \draw[nn arrow] (x\index.south) -- (x\index.south |- frame-encoder.north);
+    \draw[nn arrow] (z\index.north |- frame-encoder.south) -- (z\index.north);
+  }
+
+  \node[nn heading,anchor=west] at (0,-5.82) {Level 2 states};
+  \node[nn annotation,anchor=west] at (0,-6.22) {Window \(=3\), stride \(=2\)};
+  \node[nn annotation,anchor=west,text=nnEncode] at (0,-6.61) {Shared window CNN \(f_2\)};
+
+  % Alternate the window rows to leave room for the shared-input branches.
+  \foreach \index/\row in {0/-5.82,1/-6.91,2/-5.82,3/-6.91} {
+    \pgfmathtruncatemacro{\first}{2*\index}
+    \pgfmathtruncatemacro{\middle}{\first+1}
+    \pgfmathtruncatemacro{\last}{\first+2}
+    \pgfmathsetmacro{\column}{5+1.45*\middle}
+    \node[window encoder] (h\index) at (\column,\row)
+      {\(h_{\index}=f_2(z_{\first},z_{\middle},z_{\last})\)};
+  }
+  \foreach \index/\window in {0/0,1/0,3/1,5/2,7/3,8/3} {
+    \draw[nn arrow] (z\index.south) -- (z\index.south |- h\window.north);
+  }
+  \coordinate (branch-row) at (0,-4.79);
+  \foreach \index/\port/\branch/\upper/\lower in
+    {2/east/8.625/0/1,4/west/10.075/2/1,6/east/14.425/2/3} {
+    \node[nn junction] (tap\index) at (z\index.south |- branch-row) {};
+    \coordinate (bend\index) at (\branch,-4.79);
+    \draw[nn wire] (z\index.south) -- (tap\index.north);
+    \draw[nn arrow] (tap\index.south) -- (tap\index.south |- h\upper.north);
+    \draw[nn arrow] (tap\index.\port) -- (bend\index) -- (bend\index |- h\lower.north);
+  }
+
+  \node[nn heading,anchor=west] at (0,-8.03) {Predict the next encoded state};
+  \node[nn annotation,anchor=east] at (17.1,-8.03) {Full-context pair at each level};
+
+  \foreach \level/\row/\state/\contextEnd/\targetEnd/\horizon in
+    {1/-9.01/z/2/3/{1 frame},2/-10.89/h/6/8/{2 frames}} {
+    \node[nn heading,anchor=west] at (0,\row+.18) {Level \level};
+    \node[nn annotation,anchor=west] at (0,\row-.21) {3 context states};
+    \node[nn layer=nnLatent,nn compact,minimum width=23.8mm,minimum height=8.6mm]
+      (context) at (4.05,\row) {\([\state_0,\state_1,\state_2]\)};
+    \node[prediction block,minimum width=27mm] (projection) at (7.22,\row)
+      {Concatenate\\\(1\times1\) projection};
+    \node[prediction block,minimum width=17.4mm] (predictor) at (10.10,\row)
+      {CNN \(g_{\level}\)};
+    \node[nn output,nn small,minimum size=9.1mm] (prediction) at (12.18,\row)
+      {\(\hat{\state}_3\)};
+    \node[nn term,nn small,minimum width=11.3mm,minimum height=8.6mm,
+      font=\sffamily\small] (loss) at (14.14,\row) {MSE};
+    \node[nn latent,nn small,minimum size=9.1mm] (target) at (16.20,\row)
+      {\(\state_3\)};
+
+    \draw[nn arrow] (context.east) -- (projection.west);
+    \draw[nn arrow] (projection.east) -- (predictor.west);
+    \draw[nn arrow] (predictor.east) -- (prediction.west);
+    \draw[nn arrow] (prediction.east) -- (loss.west);
+    \draw[nn arrow] (target.west) -- (loss.east);
+
+    \node[nn caption,below=2mm of context] {Ends at frame \contextEnd};
+    \node[nn caption,below=2mm of target] {Ends at frame \targetEnd\\+\horizon\ ahead};
+  }
+
+  \node[nn annotation,anchor=west] at (0,-12.37)
+    {Teacher forcing also trains on the first two prefixes, padded with zeros on the left.};
+\end{tikzpicture}

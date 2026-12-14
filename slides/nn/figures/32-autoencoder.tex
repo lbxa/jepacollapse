@@ -1,0 +1,13 @@
+\begin{tikzpicture}
+  \node[nn latent] (h) at (0,3.56) {$h$};
+  \node[nn term] (r) at (-1.9,3.56) {$R$};
+  \node[nn decoder] (dec) at (3,3.56) {Decoder};
+  \node[nn output] (pred) at (6,3.56) {$\tilde y$};
+  \node[nn term] (cost) at (6,1.78) {$C$};
+  \node[nn input] (y) at (6,0) {$y$};
+  \node[nn encoder] (enc) at (3,0) {Encoder};
+  \foreach \a/\b in {h/r,h/dec,dec/pred,pred/cost,y/cost,y/enc}
+    \draw[nn arrow] (\a) -- (\b);
+  \draw[nn arrow] (enc.west) -| (h.south);
+  \node[nn caption] at (2.1,-.98) {$F(y)=C(y,\tilde y)+R(h)$};
+\end{tikzpicture}

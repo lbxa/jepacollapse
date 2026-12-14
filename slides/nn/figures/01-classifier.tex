@@ -1,0 +1,16 @@
+\begin{tikzpicture}[node distance=7mm]
+  \node[nn input] (x) {$x$};
+  \node[nn encoder, above=of x] (p) {Predictor};
+  \node[nn latent, above=of p] (h) {$h$};
+  \node[nn decoder, above=of h] (d) {Decoder};
+  \node[nn output, above=of d] (pred) {$\tilde y$};
+  \node[nn term, right=24mm of pred] (cost) {$C$};
+  \node[nn input] (y) at (cost |- x) {$y$};
+  \draw[nn arrow] (x) -- (p);
+  \draw[nn arrow] (p) -- (h);
+  \draw[nn arrow] (h) -- (d);
+  \draw[nn arrow] (d) -- (pred);
+  \draw[nn arrow] (pred) -- (cost);
+  \draw[nn arrow] (y) -- (cost);
+  \node[nn caption, right=2mm of cost] {$F(x,y)=C(\tilde y,y)$};
+\end{tikzpicture}

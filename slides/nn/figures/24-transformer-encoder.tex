@@ -1,0 +1,21 @@
+\begin{tikzpicture}[nn spacing]
+  \node[nn input] (x) {$X$};
+  \node[nn layer=nnDecode,right=of x] (att) {Self-attention};
+  \node[nn operator,right=of att] (plus1) {$+$};
+  \node[nn layer=nnInput,nn compact,right=of plus1] (norm1) {Norm};
+  \node[nn layer=nnEncode,right=of norm1] (ff) {Pointwise\\feedforward};
+  \node[nn operator,right=of ff] (plus2) {$+$};
+  \node[nn layer=nnInput,nn compact,right=of plus2] (norm2) {Norm};
+  \node[nn latent,right=of norm2] (h) {$H$};
+  \foreach \before/\block/\sum in {x/att/plus1,norm1/ff/plus2} {
+    \node[nn junction] (tap) at ($(\before.east)!.5!(\block.west)$) {};
+    \draw[nn wire] (\before.east) -- (tap);
+    \draw[nn arrow] (tap) -- (\block.west);
+    \draw[nn bypass] (tap.north) -- ++(0,12mm) -| (\sum.north);
+    \draw[nn arrow] (\block.east) -- (\sum.west);
+  }
+  \draw[nn arrow] (plus1) -- (norm1);
+  \draw[nn arrow] (plus2) -- (norm2);
+  \draw[nn arrow] (norm2) -- (h);
+  \node[nn caption,below=5mm of ff] {1-convolution on the lecture slide};
+\end{tikzpicture}

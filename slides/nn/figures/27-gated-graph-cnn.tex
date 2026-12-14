@@ -1,0 +1,21 @@
+\begin{tikzpicture}
+  \node[nn input,nn small] (x) at (0,2.2) {$x$};
+  \node[nn input,nn small] (xj) at (0,.05) {$x_j$};
+  \node[nn variable=nnPrior,nn small] (edge) at (0,-1.8) {$e_j$};
+  \node[nn layer=nnOutput,nn compact] (a) at (1.75,2.2) {$A$};
+  \node[nn layer=nnDecode,nn compact] (b) at (1.75,.05) {$B$};
+  \node[nn layer=nnPrior,nn compact] (gate) at (2.2,-1.8) {Normalize gates};
+  \node[nn operator] (mul) at (4.15,.05) {$\odot$};
+  \node[nn layer=nnDecode,nn compact] (agg) at (5.75,.05) {$\sum_{j\to v}$};
+  \node[nn operator] (sum) at (6.8,2.2) {$+$};
+  \node[nn layer=nnEncode,nn compact] (relu) at (8.25,2.2) {ReLU};
+  \node[nn operator] (res) at (9.74,2.2) {$+$};
+  \node[nn latent,nn small] (out) at (11.18,2.2) {$h$};
+  \foreach \u/\v in {x/a,a/sum,xj/b,b/mul,edge/gate,mul/agg,sum/relu,relu/res,res/out}
+    \draw[nn arrow] (\u) -- (\v);
+  \draw[nn arrow,draw=nnPrior] (gate) -| node[pos=.72,right,nn caption] {$\eta(e_j)$} (mul.south);
+  \draw[nn arrow] (agg) -| (sum.south);
+  \draw[nn bypass] (x.north) -- ++(0,1.23) -| (res.north);
+  \node[nn caption,anchor=west] at (5.35,-1.94)
+    {$\eta(e_j)=\dfrac{\sigma(e_j)}{\sum_{k\to v}\sigma(e_k)}$};
+\end{tikzpicture}

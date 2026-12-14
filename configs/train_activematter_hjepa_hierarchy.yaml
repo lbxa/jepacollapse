@@ -1,0 +1,27 @@
+defaults:
+  - train_activematter_hjepa_cluster
+  - _self_
+
+hierarchy_mode: reference
+launch:
+  epochs: 5
+  matrix:
+    hierarchy_mode: ${oc.dict.keys:hierarchy_modes}
+    train.seed: [0, 1]
+
+hierarchy_modes:
+  reference: {stride: 2, window: 1}
+  longer_stride: {stride: 3, window: 1}
+  adjacent_windows: {stride: 2, window: 2}
+  overlapping_windows: {stride: 2, window: 3}
+
+model:
+  levels:
+    - {window: 1, stride: 1, context: 3, encoder: frame_cnn, encoder_batch_size: 8}
+    - window: ${hierarchy_modes[${hierarchy_mode}].window}
+      stride: ${hierarchy_modes[${hierarchy_mode}].stride}
+      context: 3
+      encoder: cnn
+
+tracking:
+  name: hjepa-${hierarchy_mode}-seed${train.seed}

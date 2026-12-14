@@ -1,0 +1,16 @@
+\begin{tikzpicture}
+  \node[nn input] (y) at (6.15,0) {$y$};
+  \node[nn encoder=nnPrior] (corrupt) at (3.05,0) {Corrupt};
+  \node[nn variable=nnCost] (noisy) at (0,0) {$\hat y$};
+  \node[nn encoder] (enc) at (0,1.7) {Encoder};
+  \node[nn latent] (h) at (0,3.45) {$h$};
+  \node[nn decoder] (dec) at (3.05,3.45) {Decoder};
+  \node[nn output] (pred) at (6.15,3.45) {$\tilde y$};
+  \node[nn term] (c) at (6.15,1.7) {$C$};
+  \foreach \a/\b in {y/corrupt,corrupt/noisy,noisy/enc,enc/h,h/dec,dec/pred,pred/c,y/c}
+    \draw[nn arrow] (\a) -- (\b);
+  \begin{scope}[on background layer]
+    \node[nn panel,dashed,fit=(corrupt) (noisy),
+      label={[nn caption]below:corrupt during training}] {};
+  \end{scope}
+\end{tikzpicture}

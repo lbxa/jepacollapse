@@ -1,0 +1,33 @@
+\begin{tikzpicture}[x=6.4mm,y=6.4mm]
+  \node[nn heading] at (3.5,1.05) {Input \(x\)};
+  \node[nn heading] at (11,1.05) {Kernel \(k\)};
+  \node[nn heading] at (18,1.05) {Output \(s\)};
+  \foreach \r in {0,...,4}
+    \foreach \c in {0,...,7} {
+      \pgfmathtruncatemacro{\v}{8*\r+\c+1}
+      \node[nn cell] (x-\r-\c) at (\c,-\r) {\v};
+    }
+  \foreach \r/\row in {0/{a,b,c},1/{d,e,f}}
+    \foreach \v [count=\c from 0] in \row
+      \node[nn cell,fill=nnDecode!10] at (10+\c,-1-\r) {\(\v\)};
+  \foreach \r in {0,...,3}
+    \foreach \c in {0,...,5}
+      {
+        \pgfmathtruncatemacro{\marked}{(\r==0&&\c==0)||(\r==3&&\c==5)}
+        \ifnum\marked=0
+          \node[nn cell] at (15.5+\c,-\r) {};
+        \fi
+      }
+  \node[nn cell,fill=nnDecode!22,draw=nnDecode] at (15.5,0) {};
+  \node[nn cell,fill=nnOutput!22,draw=nnOutput] at (20.5,-3) {};
+  \draw[draw=nnDecode,line width=1.15pt]
+    (x-0-0.north west) rectangle (x-1-2.south east);
+  \draw[draw=nnOutput,line width=1.15pt]
+    (x-3-5.north west) rectangle (x-4-7.south east);
+  \node[nn heading] at (8.5,-1.55) {$*$};
+  \node[nn heading] at (13.88,-1.55) {$=$};
+  \node[nn caption] at (10.5,-5.36) {%
+    \textcolor{nnDecode}{\(s_{1,1}\)} \(=a+2b+3c+9d+10e+11f\)
+    \qquad
+    \textcolor{nnOutput}{\(s_{4,6}\)} \(=30a+31b+32c+38d+39e+40f\)};
+\end{tikzpicture}

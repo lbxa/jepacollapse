@@ -1,0 +1,165 @@
+1
+00:00:00,000 --> 00:00:03,833
+Active matter is a fluid full of rod-like
+swimmers with two hidden parameters.
+
+2
+00:00:03,867 --> 00:00:07,633
+Alpha, how hard they repel each other,
+and zeta, how strongly they want to align.
+
+3
+00:00:07,733 --> 00:00:10,300
+Our JEPA model encodes
+a 16-frame context clip
+
+4
+00:00:10,333 --> 00:00:12,400
+and predicts the target clip's embedding.
+
+5
+00:00:12,500 --> 00:00:15,400
+Then we freeze the encoder
+and probe it for alpha and zeta.
+
+6
+00:00:15,467 --> 00:00:18,067
+The main problem is the encoder
+makes its own targets,
+
+7
+00:00:18,100 --> 00:00:21,067
+so giving every clip the same embedding
+makes the loss zero.
+
+8
+00:00:21,167 --> 00:00:23,967
+That's known as collapse,
+and we encountered it in three forms.
+
+9
+00:00:24,100 --> 00:00:27,433
+Complete collapse is when every clip
+gets represented by the same embedding.
+
+10
+00:00:27,500 --> 00:00:29,967
+Dimensional collapse is when
+the clips are represented
+
+11
+00:00:30,000 --> 00:00:32,800
+by only a small number of dimensions
+in the embedding space.
+
+12
+00:00:32,867 --> 00:00:34,433
+Or we can have a situation
+
+13
+00:00:34,467 --> 00:00:36,967
+where the varying clips
+average to the same point.
+
+14
+00:00:37,000 --> 00:00:40,000
+This is a collapse as the pooled average
+is all that the probe sees.
+
+15
+00:00:40,067 --> 00:00:42,767
+We found VICReg to be prone
+to average collapse.
+
+16
+00:00:43,167 --> 00:00:45,000
+The issue is that the regulariser
+
+17
+00:00:45,067 --> 00:00:47,400
+only checks the embedded maps
+before pooling.
+
+18
+00:00:47,467 --> 00:00:49,267
+In this simple example,
+the encoder gives
+
+19
+00:00:49,300 --> 00:00:52,233
+three different simulations
+the same but rotated feature maps.
+
+20
+00:00:52,300 --> 00:00:55,433
+It varies across map positions,
+so VICReg's check passes.
+
+21
+00:00:55,500 --> 00:00:58,500
+However, the pooled value
+that the probe sees has collapsed.
+
+22
+00:00:58,800 --> 00:01:01,200
+We added VICReg's variance
+and covariance penalties
+
+23
+00:01:01,233 --> 00:01:03,200
+to clip averages, preventing collapse.
+
+24
+00:01:03,267 --> 00:01:04,867
+At our optimal batch size of 64,
+
+25
+00:01:04,900 --> 00:01:08,333
+k-NN improved on both seeds,
+but linear error rose slightly.
+
+26
+00:01:08,867 --> 00:01:10,800
+SVReg is a new regulariser
+
+27
+00:01:10,833 --> 00:01:13,867
+that checks how spread out the features
+are along random directions.
+
+28
+00:01:13,933 --> 00:01:17,100
+Each bar here shows
+the standard deviation along that direction.
+
+29
+00:01:17,200 --> 00:01:20,100
+Anything with a standard deviation
+below one is punished.
+
+30
+00:01:20,167 --> 00:01:22,200
+SVReg has a loophole too, however.
+
+31
+00:01:22,267 --> 00:01:25,500
+Here we have dimensional collapse.
+All points fall on one line,
+
+32
+00:01:25,567 --> 00:01:29,033
+but projections onto all 12 directions
+still pass the test.
+
+33
+00:01:29,167 --> 00:01:30,933
+The PCA plot, however, shows us that
+
+34
+00:01:30,967 --> 00:01:33,133
+one component holds all of the variance,
+
+35
+00:01:33,200 --> 00:01:35,933
+which leads us to the ways
+in which we analysed collapse.

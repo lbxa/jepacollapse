@@ -1,0 +1,12 @@
+\begin{tikzpicture}
+  \node[nn variable=nnPrior] (b) at (0,0) {$b$};
+  \node[nn decoder] (sigmoid) at (2.65,0) {$\sigma$};
+  \node[nn operator] (product) at (5.55,0) {$\cdot$};
+  \node[nn input] (c) at (5.55,-1.5) {$c$};
+  \node[nn output] (e) at (5.55,1.5) {$e$};
+  \draw[nn arrow] (b) -- (sigmoid);
+  \draw[nn arrow] (sigmoid) -- (product);
+  \draw[nn arrow] (c) -- (product);
+  \draw[nn arrow] (product) -- (e);
+  \node[nn caption, right=8mm of product] {$e=\sigma(b)c$};
+\end{tikzpicture}

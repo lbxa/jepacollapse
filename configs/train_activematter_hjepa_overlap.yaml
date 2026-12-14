@@ -1,0 +1,28 @@
+defaults:
+  - train_activematter_small
+  - hjepa@_global_: adjacent
+  - _self_
+
+# Only the two-level variants sweep stride. The same stride applies on both sides.
+experiment: hjepa-l2-s4
+
+launch:
+  gpu: L4
+  max_containers: 10
+  matrix:
+    experiment: ${oc.dict.keys:variants}
+    train.seed: [1, 2]
+
+variants:
+  hjepa-l2-s4:  # 75% overlap, +16 and +20
+    - &l1 {encoder: cnn, window: 16, stride: 4, context: 1, encoder_batch_size: 1}
+    - &upper {encoder: pair_cnn, window: 2, stride: 1, context: 1}
+  hjepa-l2-s8:  # 50% overlap, +16 and +24
+    - {<<: *l1, stride: 8}
+    - *upper
+  hjepa-l2-s16: # 0% overlap, +16 and +32
+    - {<<: *l1, stride: 16}
+    - *upper
+  hjepa-l3: [*l1, *upper, *upper] # +16, +20, +24
+  multi-horizon-l1:
+    - {<<: *l1, direct_horizons: 3} # Three independent predictors at +16, +20, +24

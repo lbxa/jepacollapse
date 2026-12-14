@@ -1,0 +1,16 @@
+\begin{tikzpicture}[x=2.9cm,y=1cm]
+  \node[nn latent,nn small] (h0) at (0,0) {$h_0$};
+  \foreach \i [evaluate=\i as \j using int(\i-1)] in {1,...,4} {
+    \node[nn encoder,nn compact] (p\i) at (\i-.54,0) {Pred};
+    \node[nn latent,nn small] (h\i) at (\i,0) {$h_\i$};
+    \node[nn decoder,nn compact] (d\i) at (\i,1) {Dec};
+    \node[nn output,nn small] (o\i) at (\i,2) {$\tilde y_\i$};
+    \node[nn term,nn small] (c\i) at (\i,3) {$C_\i$};
+    \node[nn input,nn small] (y\i) at (\i,4) {$y_\i$};
+    \node[nn input,nn small] (x\i) at (\i,-1.1) {$x_\i$};
+    \foreach \a/\b in {h\j/p\i,p\i/h\i,h\i/d\i,d\i/o\i,o\i/c\i,y\i/c\i}
+      \draw[nn arrow] (\a) -- (\b);
+    \draw[nn arrow] (x\i) -| (p\i);
+  }
+  \node[nn caption] at (2.2,-1.95) {Pred and Dec share parameters across time};
+\end{tikzpicture}

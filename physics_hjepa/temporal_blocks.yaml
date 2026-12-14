@@ -1,0 +1,13 @@
+group: active-matter-hjepa-temporal-blocks
+arms:
+  ordered-2:  {basis: ordered, depth: 2}
+  spectral-2: {basis: dct, depth: 2}
+  ordered-3:  {basis: ordered, depth: 3}
+  spectral-3: {basis: dct, depth: 3}
+
+# Two consecutive Level 2 tokens cover 16 frames. Both target blocks are wholly in the future.
+level_3:
+  window: 2
+  stride: 2
+  context: 2
+  horizons: [16, 32]

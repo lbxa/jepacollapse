@@ -1,0 +1,19 @@
+deck	filename	note
+01	01 - Generic energy.pdf	Optimal control
+02	01 - PyTorch supervised training.pdf	Code and training steps
+03	01 - Spiral classification.pdf	Classifier, dense network and related plots
+04	02 - Energy plots.pdf	Data and free-energy plots
+05	03 - Backpropagation and contrastive learning.pdf	Classifier energies and module derivatives
+06	04 - Convnets.pdf	Convolution, pooling, LeNet-5 and residual CNNs
+07	04 - Recurrent nets.pdf	Folded, unrolled and training-time recurrence
+08	04 - Weight sharing.pdf	Weight routing and accumulation
+09	05 - Contrastive gradients.pdf	Energy gradient plots
+10	05 - Gated recurrent networks.pdf	Gates and LSTM
+11	05 - NLP and word embeddings.pdf	Embedding geometry and co-occurrence matrices
+12	07 - LV EBM.pdf	Unconditional and conditional latent-energy networks
+13	08 - Graph Neural Nets.pdf	Graph convolution
+14	08 - NLP, seq2seq, attention, and the transformer.pdf	Recurrent translation, attention and transformers
+15	09 - Graph Neural Nets (II).pdf	Graph convolution and residual gated graph networks
+16	09 - K-means, sparse coding, and target prop.pdf	Regularized decoder and encoder initialization
+17	10 - Denoising autoencoder.pdf	Denoising autoencoder
+18	10 - Target prop and undercomplete AE.pdf	Autoencoder, target propagation and latent widths

@@ -1,0 +1,18 @@
+\begin{tikzpicture}[x=2.55cm,y=1.1cm]
+  \foreach \i [evaluate=\i as \j using int(\i-1)] in {0,...,4} {
+    \node[nn latent,nn small] (h\i) at (\i,0) {$h_\i$};
+    \node[nn variable=nnCost,nn small] (g\i) at (\i,-2.62) {$\bar h_\i$};
+    \ifnum\i>0
+      \node[nn input,nn small] (x\i) at (\i,-1.25) {$x_\i$};
+      \node[nn output,nn small] (o\i) at (\i,1.15) {$\tilde y_\i$};
+      \node[nn term,nn small] (c\i) at (\i,2.25) {$C_\i$};
+      \draw[nn arrow] (h\j) -- (h\i);
+      \draw[nn arrow] (x\i) -- (h\i);
+      \draw[nn arrow] (h\i) -- (o\i);
+      \draw[nn arrow] (o\i) -- (c\i);
+      \draw[nn backward] (g\i) -- (g\j);
+    \fi
+  }
+  \draw[nn backward] (c4.east) -- ++(11mm,0) |- (g4.east);
+  \node[nn caption,text=nnCost] at (2,-3.24) {gradient from the final cost};
+\end{tikzpicture}

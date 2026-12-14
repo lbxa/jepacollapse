@@ -1,0 +1,54 @@
+1
+00:00:00,000 --> 00:00:02,680
+Now we're going to talk about
+how we measure collapse,
+
+2
+00:00:02,900 --> 00:00:04,170
+Starting with PCA.
+
+3
+00:00:05,200 --> 00:00:07,230
+In this smaller study, five models
+
+4
+00:00:07,270 --> 00:00:10,890
+trace one validation trajectory
+on separate PCA axes.
+
+5
+00:00:11,370 --> 00:00:13,480
+Looking at the animation,
+the reference JEPA
+
+6
+00:00:13,520 --> 00:00:16,680
+varies predominantly along
+the second principal component.
+
+7
+00:00:17,100 --> 00:00:19,560
+SIGReg's trajectory appears almost planar.
+
+8
+00:00:20,000 --> 00:00:22,400
+Across the training data,
+SVReg concentrates
+
+9
+00:00:22,440 --> 00:00:25,720
+81% of its variance
+in the first component alone.
+
+10
+00:00:26,040 --> 00:00:28,200
+VICReg distributes variance more broadly,
+
+11
+00:00:28,240 --> 00:00:31,430
+requiring 33 components to explain 90%,
+
+12
+00:00:31,650 --> 00:00:33,670
+compared with just four for SVReg.
+

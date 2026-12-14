@@ -1,0 +1,18 @@
+\begin{tikzpicture}
+  \node[nn variable=nnPrior] (z) at (0,3.98) {$\check z$};
+  \node[nn term] (r) at (-2.03,3.98) {$R$};
+  \node[nn decoder] (dec) at (3.22,3.98) {Decoder};
+  \node[nn output] (pred) at (6.12,3.98) {$\tilde y$};
+  \node[nn term] (d) at (0,1.98) {$D$};
+  \node[nn term] (c) at (6.12,1.98) {$C$};
+  \node[nn latent] (initial) at (0,0) {$\tilde z$};
+  \node[nn encoder] (enc) at (3.22,0) {Encoder};
+  \node[nn input] (y) at (6.12,0) {$y$};
+  \foreach \a/\b in {z/r,z/dec,dec/pred,z/d,initial/d,pred/c,y/c,y/enc,enc/initial}
+    \draw[nn arrow] (\a) -- (\b);
+  \draw[nn init] (initial) to[bend right=37]
+    node[right=3pt,nn caption] {initialize\\latent search} (z);
+  \node[nn caption] at (3.1,-1)
+    {$\tilde z=\operatorname{Enc}(y),\quad
+       \check z\in\arg\min_z E(y,z)$};
+\end{tikzpicture}

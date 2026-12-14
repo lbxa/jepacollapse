@@ -1,0 +1,23 @@
+\begin{tikzpicture}[x=2.1cm,y=1cm]
+  \node[nn latent,nn small] (h0) at (0,0) {$h_0$};
+  \foreach \i [evaluate=\i as \j using int(\i-1)] in {1,2,3} {
+    \node[nn encoder,nn compact] (h\i) at (\i,0) {Enc};
+    \node[nn input,nn small] (x\i) at (\i,-1.2) {$x_\i$};
+    \draw[nn arrow] (h\j) -- (h\i);
+    \draw[nn arrow] (x\i) -- (h\i);
+  }
+  \node[nn latent,nn small] (memory) at (3.84,0) {$h_M$};
+  \draw[nn arrow] (h3) -- (memory);
+  \foreach \i/\token in {1/{\mathrm{BOS}},2/{y_1},3/{y_2}} {
+    \node[nn decoder,nn compact] (d\i) at (4.2+.9*\i,0) {Dec};
+    \node[nn input,nn small] (t\i) at (4.2+.9*\i,-1.2) {$\token$};
+    \node[nn output,nn small] (o\i) at (4.2+.9*\i,1.2) {$\tilde y_\i$};
+    \draw[nn arrow] (t\i) -- (d\i);
+    \draw[nn arrow] (d\i) -- (o\i);
+  }
+  \draw[nn arrow] (memory) -- (d1);
+  \draw[nn arrow] (d1) -- (d2);
+  \draw[nn arrow] (d2) -- (d3);
+  \node[nn caption] at (2,-2.04) {source tokens};
+  \node[nn caption] at (6,-2.04) {shifted target tokens};
+\end{tikzpicture}

@@ -1,0 +1,20 @@
+\begin{tikzpicture}
+  \node[nn input] (x) at (0,0) {$x$};
+  \node[nn encoder] (stem) at (2.25,0) {Stem};
+  \node[nn junction] (tap) at (3.9,0) {};
+  \node[nn layer=nnDecode] (d) at (5.65,0) {$D_\ell$};
+  \node[nn operator] (add) at (7.35,0) {$+$};
+  \node[nn layer=nnLatent] (end) at (9.2,0) {$D_L$};
+  \node[nn layer=nnEncode] (pool) at (12.0,0) {Avg.\ pool};
+  \node[nn layer=nnEncode,nn compact] (fc) at (14.12,0) {FC};
+  \node[nn output] (y) at (15.6,0) {$f(x)$};
+  \foreach \a/\b in {x/stem,stem/tap,tap/d,d/add,add/end,end/pool,pool/fc,fc/y}
+    \draw[nn arrow] (\a) -- (\b);
+  \draw[nn bypass] (tap) -- ++(0,1.45) -|
+    node[pos=.32,above=1pt,nn caption] {residual bypass} (add);
+  \begin{scope}[on background layer]
+    \node[nn panel, dashed, fit={(d) (add) (tap) (5.65,1.8)},
+      label={[nn caption]below:repeat stage}] {};
+  \end{scope}
+  \node[nn caption, below=1.08cm of d] {convolution, nonlinearity and normalization};
+\end{tikzpicture}

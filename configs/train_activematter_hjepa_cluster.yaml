@@ -1,0 +1,44 @@
+defaults:
+  - train_activematter_small
+  - tracking: active_matter
+  - _self_
+
+dataset:
+  data_dir: null # Defaults to THE_WELL_DATA_DIR/active_matter.
+  resolution: 224
+  min_resolution: 224 # Validate both model inputs and native HDF5 grids.
+  num_frames: 16 # Same 32-frame training windows as the flat baseline.
+  target_gap: 0
+
+model:
+  objective: hjepa
+  loss: sigreg
+  prediction_mode: teacher_forced
+  checkpoint_encoder: true
+  sigreg_grouping: per_timestep
+  # Widths and residual block counts come from train_activematter_small.
+  sigreg_projections: 256
+  sigreg_knots: 17
+  levels:
+    - {window: 1, stride: 1, context: 3, encoder: frame_cnn, encoder_batch_size: 8}
+    - {window: 1, stride: 2, context: 3, encoder: latent_mlp}
+
+train:
+  seed: 0
+  device: cuda
+  batch_size: 2
+  target_global_batch_size: 8
+  batches_per_epoch: null # Traverse the full training split each epoch.
+  noise_std: 0.0
+  sim_coeff: 1.0
+  sigreg_coeff: 0.09
+
+tracking:
+  tags: [hjepa]
+  selection_metric: val/probe/mean/level_2/linear/mse_mean
+  evaluation:
+    course_at_end: true
+    pooling: [mean]
+    n_neighbors: 15
+
+out_path: ./tracked_runs

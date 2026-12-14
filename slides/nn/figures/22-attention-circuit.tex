@@ -1,0 +1,30 @@
+\begin{tikzpicture}
+  \foreach \offset/\heading/\query in {
+    0/Self-attention/{$x_i\in X$},7.85/Cross-attention/{$y_j\in Y$}} {
+    \begin{scope}[xshift=\offset cm]
+      \node[nn heading] at (2.48,6.75) {\heading};
+      \node[nn input,nn small] (source) at (1,0) {$X$};
+      \node[nn input,nn small] (token) at (4.5,0) {\query};
+      \node[nn layer=nnOutput,nn compact] (v) at (0,1.3) {$W_v$};
+      \node[nn layer=nnLatent,nn compact] (k) at (2,1.3) {$W_k$};
+      \node[nn layer=nnDecode,nn compact] (q) at (4.5,1.3) {$W_q$};
+      \node[nn layer=nnLatent,nn compact] (score) at (3.25,2.53) {$K^\mathsf T q$};
+      \node[nn layer=nnPrior,nn compact] (norm) at (3.25,3.65) {softargmax};
+      \node[nn layer=nnOutput,nn compact] (weighted) at (1.6,4.72) {$V a$};
+      \node[nn latent,nn small] (out) at (1.6,6.01) {$c$};
+      \draw[nn arrow] (source) -| (v);
+      \draw[nn arrow] (source) -| (k);
+      \draw[nn arrow] (token) -- (q);
+      \draw[nn arrow] (k) |- (score);
+      \draw[nn arrow] (q) |- (score);
+      \draw[nn arrow] (score) -- (norm);
+      \draw[nn arrow] (norm.north) |- node[pos=.65,above,nn caption] {$a$} (weighted.east);
+      \draw[nn arrow] (v.north) |- node[pos=.7,above,nn caption] {$V$} (weighted.west);
+      \draw[nn arrow] (weighted) -- (out);
+      \ifdim\offset pt=0pt
+        \draw[nn arrow,densely dashed] (source.south) -- ++(0,-1.0)
+          -| node[pos=.27,below=2pt,nn caption] {select token} (token.south);
+      \fi
+    \end{scope}
+  }
+\end{tikzpicture}

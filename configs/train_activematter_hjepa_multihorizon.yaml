@@ -1,0 +1,51 @@
+defaults:
+  - train_activematter_hjepa_cluster
+  - _self_
+
+hierarchy_mode: flat
+launch:
+  matrix:
+    hierarchy_mode: ${oc.dict.keys:hierarchy_modes}
+    train.seed: [0, 1]
+
+hierarchy_modes:
+  flat: {history: frames}
+  pool8: {history: mean}
+  hjepa8: {history: learned}
+
+dataset:
+  num_frames: 32 # 32 observed frames and the 32 immediately following frames.
+
+model:
+  prediction_mode: multihorizon
+  levels:
+    - {window: 1, stride: 1, context: 3, encoder: frame_cnn, encoder_batch_size: 8}
+  long_forecast:
+    history: ${hierarchy_modes[${hierarchy_mode}].history}
+    window: 8 # Nonoverlapping blocks use the same window and stride.
+    horizons: [8, 16, 32]
+    hidden_dim: 128
+
+train:
+  num_epochs: 5
+  batch_size: 8 # The regularizer receives eight clips in each forward pass.
+  target_global_batch_size: 8
+  num_workers: 0 # Bound host memory for the larger 64-frame clips.
+  pin_memory: false
+  precision: bf16
+  lr: 3e-4
+  lr_scheduler_warmup_epochs: 0
+  lr_scheduler_warmup_steps: 200
+  max_grad_norm: 1.0
+
+tracking:
+  name: ${hierarchy_mode}-s${train.seed}
+  group: active-matter-hjepa-multihorizon
+  tags: [hjepa, multihorizon]
+  selection_metric: val/probe/mean/level_1/linear/mse_mean
+  evaluation:
+    probe_frames: ${dataset.num_frames}
+    n_neighbors: 15
+    primary_horizons: [8, 16]
+    readout_alpha: 1.0
+    test_at_end: true

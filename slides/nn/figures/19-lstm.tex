@@ -1,0 +1,30 @@
+\begin{tikzpicture}
+  \node[nn heading] at (4.7,4.95) {LSTM cell};
+  \node[nn variable=nnPrior,nn small] (prev) at (0,2.8) {$c_{t-1}$};
+  \node[nn operator] (forget) at (2.15,2.8) {$\cdot$};
+  \node[nn operator] (add) at (5.1,2.8) {$+$};
+  \node[nn variable=nnPrior,nn small] (c) at (7,2.8) {$c_t$};
+  \node[nn operator] (read) at (8.45,2.8) {$\cdot$};
+  \node[nn latent,nn small] (h) at (10,2.8) {$h_t$};
+  \node[nn operator] (write) at (5.1,1.55) {$\cdot$};
+  \node[nn layer=nnDecode,nn compact] (r) at (2.15,.1) {$r_t$};
+  \node[nn layer=nnLatent,nn compact] (candidate) at (3.58,.1) {$P_t$};
+  \node[nn layer=nnDecode,nn compact] (i) at (5.1,.1) {$i_t$};
+  \node[nn layer=nnDecode,nn compact] (o) at (8.45,.1) {$o_t$};
+  \foreach \a/\b in {prev/forget,forget/add,add/c,c/read,read/h,
+      r/forget,i/write,write/add,o/read}
+    \draw[nn arrow] (\a) -- (\b);
+  \draw[nn arrow] (candidate) |- (write);
+  \node[nn annotation] at (5.1,-.66) {Candidate and gates depend on \(x_t,h_{t-1}\)};
+  \node[nn caption] at (5.1,-1.31)
+    {$c_t=r_t\odot c_{t-1}+i_t\odot P_t,\quad h_t=o_t\odot c_t$};
+  \node[nn heading] at (5.1,-2.15) {Unrolled memory};
+  \foreach \k [evaluate=\k as \j using int(\k-1)] in {0,...,3} {
+    \node[nn variable=nnPrior,nn small] (s\k) at (1.8+2.2*\k,-3.04) {$c_{\k}$};
+    \ifnum\k>0
+      \node[nn latent,nn small] (out\k) at (1.8+2.2*\k,-4.17) {$h_\k$};
+      \draw[nn arrow,draw=nnPrior] (s\j) -- (s\k);
+      \draw[nn arrow] (s\k) -- (out\k);
+    \fi
+  }
+\end{tikzpicture}

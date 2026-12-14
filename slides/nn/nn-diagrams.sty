@@ -1,0 +1,104 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{nn-diagrams}[2026/11/30 TikZ styles for neural network diagrams]
+\RequirePackage{tikz}
+\usetikzlibrary{arrows.meta,backgrounds,calc,decorations.pathreplacing,fit,positioning,shapes.misc}
+
+% Override a palette entry after loading the package with \colorlet.
+\definecolor{nnInk}{HTML}{233142}
+\definecolor{nnWire}{HTML}{435363}
+\definecolor{nnLatent}{HTML}{2D704D}
+\definecolor{nnPrior}{HTML}{965029}
+\definecolor{nnInput}{HTML}{285F9D}
+\definecolor{nnOutput}{HTML}{774C99}
+\definecolor{nnCost}{HTML}{9A3D60}
+\definecolor{nnEncode}{HTML}{594E95}
+\definecolor{nnDecode}{HTML}{216D81}
+\definecolor{nnBracket}{HTML}{9BA7B1}
+
+\tikzset{
+  nn spacing/.style={node distance=8mm},
+  nn arrow/.style={
+    draw=nnWire, line width=0.9pt, line join=round,
+    -{Stealth[length=2.8mm,width=1.9mm]}, shorten >=0.6pt
+  },
+  nn symbol/.style={
+    draw=#1, text=#1, fill=#1!5, minimum size=11mm,
+    inner sep=1pt, line width=1pt, font=\Large
+  },
+  nn variable/.style={nn symbol=#1, circle},
+  nn variable/.default=nnLatent,
+  nn input/.style={nn variable=nnInput},
+  nn latent/.style={nn variable=nnLatent},
+  nn output/.style={nn variable=nnOutput},
+  nn term/.style={nn symbol=#1, rectangle},
+  nn term/.default=nnCost,
+  nn operator/.style={
+    circle, minimum size=5.8mm, inner sep=1pt,
+    draw=nnWire, text=nnWire, fill=white, line width=0.9pt
+  },
+  nn block/.style={
+    draw=#1, text=#1, fill=white, line width=1pt, line join=round,
+    minimum width=23mm, minimum height=11mm,
+    inner xsep=2mm, inner ysep=1.5mm, outer sep=auto,
+    font=\sffamily\bfseries\large, align=center
+  },
+  nn layer/.style={nn block=#1, rectangle, rounded corners=2pt},
+  nn layer/.default=nnInk,
+  nn encoder/.style={
+    nn block=#1, rounded rectangle,
+    rounded rectangle west arc=convex, rounded rectangle east arc=none
+  },
+  nn encoder/.default=nnEncode,
+  nn decoder/.style={
+    nn block=#1, rounded rectangle,
+    rounded rectangle west arc=none, rounded rectangle east arc=convex
+  },
+  nn decoder/.default=nnDecode,
+  nn title/.style={
+    anchor=west, inner sep=0pt, text=nnInk, font=\sffamily\bfseries\LARGE
+  },
+  nn annotation/.style={inner sep=0pt, text=nnWire, font=\sffamily\small},
+  nn equation/.style={anchor=west, inner sep=0pt, text=nnInk, font=\Large},
+  nn group/.style={inner sep=2.2mm, outer sep=0pt},
+  nn bracket/.style={
+    draw=nnBracket, line width=0.65pt, line cap=round, rounded corners=2mm
+  },
+}
+
+% Draw brackets around any named node, typically an invisible fit node.
+\newcommand*{\nnbracket}[1]{%
+  \draw[nn bracket]
+    ([xshift=2.5mm]#1.north west) -- (#1.north west)
+    -- (#1.south west) -- ([xshift=2.5mm]#1.south west)
+    ([xshift=-2.5mm]#1.north east) -- (#1.north east)
+    -- (#1.south east) -- ([xshift=-2.5mm]#1.south east);
+}
+
+
+% Compact nodes and paths for repeated units, gradients, and graph edges.
+\tikzset{
+  nn wire/.style={draw=nnWire, line width=0.8pt, line join=round},
+  nn backward/.style={nn arrow, draw=nnCost, densely dashed},
+  nn bypass/.style={nn arrow, draw=nnDecode},
+  nn init/.style={nn arrow, draw=nnLatent, densely dashed},
+  nn small/.style={minimum size=7mm, inner sep=1pt, font=\normalsize},
+  nn unit/.style={
+    circle, draw=#1, fill=#1!8, line width=0.75pt,
+    minimum size=4.8mm, inner sep=0pt,
+  },
+  nn unit/.default=nnLatent,
+  nn compact/.style={minimum width=0pt, minimum height=6.5mm,
+                    inner xsep=2mm, inner ysep=1mm, font=\sffamily\small},
+  nn junction/.style={circle, fill=nnWire, minimum size=2.2pt, inner sep=0pt},
+  nn panel/.style={draw=nnBracket, rounded corners=2mm, inner sep=3mm},
+  nn tensor/.style={draw=#1, fill=#1!5, rounded corners=1.5pt, line width=0.9pt},
+  nn tensor/.default=nnInput,
+  nn cell/.style={
+    draw=nnBracket, line width=0.45pt, minimum size=6mm, inner sep=0pt,
+    font=\sffamily\scriptsize, text=nnInk, rectangle
+  },
+  nn caption/.style={nn annotation, align=center, inner sep=2pt, font=\sffamily\scriptsize},
+  nn heading/.style={text=nnInk, font=\sffamily\bfseries\normalsize, inner sep=1pt},
+}
+
+\endinput

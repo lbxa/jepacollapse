@@ -1,0 +1,91 @@
+1
+00:00:00,000 --> 00:00:02,850
+The left plot shows
+the singular value spectrum,
+
+2
+00:00:02,890 --> 00:00:04,530
+which ranks embedding directions
+
+3
+00:00:04,570 --> 00:00:07,150
+by how much their clip embeddings
+spread along them.
+
+4
+00:00:07,420 --> 00:00:11,350
+A steep drop means a few directions
+carry most of the variation.
+
+5
+00:00:11,670 --> 00:00:13,710
+The orange SVReg curve drops sharply,
+
+6
+00:00:13,750 --> 00:00:15,620
+suggesting that much of its variation
+
+7
+00:00:15,660 --> 00:00:18,010
+is concentrated in the first few directions,
+
+8
+00:00:18,070 --> 00:00:20,840
+while the blue VICReg curve
+declines more gradually,
+
+9
+00:00:20,920 --> 00:00:24,140
+showing that VICReg spreads variation
+across more directions.
+
+10
+00:00:24,590 --> 00:00:26,990
+Effective rank tells us
+how many directions
+
+11
+00:00:27,030 --> 00:00:28,870
+carry the variation between clips.
+
+12
+00:00:29,280 --> 00:00:32,530
+By the final epoch, VICReg
+has the highest effective rank.
+
+13
+00:00:32,880 --> 00:00:36,870
+SIGReg and plain SVReg both finish
+below the unregularized baseline,
+
+14
+00:00:36,910 --> 00:00:40,500
+suggesting their variation
+is concentrated in fewer directions.
+
+15
+00:00:41,500 --> 00:00:44,100
+The right plot shows RMS spread,
+
+16
+00:00:44,270 --> 00:00:46,710
+or how far apart clip embeddings are overall.
+
+17
+00:00:47,030 --> 00:00:50,110
+The unregularized baseline’s spread
+keeps shrinking,
+
+18
+00:00:50,250 --> 00:00:54,020
+so embeddings from different clips
+become increasingly similar,
+
+19
+00:00:54,410 --> 00:00:56,290
+which is a sign of scale collapse.
+
+20
+00:00:56,600 --> 00:00:58,850
+VICReg finishes with the widest spread.
+

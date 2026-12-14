@@ -1,0 +1,35 @@
+\begin{tikzpicture}
+  \node[nn input] (y) at (8.95,0) {$y$};
+  \node[nn encoder] (enc) at (5.98,0) {Encoder};
+  \node[nn latent] (sigma) at (2.63,0) {$\sigma$};
+  \node[nn term=nnLatent] (scale) at (.78,0) {$S$};
+  \node[nn variable=nnPrior] (noise) at (.78,1.64) {$z$};
+  \node[nn term=nnPrior] (prior) at (.78,3.38) {$P$};
+  \node[nn operator] (product) at (2.63,1.64) {$\cdot$};
+  \node[nn operator] (sum) at (2.63,2.92) {$+$};
+  \node[nn latent] (mu) at (4.56,2.92) {$\mu$};
+  \node[nn term=nnLatent] (mean) at (6.37,2.92) {$U$};
+  \node[nn latent] (zeta) at (2.63,4.62) {$\zeta$};
+  \node[nn decoder] (dec) at (5.98,4.62) {Decoder};
+  \node[nn output] (pred) at (8.95,4.62) {$\tilde y$};
+  \node[nn term] (cost) at (8.95,2.31) {$C$};
+  \node[nn group, fit=(noise) (scale) (product) (sigma)] (sampling) {};
+  \coordinate (entry) at (sampling.east |- sigma);
+  \draw[nn bracket]
+    ([xshift=2.5mm]sampling.north west) -- (sampling.north west)
+    -- (sampling.south west) -- ([xshift=2.5mm]sampling.south west)
+    ([xshift=-2.5mm]sampling.north east) -- (sampling.north east)
+    -- ([yshift=2.1mm]entry)
+    ([yshift=-2.1mm]entry) -- (sampling.south east)
+    -- ([xshift=-2.5mm]sampling.south east);
+  \foreach \a/\b in {y/enc,enc/sigma,sigma/scale,noise/prior,noise/product,
+      sigma/product,product/sum,mu/sum,mu/mean,sum/zeta,zeta/dec,dec/pred,pred/cost,y/cost}
+    \draw[nn arrow] (\a) -- (\b);
+  \draw[nn arrow] (enc.152) to[out=145,in=235] (mu.south west);
+  \node[nn annotation,anchor=west] at (4.5,1.41) {train only};
+  \node[nn caption] at (4.71,-1.13)
+    {$\textcolor{nnPrior}{P(z)} = \frac12\lVert z\rVert^2 \qquad
+     D_{\mathrm{KL}}\bigl[q(\textcolor{nnLatent}{\zeta}\mid\textcolor{nnInput}{y})
+        \,\Vert\, \textcolor{nnPrior}{p(z)}\bigr]
+     =\textcolor{nnLatent}{U(\mu)}+\textcolor{nnLatent}{S(\sigma)}$};
+\end{tikzpicture}

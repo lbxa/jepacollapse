@@ -1,0 +1,376 @@
+1
+00:00:03,600 --> 00:00:07,433
+Active matter is a fluid full of rod-like
+swimmers with two hidden parameters.
+
+2
+00:00:07,467 --> 00:00:11,233
+Alpha, how hard they repel each other,
+and zeta, how strongly they want to align.
+
+3
+00:00:11,333 --> 00:00:13,900
+Our JEPA model encodes
+a 16-frame context clip
+
+4
+00:00:13,933 --> 00:00:16,000
+and predicts the target clip's embedding.
+
+5
+00:00:16,100 --> 00:00:19,000
+Then we freeze the encoder
+and probe it for alpha and zeta.
+
+6
+00:00:19,067 --> 00:00:21,667
+The main problem is the encoder
+makes its own targets,
+
+7
+00:00:21,700 --> 00:00:24,667
+so giving every clip the same embedding
+makes the loss zero.
+
+8
+00:00:24,767 --> 00:00:27,567
+That's known as collapse,
+and we encountered it in three forms.
+
+9
+00:00:27,700 --> 00:00:31,033
+Complete collapse is when every clip
+gets represented by the same embedding.
+
+10
+00:00:31,100 --> 00:00:33,567
+Dimensional collapse is when
+the clips are represented
+
+11
+00:00:33,600 --> 00:00:36,400
+by only a small number of dimensions
+in the embedding space.
+
+12
+00:00:36,467 --> 00:00:38,033
+Or we can have a situation
+
+13
+00:00:38,067 --> 00:00:40,567
+where the varying clips
+average to the same point.
+
+14
+00:00:40,600 --> 00:00:43,600
+This is a collapse as the pooled average
+is all that the probe sees.
+
+15
+00:00:43,667 --> 00:00:46,367
+We found VICReg to be prone
+to average collapse.
+
+16
+00:00:46,767 --> 00:00:48,600
+The issue is that the regulariser
+
+17
+00:00:48,667 --> 00:00:51,000
+only checks the embedded maps
+before pooling.
+
+18
+00:00:51,067 --> 00:00:52,867
+In this simple example,
+the encoder gives
+
+19
+00:00:52,900 --> 00:00:55,833
+three different simulations
+the same but rotated feature maps.
+
+20
+00:00:55,900 --> 00:00:59,033
+It varies across map positions,
+so VICReg's check passes.
+
+21
+00:00:59,100 --> 00:01:02,100
+However, the pooled value
+that the probe sees has collapsed.
+
+22
+00:01:02,400 --> 00:01:04,800
+We added VICReg's variance
+and covariance penalties
+
+23
+00:01:04,833 --> 00:01:06,800
+to clip averages, preventing collapse.
+
+24
+00:01:06,867 --> 00:01:08,467
+At our optimal batch size of 64,
+
+25
+00:01:08,500 --> 00:01:11,933
+k-NN improved on both seeds,
+but linear error rose slightly.
+
+26
+00:01:12,467 --> 00:01:14,400
+SVReg is a new regulariser
+
+27
+00:01:14,433 --> 00:01:17,467
+that checks how spread out the features
+are along random directions.
+
+28
+00:01:17,533 --> 00:01:20,700
+Each bar here shows
+the standard deviation along that direction.
+
+29
+00:01:20,800 --> 00:01:23,700
+Anything with a standard deviation
+below one is punished.
+
+30
+00:01:23,767 --> 00:01:25,800
+SVReg has a loophole too, however.
+
+31
+00:01:25,867 --> 00:01:29,100
+Here we have dimensional collapse.
+All points fall on one line,
+
+32
+00:01:29,167 --> 00:01:32,633
+but projections onto all 12 directions
+still pass the test.
+
+33
+00:01:32,767 --> 00:01:34,533
+The PCA plot, however, shows us that
+
+34
+00:01:34,567 --> 00:01:36,733
+one component holds all of the variance,
+
+35
+00:01:36,800 --> 00:01:39,533
+which leads us to the ways
+in which we analysed collapse.
+
+36
+00:01:40,033 --> 00:01:41,303
+Starting with PCA.
+
+37
+00:01:42,333 --> 00:01:44,363
+In this smaller study, five models
+
+38
+00:01:44,403 --> 00:01:48,023
+trace one validation trajectory
+on separate PCA axes.
+
+39
+00:01:48,503 --> 00:01:50,613
+Looking at the animation,
+the reference JEPA
+
+40
+00:01:50,653 --> 00:01:53,813
+varies predominantly along
+the second principal component.
+
+41
+00:01:54,233 --> 00:01:56,693
+SIGReg's trajectory appears almost planar.
+
+42
+00:01:57,133 --> 00:01:59,533
+Across the training data,
+SVReg concentrates
+
+43
+00:01:59,573 --> 00:02:02,853
+81% of its variance
+in the first component alone.
+
+44
+00:02:03,173 --> 00:02:05,333
+VICReg distributes variance more broadly,
+
+45
+00:02:05,373 --> 00:02:08,563
+requiring 33 components to explain 90%,
+
+46
+00:02:08,783 --> 00:02:10,803
+compared with just four for SVReg.
+
+47
+00:02:11,067 --> 00:02:13,917
+The left plot shows
+the singular value spectrum,
+
+48
+00:02:13,957 --> 00:02:15,597
+which ranks embedding directions
+
+49
+00:02:15,637 --> 00:02:18,217
+by how much their clip embeddings
+spread along them.
+
+50
+00:02:18,487 --> 00:02:22,417
+A steep drop means a few directions
+carry most of the variation.
+
+51
+00:02:22,737 --> 00:02:24,777
+The orange SVReg curve drops sharply,
+
+52
+00:02:24,817 --> 00:02:26,687
+suggesting that much of its variation
+
+53
+00:02:26,727 --> 00:02:29,077
+is concentrated in the first few directions,
+
+54
+00:02:29,137 --> 00:02:31,907
+while the blue VICReg curve
+declines more gradually,
+
+55
+00:02:31,987 --> 00:02:35,207
+showing that VICReg spreads variation
+across more directions.
+
+56
+00:02:35,657 --> 00:02:38,057
+Effective rank tells us
+how many directions
+
+57
+00:02:38,097 --> 00:02:39,937
+carry the variation between clips.
+
+58
+00:02:40,347 --> 00:02:43,597
+By the final epoch, VICReg
+has the highest effective rank.
+
+59
+00:02:43,947 --> 00:02:47,937
+SIGReg and plain SVReg both finish
+below the unregularized baseline,
+
+60
+00:02:47,977 --> 00:02:51,567
+suggesting their variation
+is concentrated in fewer directions.
+
+61
+00:02:52,567 --> 00:02:55,167
+The right plot shows RMS spread,
+
+62
+00:02:55,337 --> 00:02:57,777
+or how far apart clip embeddings are overall.
+
+63
+00:02:58,097 --> 00:03:01,177
+The unregularized baseline’s spread
+keeps shrinking,
+
+64
+00:03:01,317 --> 00:03:05,087
+so embeddings from different clips
+become increasingly similar,
+
+65
+00:03:05,477 --> 00:03:07,357
+which is a sign of scale collapse.
+
+66
+00:03:07,667 --> 00:03:09,917
+VICReg finishes with the widest spread.
+
+67
+00:03:10,427 --> 00:03:14,267
+VICReg gave our baseline JEPA
+high performance across the board.
+
+68
+00:03:14,477 --> 00:03:17,467
+Even so, our probes struggled
+to estimate zeta.
+
+69
+00:03:17,547 --> 00:03:20,127
+Zeta sets the strength
+of the steric interactions
+
+70
+00:03:20,167 --> 00:03:21,997
+that tend to align nearby rods.
+
+71
+00:03:22,217 --> 00:03:24,027
+Could we make zeta easier to estimate
+
+72
+00:03:24,067 --> 00:03:26,287
+by training the model to predict
+both short-term
+
+73
+00:03:26,327 --> 00:03:28,327
+and long-term patterns of alignment?
+
+74
+00:03:29,177 --> 00:03:31,227
+We drew on Yann LeCun's idea
+
+75
+00:03:31,267 --> 00:03:34,537
+of using more abstract representations
+to predict further ahead.
+
+76
+00:03:34,677 --> 00:03:36,557
+In our hierarchical JEPA architecture,
+
+77
+00:03:36,597 --> 00:03:38,207
+level one predicts the next frame.
+
+78
+00:03:38,247 --> 00:03:40,527
+Level two learns to summarise
+eight frames at a time,
+
+79
+00:03:40,567 --> 00:03:44,557
+then predicts those summaries
+8, 16 and 32 frames ahead.
+
+80
+00:03:44,877 --> 00:03:47,507
+This model used VICReg at all levels.
+
+81
+00:03:47,547 --> 00:03:49,727
+With a linear probe on level one,
+
+82
+00:03:49,867 --> 00:03:52,597
+zeta error fell 31.8%.

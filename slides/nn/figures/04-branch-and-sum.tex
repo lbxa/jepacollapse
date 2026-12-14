@@ -1,0 +1,42 @@
+\begin{tikzpicture}
+  \begin{scope}
+    \node[nn heading] at (0,4.03) {Fan-out};
+    \node[nn variable=nnInput,nn small] (i) at (0,0) {$i$};
+    \node[nn junction] (t) at (0,1.35) {};
+    \foreach \k/\x in {1/-1,2/1} {
+      \node[nn output,nn small] (o\k) at (\x,2.7) {$o_{\k}$};
+      \draw[nn arrow] (t) -| (o\k);
+    }
+    \draw[nn wire] (i) -- (t);
+  \end{scope}
+  \begin{scope}[xshift=3.65cm]
+    \node[nn heading] at (0,4.03) {Fan-out backward};
+    \node[nn operator] (s) at (0,1.35) {$+$};
+    \node[nn variable=nnInput,nn small] (i) at (0,0) {$\bar i$};
+    \foreach \k/\x in {1/-1,2/1} {
+      \node[nn output,nn small] (o\k) at (\x,2.7) {$\bar o_{\k}$};
+      \draw[nn backward] (o\k) |- (s);
+    }
+    \draw[nn backward] (s) -- (i);
+  \end{scope}
+  \begin{scope}[xshift=7.3cm]
+    \node[nn heading] at (0,4.03) {Addition};
+    \node[nn operator] (s) at (0,1.35) {$+$};
+    \node[nn output,nn small] (o) at (0,2.7) {$o$};
+    \foreach \k/\x in {1/-1,2/1} {
+      \node[nn input,nn small] (i\k) at (\x,0) {$i_{\k}$};
+      \draw[nn arrow] (i\k) |- (s);
+    }
+    \draw[nn arrow] (s) -- (o);
+  \end{scope}
+  \begin{scope}[xshift=10.95cm]
+    \node[nn heading] at (0,4.03) {Addition backward};
+    \node[nn junction] (t) at (0,1.35) {};
+    \node[nn output,nn small] (o) at (0,2.7) {$\bar o$};
+    \foreach \k/\x in {1/-1,2/1} {
+      \node[nn input,nn small] (i\k) at (\x,0) {$\bar i_{\k}$};
+      \draw[nn backward] (t) -| (i\k);
+    }
+    \draw[nn backward] (o) -- (t);
+  \end{scope}
+\end{tikzpicture}

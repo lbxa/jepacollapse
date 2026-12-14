@@ -1,0 +1,19 @@
+\begin{tikzpicture}
+  \node[nn input] (x) at (0,0) {$x$};
+  \node[nn encoder] (ex) at (2.5,0) {Encoder};
+  \node[nn encoder] (ey) at (8.55,0) {Encoder};
+  \node[nn layer=nnPrior,nn compact] (shift) at (10.7,0) {$\zeta^{-1}$};
+  \node[nn input] (y) at (12.65,0) {$y$};
+  \node[nn encoder] (p) at (5.5,1.7) {Predictor};
+  \node[nn latent] (h) at (5.5,3.42) {$h$};
+  \node[nn decoder] (d) at (8.55,3.42) {Decoder};
+  \node[nn output] (pred) at (12.65,3.42) {$\tilde y$};
+  \node[nn term] (c) at (12.65,1.7) {$C$};
+  \foreach \a/\b in {x/ex,y/shift,shift/ey,p/h,h/d,d/pred,pred/c,y/c}
+    \draw[nn arrow] (\a) -- (\b);
+  \draw[nn arrow] (ex.east) -- (4.68,0) -- ([xshift=-8.2mm]p.south);
+  \draw[nn arrow] (ey.west) -- (6.32,0) -- ([xshift=8.2mm]p.south);
+  \node[nn caption] at (0,-.9) {source};
+  \node[nn caption] at (10.65,-.9) {training shift};
+  \node[nn caption] at (12.65,-.9) {target};
+\end{tikzpicture}

@@ -1,0 +1,21 @@
+\begin{tikzpicture}[nn spacing]
+  \node[nn input] (target) {$Y_{<t}$};
+  \node[nn layer=nnDecode,right=of target] (self) {Masked\\self-attention};
+  \node[nn layer=nnInput,nn compact,right=of self] (n1) {Add, Norm};
+  \node[nn layer=nnDecode,right=of n1] (cross) {Cross-\\attention};
+  \node[nn layer=nnInput,nn compact,right=of cross] (n2) {Add, Norm};
+  \node[nn layer=nnEncode,right=of n2] (ff) {Pointwise\\feedforward};
+  \node[nn layer=nnInput,nn compact,right=of ff] (n3) {Add, Norm};
+  \node[nn output,right=of n3] (out) {$H_t$};
+  \node[nn latent,below=14mm of cross] (source) {$H_\mathrm{src}$};
+  \foreach \before/\block/\norm in {target/self/n1,n1/cross/n2,n2/ff/n3} {
+    \node[nn junction] (tap) at ($(\before.east)!.5!(\block.west)$) {};
+    \draw[nn wire] (\before.east) -- (tap);
+    \draw[nn arrow] (tap) -- (\block.west);
+    \draw[nn bypass] (tap.north) -- ++(0,12mm) -| (\norm.north);
+    \draw[nn arrow] (\block.east) -- (\norm.west);
+  }
+  \draw[nn arrow] (n3) -- (out);
+  \draw[nn arrow] (source.north) --
+    node[right=2mm,nn caption] {keys and values} (cross.south);
+\end{tikzpicture}

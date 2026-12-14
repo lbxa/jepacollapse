@@ -1,0 +1,92 @@
+\documentclass[11pt]{article}
+\usepackage[paperwidth=230mm,paperheight=158mm,margin=14mm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{nn-diagrams}
+\usepackage[colorlinks=true,linkcolor=nnDecode,pdftitle={Neural Network Diagram Atlas}]{hyperref}
+
+\renewcommand{\familydefault}{\sfdefault}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\pagestyle{empty}
+
+\newsavebox{\NNPicture}
+\newsavebox{\NNScaled}
+\newcommand{\NNfooter}[1]{%
+  \par\noindent\textcolor{nnBracket}{\rule{\linewidth}{.35pt}}%
+  \par\vspace{3pt}%
+  {\scriptsize\textcolor{nnWire}{#1}\hfill\textcolor{nnWire}{\thepage}}\par
+}
+\newcommand{\NNindexhead}[1]{\par\vspace{4pt}{\small\bfseries\color{nnDecode}#1\par}}
+\newcommand{\NNindexrow}[3]{%
+  \par{\footnotesize\makebox[7mm][l]{\textcolor{nnWire}{#1}}%
+  \hyperlink{#2}{#3}\par}%
+}
+\newcommand{\NNplate}[6]{%
+  \clearpage\hypertarget{#2}{}%
+  {\small\bfseries\textcolor{nnDecode}{#3 \enspace/\enspace #1}\hfill\hyperlink{index}{Contents}}\par
+  \vspace{4pt}%
+  {\LARGE\bfseries\textcolor{nnInk}{#4}}\par
+  \vspace{4pt}%
+  {\small\textcolor{nnWire}{#5}}\par
+  \vfill
+  \sbox{\NNPicture}{\input{figures/#2.tex}}%
+  \sbox{\NNScaled}{\scalebox{1.16}{\usebox{\NNPicture}}}%
+  \ifdim\wd\NNScaled>\linewidth
+    \sbox{\NNScaled}{\resizebox{\linewidth}{!}{\usebox{\NNPicture}}}%
+  \fi
+  \noindent\makebox[\linewidth][c]{%
+    \ifdim\dimexpr\ht\NNScaled+\dp\NNScaled\relax>81mm
+      \resizebox*{!}{81mm}{\usebox{\NNScaled}}%
+    \else
+      \usebox{\NNScaled}%
+    \fi
+  }\par
+  \vfill
+  {\footnotesize\textcolor{nnWire}{\textbf{Source}\enspace #6}}\par
+  \NNfooter{\texttt{figures/#2.tex}}%
+}
+
+\begin{document}
+\hypertarget{index}{}%
+{\small\bfseries\textcolor{nnDecode}{LeCun and Canziani lecture slides}}\par
+\vspace{5pt}
+{\huge\bfseries\textcolor{nnInk}{Neural network diagram atlas}}\par
+\vspace{6pt}
+{\small\textcolor{nnWire}{Editable TikZ redraws of recurring lecture diagrams.
+The source archive includes cropped slide figures and an index by PDF page.}}\par
+\vspace{5pt}
+\input{catalog-index.tex}
+\vfill
+\NNfooter{Color key on the next page}
+\clearpage
+{\small\bfseries\textcolor{nnDecode}{Shared TikZ styles}}\par
+\vspace{5pt}
+{\LARGE\bfseries\textcolor{nnInk}{Colors and shapes}}\par
+\vspace{8pt}
+{\small The palette follows the autoencoder redraw. Nodes with specialized roles can override the default color.}\par
+\vfill
+\begin{center}
+\begin{tikzpicture}[x=3.15cm]
+  \node[nn input] at (0,1.65) {$x$};
+  \node[nn latent] at (1,1.65) {$h$};
+  \node[nn output] at (2,1.65) {$\tilde y$};
+  \node[nn variable=nnPrior] at (3,1.65) {$z$};
+  \node[nn term] at (4,1.65) {$C$};
+  \foreach \x/\label in {0/{Input or target},1/{Hidden state},2/{Prediction},
+      3/{Prior or control},4/{Cost or regularizer}}
+    \node[nn caption] at (\x,.79) {\label};
+  \node[nn encoder] at (0,-.48) {Encoder};
+  \node[nn decoder] at (1,-.48) {Decoder};
+  \node[nn operator] at (2,-.48) {$+$};
+  \draw[nn arrow] (2.7,-.48) -- (3.3,-.48);
+  \draw[nn backward] (4.3,-.48) -- (3.7,-.48);
+  \node[nn caption] at (2,-1.35) {Operation};
+  \node[nn caption] at (3,-1.35) {Forward};
+  \node[nn caption] at (4,-1.35) {Gradient};
+\end{tikzpicture}
+\end{center}
+\vfill
+\NNfooter{\texttt{nn-diagrams.sty}\hfill\hyperlink{index}{Contents}}
+\input{catalog-plates.tex}
+\end{document}

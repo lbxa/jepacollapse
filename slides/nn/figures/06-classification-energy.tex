@@ -1,0 +1,27 @@
+\begin{tikzpicture}
+  \foreach \offset/\heading/\op/\lhs/\rhs in {
+    0/Cross-entropy/{$C$}/{$F(x,y)=C(\tilde y,y)$}/{$C=-\log(y^\mathsf{T}\tilde y)$},
+    7.2/Negative linear output/{$D$}/{$F(x,y)=D(y,s)$}/{$D=-y^{\mathsf T}s$}} {
+    \begin{scope}[xshift=\offset cm]
+      \node[nn heading] at (1.8,4.95) {\heading};
+      \node[nn input,nn small] (x) at (0,0) {$x$};
+      \node[nn encoder,nn compact] (p) at (0,1.1) {Pred $\to a$};
+      \node[nn variable=nnPrior,nn small] (s) at (0,2.13) {$s$};
+      \node[nn input,nn small] (y) at (3.6,0) {$y$};
+      \node[nn term,nn small] (cost) at (3.6,4.0) {\op};
+      \draw[nn arrow] (x) -- (p);
+      \draw[nn arrow] (p) -- (s);
+      \draw[nn arrow] (y) -- (cost);
+      \ifdim\offset pt=0pt
+        \node[nn decoder,nn compact] (soft) at (0,3.07) {softargmax};
+        \node[nn output,nn small] (out) at (0,4) {$\tilde y$};
+        \draw[nn arrow] (s) -- (soft);
+        \draw[nn arrow] (soft) -- (out);
+        \draw[nn arrow] (out) -- (cost);
+      \else
+        \draw[nn arrow] (s) |- (cost);
+      \fi
+      \node[nn caption] at (1.8,-.8) {\lhs\\[3pt]\rhs};
+    \end{scope}
+  }
+\end{tikzpicture}

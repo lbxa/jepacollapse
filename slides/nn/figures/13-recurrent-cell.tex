@@ -1,0 +1,19 @@
+\begin{tikzpicture}
+  \node[nn input] (x) at (0,0) {$x[n]$};
+  \node[nn encoder] (pred) at (0,1.62) {Predictor};
+  \node[nn latent] (h) at (0,3.27) {$h[n]$};
+  \node[nn decoder] (dec) at (3.05,3.27) {Decoder};
+  \node[nn output] (out) at (5.95,3.27) {$\tilde y[n]$};
+  \node[nn term] (cost) at (5.95,1.62) {$C$};
+  \node[nn input] (target) at (5.95,0) {$y[n]$};
+  \node[nn layer=nnPrior,nn compact] (delay) at (-3.55,2.60) {$\zeta^{-1}$};
+  \node[nn latent,nn small] (h0) at (-3.55,0) {$h_0$};
+  \node[nn junction] (tap) at (-2.52,1.62) {};
+  \foreach \a/\b in {x/pred,pred/h,h/dec,dec/out,out/cost,target/cost}
+    \draw[nn arrow] (\a) -- (\b);
+  \draw[nn arrow] (h.west) -| (delay.north);
+  \draw[nn wire] (delay.south) |- (tap);
+  \draw[nn init] (h0.east) -| (tap);
+  \draw[nn arrow] (tap) -- (pred);
+  \node[nn caption, left=2mm of delay] {unit delay};
+\end{tikzpicture}
