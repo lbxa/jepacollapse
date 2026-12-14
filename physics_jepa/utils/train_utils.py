@@ -35,7 +35,10 @@ def gather_losses_and_report(epoch_losses_dict, other_metrics, rank, world_size,
 
 def compute_metric_means(loss_dict, split='train', num_steps=None):
     # losses shape: [world_size, num_steps]
-    return {f"{split}/{loss_name}": torch.stack(loss_arr).cpu().mean().item() for loss_name, loss_arr in loss_dict.items()}
+    return {
+        f"{split}/{loss_name.replace('/', '_')}": torch.stack(loss_arr).cpu().mean().item()
+        for loss_name, loss_arr in loss_dict.items()
+    }
 
 def accuracy(pred, labels):
     pred = pred.squeeze()

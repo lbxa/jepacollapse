@@ -107,8 +107,8 @@ for epoch in range(NUM_EPOCHS):
 
         if i % 100 == 0:
             wandb.log({
-                "loss": loss.item(),
-                "lr": lr_scheduler.get_last_lr()[0]
+                "train/loss": loss.item(),
+                "train/lr": lr_scheduler.get_last_lr()[0]
             })
 
     head.eval()

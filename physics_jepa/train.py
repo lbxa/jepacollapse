@@ -71,7 +71,7 @@ class Trainer:
         run_name = f"{self.cfg.dataset.name}-{self.cfg.dataset.num_frames}frames-{self.cfg.model.name}-{self.cfg.model.objective}"
         if self.train_cfg.get("run_name", None) is not None:
             run_name = f"{run_name}-{self.train_cfg.run_name}"
-        if self.rank == 0 and not self.cfg.dry_run:
+        if self.rank == 0 and not self.cfg.dry_run and self.cfg.dataset.name != "active_matter":
             wandb.init(project="physics-jepa" if 'seed' not in self.cfg.out_path else "physics-jepa-seeds",
                 name=run_name,
                 config=OmegaConf.to_container(self.cfg))
@@ -85,7 +85,7 @@ class Trainer:
         actual_global_batch_size = self.train_cfg.batch_size * self.world_size
         return max(self.train_cfg.get("target_global_batch_size", 256) // actual_global_batch_size, 1)
 
-    def training_loop(self, model_components, loss_fn, optimizer, run_name):
+    def training_loop(self, model_components, loss_fn, optimizer, run_name, *, harness=None):
         # set up gradient accumulation
         grad_accum_steps = self.set_up_gradient_accumulation()
         distprint(f"using gradient accumulation with {grad_accum_steps} steps", local_rank=self.rank)
@@ -128,6 +128,8 @@ class Trainer:
             epochs = range(self.train_cfg.num_epochs)
 
         for epoch in epochs:
+            if harness is not None:
+                harness.tracker.begin_epoch(epoch + 1)
             if self.train_cfg.get("not_from_embeddings", False): # compute embeddings at each epoch
                 model_components[0].eval()
                 model_components[1].train()
@@ -148,6 +150,8 @@ class Trainer:
                     if 'label' in batch:
                         distprint(f"train batch {i} label: {batch['label'][:5]}", local_rank=self.rank)
 
+                if harness is not None:
+                    harness.tracker.observe(loss_dict, len(batch["context"]))
                 del (batch, pred)
 
                 loss = loss_dict['loss'] / grad_accum_steps
@@ -161,13 +165,14 @@ class Trainer:
                     if lr_scheduler is not None:
                         lr_scheduler.step()
 
-                for loss_name, loss_value in loss_dict.items():
-                    epoch_losses_dict[loss_name].append(loss_value.detach())
+                if harness is None:
+                    for loss_name, loss_value in loss_dict.items():
+                        epoch_losses_dict[loss_name].append(loss_value.detach())
 
                 if i == 0:
                     distprint(f"batch {i} loss: {loss_dict['loss'].detach().cpu()}", local_rank=self.rank)
 
-                if i % self.train_cfg.report_every == 0:
+                if harness is None and i % self.train_cfg.report_every == 0:
                     # Get current learning rate from schedule
                     distprint(f"step {i}", local_rank=self.rank)
                     current_lr = lr_scheduler.get_last_lr()[0] if lr_scheduler is not None else self.train_cfg.lr
@@ -178,7 +183,7 @@ class Trainer:
                     if self.rank == 0:
                         elapsed_time = (datetime.datetime.now() - start_time).total_seconds() / 60
                         if i > 0 and not self.cfg.dry_run:
-                            wandb.log({f'train/mins_per_{self.train_cfg.report_every}_steps': elapsed_time})
+                            wandb.log({f'compute/mins_per_{self.train_cfg.report_every}_steps': elapsed_time})
                         if i / self.train_cfg.report_every == 1 and epoch == 0:
                             # Calculate expected time to completion at first report
                             self.time_to_completion(start_time, i, steps)
@@ -201,7 +206,9 @@ class Trainer:
             for loss_name, loss_values in epoch_losses_dict.items():
                 epoch_losses_dict[loss_name] = torch.stack(loss_values).mean().item()
 
-            val_losses_dict = self.val(model_components, loss_fn, epoch)
+            if harness is not None:
+                harness.tracker.end_epoch(harness.steps)
+            val_losses_dict = self.val(model_components, loss_fn, epoch, report=harness is None)
             if val_losses_dict is not None:
                 distprint(f"Epoch {epoch} val loss: {val_losses_dict['val/loss']}", local_rank=self.rank)
 
@@ -250,7 +257,7 @@ class Trainer:
     def pred_fn(self, batch, model_components, loss_fn):
         raise NotImplementedError("pred_fn must be implemented in subclass")
 
-    def val(self, model_components, loss_fn, epoch):
+    def val(self, model_components, loss_fn, epoch, *, report=True):
         distprint(f"Loaded {len(self.val_loader)} validation batches, batch size {self.train_cfg.batch_size}", local_rank=self.rank)
 
         for component in model_components:
@@ -274,7 +281,7 @@ class Trainer:
         torch.cuda.empty_cache()
         gc.collect()
 
-        val_losses_dict = gather_losses_and_report(val_losses_dict, {'val/epoch': epoch}, self.rank, self.world_size, split='val', dry_run=self.cfg.dry_run)
+        val_losses_dict = gather_losses_and_report(val_losses_dict, {'val/epoch': epoch}, self.rank, self.world_size, split='val', dry_run=self.cfg.dry_run or not report)
 
         return val_losses_dict
 

@@ -1,107 +1,101 @@
-"""Train a hierarchy of convolutional JEPAs on video clips."""
+"""Train H-JEPA on contiguous Active Matter clips."""
 
 import argparse
+from math import ceil, prod
 from pathlib import Path
 
 from omegaconf import OmegaConf
 import torch
-from torch.nn.parallel import DistributedDataParallel
+from torch.utils.data import DataLoader
+from tqdm import tqdm
 
-from .data import get_dataset
-from .hjepa import HierarchicalJEPA
-from .hjepa_multihorizon import MultiHorizonJEPA
-from .train import Trainer
-from .hjepa_cpu import enable_cpu_convolutions
+from eval.embeddings import check_embedding_dim
+from eval.harness import EvaluationHarness
+from eval.tracking import training_run
+from physics_jepa.data import get_dataset
 from physics_jepa.utils.hydra import compose
+from physics_jepa.utils.model_utils import CosineLRScheduler
+from .export_embeddings import encode
+from .hjepa import HierarchicalJEPA
 
 
-class HJepaTrainer(Trainer):
-    """Train the encoder and predictor at each level of a JEPA hierarchy."""
-
-    def __init__(self, cfg, *, optimize_cpu=False, **kwargs):
-        if cfg.dataset.get("target_gap", 0) != 0:
-            raise ValueError("Set dataset.target_gap=0 to train on contiguous clips.")
-        super().__init__(cfg, **kwargs)
-        self.optimize_cpu = optimize_cpu or self.train_cfg.get("optimize_cpu", False)
-        if "long_forecast" in cfg.model and cfg.tracking.evaluation.get("test_at_end", False):
-            self.test_dataset = get_dataset(
-                cfg.dataset.name, cfg.dataset.num_frames, split="test", data_dir=cfg.dataset.get("data_dir"),
-                resolution=cfg.dataset.resolution, offset=cfg.dataset.offset, min_resolution=cfg.dataset.min_resolution,
-            )
-
-    def get_model_components(self):
-        model_type = MultiHorizonJEPA if "long_forecast" in self.cfg.model else HierarchicalJEPA
-        if (
-            model_type is MultiHorizonJEPA
-            and self.device.type == "cuda"
-            and self.train_cfg.get("precision") == "bf16"
-            and not torch.cuda.is_bf16_supported(including_emulation=False)
-        ):
-            raise ValueError("This preset uses BF16. Select a GPU with native BF16 support, such as an L4.")
-        model = model_type(self.cfg).to(self.device)
-        if self.optimize_cpu and self.device.type == "cpu":
-            enable_cpu_convolutions(model)
-        if self.world_size > 1:
-            device_ids = [self.device.index] if self.device.type == "cuda" else None
-            model = DistributedDataParallel(model, device_ids=device_ids)
-        return [model], None
-
-    def step(self, batch, model_components, loss_fn, device, log=False):
-        (model,) = model_components
-        observed, future = (batch[key].to(device) for key in ("context", "target"))
-        if "long_forecast" in self.cfg.model:
-            return model(observed, future)
-        return model(torch.cat((observed, future), dim=2))
+def probe_shape(cfg, resolution):
+    """Validate the real encoder layout without allocating activations or reading labels."""
+    with torch.device("meta"):
+        model = HierarchicalJEPA(cfg).eval()
+        context = torch.empty(1, cfg.dataset.num_chans, cfg.dataset.num_frames, *resolution)
+        readout, _ = list(encode(model, context))[-1]
+        shape = readout.shape[1:]
+    check_embedding_dim(prod(shape))
+    return tuple(shape)
 
 
-HierarchicalJepaTrainer = HJepaTrainer
+def train(cfg, *, check_config=False):
+    data, settings = cfg.dataset, cfg.train
+    torch.manual_seed(settings.seed)
+    dataset = get_dataset(data.name, data.num_frames, resolution=data.resolution, offset=data.offset)
+    # Crop draws and model initialization must not change the shuffle across variants.
+    loader = DataLoader(dataset, batch_size=settings.batch_size, shuffle=True, drop_last=True,
+                        generator=torch.Generator().manual_seed(settings.seed))
+    if not len(loader) or settings.accumulation < 1:
+        raise ValueError("Need at least one full batch and a positive accumulation count.")
 
-
-def stage_restart(source: Path, cfg) -> None:
-    """Import a full epoch checkpoint once, preserving newer Slurm progress on requeue."""
-    destination = Path(cfg.train.restart_path)
-    if destination.exists():
+    if check_config or cfg.get("results_path"):
+        shape = probe_shape(cfg, dataset.resolution or dataset._spatial_shape)
+    model = HierarchicalJEPA(cfg)
+    if check_config:
+        print(f"{len(dataset)} windows, {sum(p.numel() for p in model.parameters()):,} parameters")
+        print(f"Frozen probe grid {shape}, {prod(shape)} features")
         return
-    state = torch.load(source, map_location="cpu", weights_only=True, mmap=True)
-    saved = state["config"]
-    current = OmegaConf.to_container(cfg, resolve=True)
-    # Only storage paths and W&B routing may differ between machines.
-    for key in ("out_path", "cache_path"):
-        saved[key] = current[key]
-    saved["train"]["restart_path"] = current["train"]["restart_path"]
-    for key in ("entity", "project"):
-        if key not in current["tracking"]:
-            saved["tracking"].pop(key, None)
-    if saved != current:
-        raise ValueError(f"Checkpoint does not match the requested experiment, seed or settings: {source}")
-    if not 0 < state["next_epoch"] < cfg.train.num_epochs:
-        raise ValueError(f"No partially completed training schedule in {source}")
 
-    state["out_path"] = str(destination.parent / "weights")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    pending = destination.with_suffix(".importing")
-    torch.save(state, pending)
-    pending.replace(destination)
-    print(f"Imported {source} through epoch {state['next_epoch']}", flush=True)
+    model.to(settings.device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=settings.lr, weight_decay=settings.weight_decay,
+                                  betas=(0.9, 0.95))
+    updates = ceil(len(loader) / settings.accumulation)
+    scheduler = CosineLRScheduler(
+        optimizer, base_value=settings.lr, final_value=settings.min_lr,
+        steps=updates * settings.num_epochs, warmup_steps=updates * settings.warmup_epochs,
+        start_warmup_value=settings.min_lr,
+    )
+    output = Path(cfg.out_path)
+    output.mkdir(parents=True, exist_ok=True)
+    with training_run(cfg) as run:
+        harness = EvaluationHarness(cfg, "hjepa", model, run=run)
+        with harness.training(optimizer, total_steps=updates * settings.num_epochs):
+            _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness)
 
 
-def main(argv: list[str] | None = None) -> None:
+def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness):
+    settings = cfg.train
+    for epoch in range(settings.num_epochs):
+        harness.tracker.begin_epoch(epoch + 1)
+        batches = tqdm(loader, desc=f"Epoch {epoch + 1}/{settings.num_epochs}")
+        for i, batch in enumerate(batches):
+            if i % settings.accumulation == 0:
+                # The final update can contain fewer batches.
+                group_size = min(settings.accumulation, len(loader) - i)
+                optimizer.zero_grad(set_to_none=True)
+            video = torch.cat((batch["context"], batch["target"]), dim=2).to(settings.device)
+            _, metrics = model(video)
+            harness.tracker.observe(metrics, len(video))
+            (metrics["loss"] / group_size).backward()
+            if (i + 1) % settings.accumulation == 0 or i + 1 == len(loader):
+                scheduler.step()
+                optimizer.step()
+                batches.set_postfix(loss=metrics["loss"].item())
+
+        harness.tracker.end_epoch(harness.steps)
+        torch.save({"config": OmegaConf.to_container(cfg, resolve=True), "model": model.state_dict()},
+                   output / "model.pt")
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", help="experiment YAML")
-    parser.add_argument("overrides", nargs="*", help="Hydra key=value overrides")
-    parser.add_argument("--dry_run", action="store_true", help="report losses locally")
-    parser.add_argument("--check-config", action="store_true", help="inspect data and parameter count on CPU")
-    parser.add_argument("--import-restart", type=Path, help="initialize a new restart path from another machine")
-    args = parser.parse_args(argv)
-
-    cfg = compose(args.config, args.overrides)
-    OmegaConf.update(cfg, "dry_run", args.dry_run, force_add=True)
-    if args.check_config:
-        HJepaTrainer.check_config(cfg)
-    else:
-        if args.import_restart:
-            stage_restart(args.import_restart, cfg)
-        HJepaTrainer(cfg).train()
+    parser.add_argument("config")
+    parser.add_argument("overrides", nargs="*")
+    parser.add_argument("--check-config", action="store_true")
+    args = parser.parse_args()
+    train(compose(args.config, args.overrides), check_config=args.check_config)
 
 
 if __name__ == "__main__":

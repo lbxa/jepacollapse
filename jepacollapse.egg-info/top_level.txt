@@ -1,3 +1,0 @@
-eval
-physics_hjepa
-physics_jepa

@@ -14,9 +14,7 @@ dependencies = [
     "ruamel-yaml>=0.17.0",
     "scikit-image>=0.19.0",
     "scikit-learn>=1.0.0",
-    "scipy>=1.10",
     "the-well>=1.2.0",
-    "threadpoolctl>=3",
     "timm>=0.9.0",
     "torch>=2.0.0",
     "tqdm>=4.0.0",
@@ -31,7 +29,4 @@ build-backend = "setuptools.build_meta"
 pca = ["matplotlib>=3.8"]
 
 [tool.setuptools]
-packages = ["physics_jepa", "physics_jepa.utils", "physics_jepa.baselines", "physics_hjepa", "eval"]
-
-[tool.setuptools.package-data]
-physics_hjepa = ["temporal_blocks.yaml"]
+packages = ["physics_jepa", "physics_jepa.utils", "physics_jepa.baselines", "physics_hjepa", "regularizers", "eval"]

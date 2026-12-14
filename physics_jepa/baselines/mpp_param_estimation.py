@@ -204,9 +204,9 @@ def train_parameter_estimation(model, train_loader, val_loader, dataset_name, nu
                 if wandb_run is not None and batch_idx % 100 == 0:  # Log every 10 batches
                     wandb_run.log({
                         'train/batch_loss': loss.item(),
-                        'train/learning_rate': optimizer.param_groups[0]['lr'],
-                        'epoch': epoch + 1,
-                        'batch': batch_idx
+                        'train/lr': optimizer.param_groups[0]['lr'],
+                        'train/epoch': epoch + 1,
+                        'train/batch': batch_idx
                     })
         
         if rank == 0:
@@ -291,11 +291,11 @@ def train_parameter_estimation(model, train_loader, val_loader, dataset_name, nu
         # Log epoch metrics to wandb (only on rank 0)
         if rank == 0 and wandb_run is not None:
             wandb_run.log({
-                'epoch': epoch + 1,
+                'train/epoch': epoch + 1,
                 'train/epoch_loss': avg_train_loss,
                 'val/epoch_loss': avg_val_loss,
-                'train/learning_rate': optimizer.param_groups[0]['lr'],
-                'best_val_loss': best_val_loss,
+                'train/lr': optimizer.param_groups[0]['lr'],
+                'val/best_loss': best_val_loss,
             })
 
         # Print epoch summary (only on rank 0)

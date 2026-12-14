@@ -14,7 +14,9 @@ model:
 train:
   num_epochs: 30
   batch_size: 8 # per-device
-  report_every: 100
+  probe_every: null  # Always probe at the end. Set an optimizer-step interval for earlier probes.
+  collapse_every: probes  # Share every probe pass. An integer checks at step 0 and every N updates.
+  wandb: true
   save_every: 2
   include_labels: false
   sim_coeff: 2
@@ -43,4 +45,5 @@ ft:
   distributed: false
 
 out_path: "./checkpoints"
+results_path: results.tsv
 cache_path: "./dataset_cache"

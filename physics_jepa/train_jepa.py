@@ -1,13 +1,27 @@
 import argparse
+from math import ceil
 from pathlib import Path
 from omegaconf import OmegaConf
 
+from eval.harness import EvaluationHarness
+from eval.tracking import training_run
 from .train import Trainer
 from .utils.hydra import compose
 
 class JepaTrainer(Trainer):
-    def __init__(self, cfg):
-        super().__init__(cfg)
+    def training_loop(self, model_components, loss_fn, optimizer, run_name):
+        if self.cfg.dataset.name != "active_matter":
+            return super().training_loop(model_components, loss_fn, optimizer, run_name)
+        encoder, predictor = model_components
+        with training_run(self.cfg, name=run_name) as run:
+            harness = EvaluationHarness(self.cfg, "jepa", encoder, predictor=predictor, run=run)
+            total_steps = None
+            if (not self.is_iterable_dataset and self.train_cfg.get("steps") is None
+                    and not self.train_cfg.get("start_step")):
+                updates = ceil(len(self.train_loader) / self.set_up_gradient_accumulation())
+                total_steps = updates * self.train_cfg.num_epochs
+            with harness.training(optimizer, total_steps=total_steps):
+                super().training_loop(model_components, loss_fn, optimizer, run_name, harness=harness)
 
     def pred_fn(self, batch, model_components, loss_fn):
         encoder, predictor = model_components

@@ -2,37 +2,35 @@
 
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from omegaconf import OmegaConf
 import torch
-from torch import nn
 
+from eval.score import MAX_DIM
+from physics_hjepa.export_embeddings import encode
 from physics_hjepa.hjepa import HierarchicalJEPA
-from physics_hjepa.sigreg import SIGReg
+from physics_hjepa.train_hjepa import probe_shape
+from physics_jepa.model import vicreg_loss_3d
 from physics_jepa.utils.hydra import compose
+from regularizers import VICReg
 
 
-def _config(*, stride=2, window=1, context=3, mode="teacher_forced", loss="sigreg"):
+def _config(*, stride=2, window=1, context=3, mode="teacher_forced"):
     return OmegaConf.create({
         "dataset": {"num_frames": 9, "num_chans": 2},
         "model": {
             "dims": [4, 8, 12, 16],
             "num_res_blocks": [1, 1, 1, 1],
-            "loss": loss,
+            "loss": "vicreg",
             "prediction_mode": mode,
-            "sigreg_projections": 8,
             "levels": [
                 {"window": 1, "stride": 1, "context": 3},
                 {"window": window, "stride": stride, "context": context},
             ],
         },
-        "train": {"sim_coeff": 1.0, "std_coeff": 40.0, "cov_coeff": 2.0, "sigreg_coeff": 0.09},
+        "train": {"sim_coeff": 2, "std_coeff": 40, "cov_coeff": 2},
     })
-
-
-class _ReadWindow(nn.Module):
-    def forward(self, windows):
-        return windows.sum(dim=(-2, -1))
 
 
 class HierarchyTests(unittest.TestCase):
@@ -45,28 +43,100 @@ class HierarchyTests(unittest.TestCase):
     def tearDownClass(cls):
         torch.set_num_threads(cls.threads)
 
-    def test_cluster_hierarchy_modes(self):
-        config_path = Path(__file__).resolve().parents[1] / "configs/train_activematter_hjepa_hierarchy.yaml"
-        modes = (
-            ("reference", 2, 1),
-            ("longer_stride", 3, 1),
-            ("adjacent_windows", 2, 2),
-            ("overlapping_windows", 2, 3),
-        )
-        states = torch.arange(36).reshape(2, 18, 1, 1, 1).float()
-        for mode, stride, window in modes:
-            with self.subTest(mode=mode):
-                cfg = compose(str(config_path), [f"hierarchy_mode={mode}"])
-                self.assertEqual(cfg.tracking.evaluation.n_neighbors, 15)
-                level = HierarchicalJEPA(cfg).levels[1]
-                self.assertEqual((level.context, level.stride, level.window), (3, stride, window))
-                level.encoder = _ReadWindow()
-                starts = torch.arange(0, 18 - window + 1, stride)
-                indices = starts[:, None] + torch.arange(window)
-                observed = level.encode(states)[:, :, 0, -window:]
-                torch.testing.assert_close(observed, states[:, indices, 0, 0, 0])
-                if (stride, window) == (2, 3):
-                    torch.testing.assert_close(observed[:, :-1, -1], observed[:, 1:, 0])
+    @staticmethod
+    def compressed_config(*overrides):
+        config = Path(__file__).resolve().parents[1] / "configs/train_activematter_hjepa.yaml"
+        return compose(str(config), overrides)
+
+    def test_probe_shape_validated_before_training(self):
+        cfg = self.compressed_config()
+        self.assertEqual(probe_shape(cfg, (224, 224)), (8, 8, 4, 4))
+        cfg.dataset.num_frames = 17
+        with self.assertRaisesRegex(ValueError, "Level 1 would skip input states"):
+            probe_shape(cfg, (224, 224))
+        cfg.dataset.num_frames = 18
+        with self.assertRaisesRegex(ValueError, "1152 features.*1024"):
+            probe_shape(cfg, (224, 224))
+
+    @torch.inference_mode()
+    def test_upper_encoder_is_nonlinear_and_predicts_at_stride_two(self):
+        model = HierarchicalJEPA(self.compressed_config()).eval()
+        first, upper = model.levels
+        self.assertEqual((upper.window, upper.stride), (1, 2))
+        self.assertIsNot(first.predictor, upper.predictor)
+        x, y = torch.randn(2, 1, 8, first.channels, 4, 4)
+        encoded = upper.encode(x)
+        midpoint = upper.encode((x + y) / 2)
+        self.assertFalse(torch.allclose(midpoint, (encoded + upper.encode(y)) / 2))
+        x[:, 1::2] = y[:, 1::2]
+        torch.testing.assert_close(upper.encode(x), encoded)
+
+    @torch.inference_mode()
+    def test_default_grid_uses_every_frame_and_spatial_position(self):
+        cfg = self.compressed_config()
+        model = HierarchicalJEPA(cfg).eval()
+        first, upper = model.levels
+        video = torch.randn(1, cfg.dataset.num_chans, 16, 224, 224)
+        frames = first.encode_frames(video.transpose(1, 2))
+        self.assertEqual(frames.shape, (1, 16, 128, 14, 14))
+        lower = first.frame_states(frames)
+        top = upper.encode_frames(lower)
+        self.assertEqual(lower.shape, (1, 8, 8, 4, 4))
+        self.assertEqual(top.shape, (1, 8, 8, 4, 4))
+        self.assertEqual(top.flatten(1).size(1), MAX_DIM)
+        torch.testing.assert_close(top[:, ::2], upper.encode(lower))
+        torch.testing.assert_close(top[:, 1::2], upper.encode(lower[:, 1:]))
+        self.assertEqual(model.state_counts(32, require_context=True), [16, 8])
+
+        # Swapping two inputs inside the first block must change only that block.
+        swapped = frames.clone()
+        swapped[:, :2] = frames[:, :2].flip(1)
+        reordered = upper.encode_frames(first.frame_states(swapped))
+        self.assertFalse(torch.allclose(top[:, 0], reordered[:, 0]))
+        torch.testing.assert_close(top[:, 1:], reordered[:, 1:])
+        reflected = upper.encode_frames(first.frame_states(frames.flip(-1)))
+        self.assertFalse(torch.allclose(top, reflected))
+
+    def test_compression_is_trained_end_to_end_and_causal(self):
+        cfg = self.compressed_config("model.dims=[4,8,12,16]", "model.num_res_blocks=[1,1,1,1]",
+                                     "dataset.resolution=40", "dataset.num_chans=2")
+        model = HierarchicalJEPA(cfg)
+        video = torch.randn(2, 2, 32, 40, 40)
+        first, upper = model.levels
+        with patch("torch.randint", side_effect=[torch.tensor(9), torch.tensor(1)]):
+            _, terms = model(video)
+        terms["level_2/loss"].backward()
+        for module in (first.encoder, first.compression, upper.encoder):
+            for parameter in module.parameters():
+                self.assertTrue(torch.isfinite(parameter.grad).all())
+                self.assertGreater(parameter.grad.norm().item(), 0)
+
+        model.eval()
+        context, future = video.chunk(2, dim=2)
+        observed = list(encode(model, context))
+        diagnostics = list(encode(model, context, future))
+        full = model.encode(video)
+        for level, (states, forecast) in enumerate(diagnostics):
+            torch.testing.assert_close(states, observed[level][0])
+            torch.testing.assert_close(forecast[:2], model.levels[level].forecast(full[level]))
+        torch.testing.assert_close(observed[1][0], upper.encode_frames(observed[0][0]))
+
+        # Every space-time location can influence the exported descriptor.
+        grids = torch.randn(1, 16, 16, 14, 14, requires_grad=True)
+        embedding = upper.encode_frames(first.frame_states(grids)).flatten(1)
+        grad, = torch.autograd.grad(embedding.square().sum(), grids)
+        self.assertTrue((grad.abs().sum(dim=2) > 0).all())
+
+    def test_compressed_crops_match_dense_grids(self):
+        cfg = self.compressed_config("model.dims=[4,8,12,16]", "model.num_res_blocks=[1,1,1,1]",
+                                     "dataset.resolution=40", "dataset.num_chans=2")
+        model = HierarchicalJEPA(cfg)
+        video = torch.randn(2, 2, 32, 40, 40)
+        lower, upper = model.encode(video)
+        with patch("torch.randint", side_effect=[torch.tensor(12), torch.tensor(1)]):
+            selected = model.encode(video, sample_crops=True)
+        torch.testing.assert_close(selected[0], lower[:, 12:16])
+        torch.testing.assert_close(selected[1], upper[:, 1:5])
 
     def test_model_accepts_only_the_configured_video_tensor(self):
         model = HierarchicalJEPA(_config())
@@ -77,6 +147,22 @@ class HierarchyTests(unittest.TestCase):
             model(torch.cat((video, video[:, :1]), dim=1))
         with self.assertRaises(TypeError):
             model(video, torch.zeros(2, 18, 1))
+
+    @torch.inference_mode()
+    def test_diagnostics_keep_future_frames_out_of_probe_features(self):
+        context = torch.randn(2, 2, 9, 16, 16)
+        target = torch.randn_like(context)
+        for mode in ("teacher_forced", "sliding"):
+            with self.subTest(mode=mode):
+                model = HierarchicalJEPA(_config(mode=mode, window=3, stride=2)).eval()
+                observed = model.encode(context)
+                full = model.encode(torch.cat((context, target), dim=2))
+                for i, (grids, forecast) in enumerate(encode(model, context, target)):
+                    torch.testing.assert_close(grids, observed[i])
+                    pred, truth, persistence = forecast
+                    torch.testing.assert_close((pred, truth), model.levels[i].forecast(full[i]))
+                    start = 1 if mode == "teacher_forced" else model.levels[i].context
+                    torch.testing.assert_close(persistence, full[i][:, start - 1:start - 1 + truth.size(1)])
 
     def test_prefix_prediction_is_causal(self):
         level = HierarchicalJEPA(_config()).levels[1]
@@ -89,8 +175,70 @@ class HierarchyTests(unittest.TestCase):
         torch.testing.assert_close(target, states[:, 1:4])
         self.assertGreater((prediction[:, 2] - revised[:, 2]).abs().max().item(), 0)
 
+    def test_teacher_forced_crops_match_dense_loss_and_gradients(self):
+        # The reference draws one start per level, shared across the batch.
+        cfg = _config()
+        cfg.model.levels[0].encoder = "frame_cnn"
+        cfg.model.levels[1].encoder = "latent_mlp"
+        model = HierarchicalJEPA(cfg)
+        video = torch.randn(2, 2, 18, 16, 16, requires_grad=True)
+        first, second = model.levels
+        seen = []
+        hook = first.encoder.register_forward_pre_hook(lambda _, args: seen.append(args[0].detach()))
+        self.addCleanup(hook.remove)
+        # Last valid crop in the lower stream, nonzero offset in the upper one.
+        with patch("torch.randint", side_effect=[torch.tensor(14), torch.tensor(2)]) as draw:
+            torch.manual_seed(42)
+            pred, metrics = model(video)
+        self.assertEqual([c.args for c in draw.call_args_list], [(15, ()), (6, ())])
+        needed = [4, 6, 8, 10, 14, 15, 16, 17]
+        torch.testing.assert_close(torch.cat(seen), video.transpose(1, 2)[:, needed].flatten(0, 1))
+
+        torch.manual_seed(42)
+        lower, upper = model.encode(video)
+        expected_loss = 0
+        for level, crop in ((first, lower[:, 14:18]), (second, upper[:, 2:6])):
+            expected, truth = level.forecast(crop)
+            torch.testing.assert_close(truth, crop[:, 1:])
+            expected_loss += level.vicreg(expected.transpose(1, 2), truth.transpose(1, 2))["loss"]
+        torch.testing.assert_close(pred, expected)
+        torch.testing.assert_close(metrics["loss"], expected_loss)
+        params = (video, *model.parameters())
+        actual_grads = torch.autograd.grad(metrics["loss"], params)
+        expected_grads = torch.autograd.grad(expected_loss, params)
+        torch.testing.assert_close(actual_grads, expected_grads)
+
+    def test_minimal_clip_crops_only_lower_level_and_keeps_upper_windows(self):
+        model = HierarchicalJEPA(_config(window=3, stride=2))
+        video = torch.randn(2, 2, 9, 16, 16)
+        with patch("torch.randint", return_value=torch.tensor(5)) as draw:
+            pred, _ = model(video)
+        draw.assert_called_once_with(6, ())
+        lower, upper = model.encode(video)
+        expected, _ = model.levels[1].forecast(upper)
+        torch.testing.assert_close(pred, expected)
+        self.assertEqual((lower.size(1), upper.size(1)), (9, 4))
+
+    def test_sliding_is_the_last_prediction_of_each_complete_prefix(self):
+        model = HierarchicalJEPA(_config(mode="sliding"))
+        reference = HierarchicalJEPA(_config(mode="teacher_forced"))
+        reference.load_state_dict(model.state_dict())
+        video = torch.randn(2, 2, 18, 16, 16)
+        with patch("torch.randint", side_effect=AssertionError("sliding must use every window")):
+            final, _ = model(video)
+        for level, teacher, states in zip(model.levels, reference.levels, model.encode(video), strict=True):
+            pred, truth = level.forecast(states)
+            expected = []
+            for start in range(states.size(1) - level.context):
+                window = states[:, start:start + level.context + 1]
+                prefix, _ = teacher.forecast(window)
+                expected.append(prefix[:, -1])
+            torch.testing.assert_close(pred, torch.stack(expected, dim=1))
+            torch.testing.assert_close(truth, states[:, level.context:])
+        torch.testing.assert_close(final, pred)
+
     def test_sliding_context_pairs_match_legacy(self):
-        model = HierarchicalJEPA(_config(mode="sliding", loss="vicreg", stride=3, window=3, context=5))
+        model = HierarchicalJEPA(_config(mode="sliding", stride=3, window=3, context=5))
         self.assertEqual(model.state_counts(18, require_context=True), [18, 6])
         with self.assertRaisesRegex(ValueError, "Level 2 has 5 states and needs 6"):
             model.state_counts(17, require_context=True)
@@ -139,23 +287,31 @@ class HierarchyTests(unittest.TestCase):
                     for module in (level.encoder, level.predictor):
                         self.assertGreater(sum(p.grad.norm().item() for p in module.parameters()), 0)
 
-    def test_sigreg_detects_constant_embeddings(self):
-        torch.manual_seed(0)
-        regularizer = SIGReg(projections=32, knots=17)
-        normal = torch.randn(256, 8)
-        collapsed = torch.zeros_like(normal)
-        self.assertGreater(regularizer(collapsed).item(), regularizer(normal).item())
-
-    def test_sigreg_scores_each_timestep_over_the_batch(self):
-        regularizer = SIGReg(projections=8, knots=17)
-        states = torch.randn(3, 5, 8)
+    def test_each_level_applies_its_vicreg_weights(self):
+        cfg = _config()
+        cfg.model.levels[0].encoder = "frame_cnn"
+        cfg.model.levels[1].encoder = "latent_mlp"
+        cfg.model.levels[1].update({"sim_coeff": 7, "std_coeff": 5, "cov_coeff": 3})
+        model = HierarchicalJEPA(cfg).eval()
+        video = torch.randn(2, 2, 18, 16, 16, requires_grad=True)
+        # Replay the reference loss's random partition of spatial and temporal samples.
         torch.manual_seed(17)
-        grouped = regularizer(states)
-        separate = []
-        for timestep in states:
-            torch.manual_seed(17)
-            separate.append(regularizer(timestep))
-        torch.testing.assert_close(grouped, torch.stack(separate).mean())
+        _, metrics = model(video)
+        torch.manual_seed(17)
+        expected = {}
+        weights = [(2, 40, 2), (7, 5, 3)]
+        for i, (level, states, coeffs) in enumerate(zip(model.levels, model.encode(video), weights, strict=True), 1):
+            self.assertIsInstance(level.vicreg, VICReg)
+            prediction, target = level.forecast(states)
+            reference = vicreg_loss_3d(
+                prediction.transpose(1, 2), target.transpose(1, 2), *coeffs, n_chunks=5,
+            )
+            expected.update({f"level_{i}/{key}": value for key, value in reference.items()})
+        expected["loss"] = expected["level_1/loss"] + expected["level_2/loss"]
+        torch.testing.assert_close(metrics, expected)
+        actual_grad, = torch.autograd.grad(metrics["loss"], video)
+        expected_grad, = torch.autograd.grad(expected["loss"], video)
+        torch.testing.assert_close(actual_grad, expected_grad)
 
 
 if __name__ == "__main__":
