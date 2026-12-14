@@ -152,8 +152,8 @@ Use your existing W&B login or export `WANDB_API_KEY`. The default destination
 is `noga-nyu/JEPA-anti-collapse`. Use `WANDB_MODE=offline` for a disconnected job.
 Choose **one** submission below. Each experiment gets its own A100, time limit,
 log and restart checkpoint in a [Slurm array](https://slurm.schedmd.com/job_array.html).
-Up to five experiments can run concurrently, so ten can finish in two waves
-if resources are available. Set `HJEPA_MAX_PARALLEL` to change this limit.
+Slurm schedules all submitted experiments according to available resources
+and account limits. The launcher sets no concurrency cap.
 Replace `--submit` with `--test-only` to check scheduling without submitting.
 
 ```bash
@@ -164,8 +164,8 @@ bash scripts/active_matter/run_hjepa.sh --submit rapid
 bash scripts/active_matter/run_hjepa.sh --submit rapid --all
 bash scripts/active_matter/run_hjepa.sh --submit screen --all
 
-# Selected experiments, at most two at once
-HJEPA_MAX_PARALLEL=2 bash scripts/active_matter/run_hjepa.sh --submit screen \
+# Selected experiments
+bash scripts/active_matter/run_hjepa.sh --submit screen \
   l1-w2s2c3_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
 ```
 
