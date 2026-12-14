@@ -14,9 +14,6 @@
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:?Submit from the repository root}"
-# Each allocation runs the experiments in order.
-if (( $# == 0 )); then
-    set -- rapid l1-w2s2c3_l2-w1s2c3 l1-w2s2c3_l2-w1s2c6 \
-        l1-w2s2c11_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
-fi
+# run_hjepa.sh --submit requests one task per experiment and a shorter limit for rapid.
+if (( $# == 0 )); then set -- rapid; fi
 exec bash scripts/active_matter/run_hjepa.sh "$@"

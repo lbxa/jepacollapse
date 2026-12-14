@@ -1,16 +1,34 @@
 #!/bin/bash
-# Shared by the smoke test and the ordered one-GPU screen.
+# Resolve the same experiment list at submission and on each Burst worker.
 set -euo pipefail
+
+action=run
+if [[ ${1:-} == --submit || ${1:-} == --test-only ]]; then
+    action=$1
+    shift
+    # Burst Jupyter sets NONE and requests a login environment on the compute node.
+    unset SLURM_EXPORT_ENV SLURM_GET_USER_ENV
+    options=(--export=ALL)
+    if [[ "$action" == --test-only ]]; then options+=(--test-only); fi
+fi
 
 mode=${1:?Expected smoke, rapid or screen followed by experiment names}
 shift
 case "$mode" in
-    smoke|rapid) config=configs/train_hjepa_rapid.yaml ;;
-    screen) config=configs/train_hjepa_screen.yaml ;;
+    smoke)
+        if [[ "$action" != run ]]; then
+            (( $# == 0 )) || { echo "Smoke takes no experiment names." >&2; exit 2; }
+            exec sbatch "${options[@]}" scripts/active_matter/hjepa_smoke.slurm
+        fi
+        config=configs/train_hjepa_rapid.yaml ;;
+    # Job 77881 took up to 37.5 min training + 6.7 min evaluating on A100.
+    # Allow 50% slowdown plus startup, counting evaluation once even at full density.
+    rapid) config=configs/train_hjepa_rapid.yaml; minutes=75 ;;
+    screen) config=configs/train_hjepa_screen.yaml; minutes=480 ;;
     *) echo "Expected smoke, rapid or screen." >&2; exit 2 ;;
 esac
 scratch=${HJEPA_SCRATCH:-/scratch/$USER}
-original_id=${SLURM_JOB_ID:?Missing Slurm job ID}
+original_id=
 if [[ ${1:-} == --resume ]]; then
     if [[ "$mode" == smoke || $# != 2 || ! ${2:-} =~ ^[0-9]+$ ]]; then
         echo "Usage: $mode --resume ORIGINAL_JOB_ID" >&2
@@ -23,6 +41,15 @@ if [[ ${1:-} == --resume ]]; then
     while IFS= read -r experiment; do
         set -- "$@" "$experiment"
     done < "$plan"
+elif [[ $# == 1 && $1 == --all ]]; then
+    set --
+    for file in configs/screen/*.yaml; do
+        label=${file##*/}
+        set -- "$@" "${label%.yaml}"
+    done
+elif [[ "$mode" == rapid && $# == 0 ]]; then
+    set -- l1-w2s2c3_l2-w1s2c3 l1-w2s2c3_l2-w1s2c6 \
+        l1-w2s2c11_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
 fi
 if (( $# == 0 )); then
     echo "Specify at least one experiment name from configs/screen/." >&2
@@ -41,6 +68,42 @@ for label in "$@"; do
     seen+="$label "
 done
 
+if [[ "$action" == run ]]; then
+    : "${SLURM_JOB_ID:?Use --submit or --test-only from the repository root}"
+    original_id=${original_id:-${SLURM_ARRAY_JOB_ID:-$SLURM_JOB_ID}}
+fi
+job="$scratch/jepacollapse/$mode/$original_id"
+results="$job/results.tsv"
+if [[ "$mode" == screen ]]; then results="$PWD/results.tsv"; fi
+
+experiment_finished() {
+    [[ -f "$results" ]] && awk -F '\t' -v id="hjepa-$mode-$1-$original_id" '
+        $1 == id && ($6 == "completed" || $6 == "collapsed") { done = 1 }
+        END { exit !done }
+    ' "$results"
+}
+
+# Keep the original indices when retrying only unfinished experiments.
+labels=("$@")
+if [[ "$action" != run || ( "$mode" != smoke && -z ${SLURM_ARRAY_TASK_ID:-} ) ]]; then
+    pending=()
+    for index in "${!labels[@]}"; do
+        if [[ -z "$original_id" ]] || ! experiment_finished "${labels[$index]}"; then
+            pending+=("$index")
+        fi
+    done
+fi
+if [[ "$action" != run ]]; then
+    parallel=${HJEPA_MAX_PARALLEL:-5}
+    [[ "$parallel" =~ ^[1-9][0-9]*$ ]] || { echo "HJEPA_MAX_PARALLEL must be positive." >&2; exit 2; }
+    (( ${#pending[@]} )) || { echo "All experiments finished for $job"; exit 0; }
+    indices=$(IFS=,; echo "${pending[*]}")
+    if [[ -n "$original_id" ]]; then set -- --resume "$original_id"; fi
+    exec sbatch "${options[@]}" --job-name="hjepa-$mode" --time="$minutes" \
+        --array="$indices%$parallel" --output='/scratch/%u/slurm-%x-%A_%a.out' \
+        scripts/active_matter/hjepa_screen.slurm "$mode" "$@"
+fi
+
 python=.venv/bin/python
 if [[ ! -x "$python" || ! -f "$config" ]]; then
     echo "Submit from the repository root after running uv sync --locked." >&2
@@ -48,17 +111,33 @@ if [[ ! -x "$python" || ! -f "$config" ]]; then
 fi
 source scripts/env_setup.sh
 data=$(cd "$THE_WELL_DATA_DIR" && pwd -P)
-job="$scratch/jepacollapse/$mode/$original_id"
 if [[ "$mode" != smoke ]]; then
+    if [[ -z ${SLURM_ARRAY_TASK_ID:-} && $# -gt 1 ]]; then
+        # Respect explicit overrides for older serial sbatch submissions.
+        available=480
+        if [[ -n ${SLURM_JOB_END_TIME:-} && -n ${SLURM_JOB_START_TIME:-} ]]; then
+            available=$(( (SLURM_JOB_END_TIME - SLURM_JOB_START_TIME) / 60 ))
+        fi
+        required=$(( ${#pending[@]} * minutes ))
+        if (( required > available )); then
+            echo "Serial plan needs $required minutes. Use run_hjepa.sh --submit $mode with the same arguments." >&2
+            exit 2
+        fi
+    fi
     mkdir -p "$job"
-    exec 9>"$job/.lock"
-    flock -n 9 || { echo "Cannot lock $job. Check for another running attempt." >&2; exit 1; }
-    plan="$job/experiments.txt"
-    if [[ -f "$plan" ]]; then
-        printf '%s\n' "$@" | cmp -s - "$plan" || { echo "Experiment list changed for $job" >&2; exit 1; }
-    else
-        printf '%s\n' "$@" > "$plan.tmp"
-        mv "$plan.tmp" "$plan"
+    # Tasks may start in any order. Serialize only the shared plan, never training.
+    (
+        flock 9
+        plan="$job/experiments.txt"
+        if [[ -f "$plan" ]]; then
+            printf '%s\n' "$@" | cmp -s - "$plan" || { echo "Experiment list changed for $job" >&2; exit 1; }
+        else
+            printf '%s\n' "$@" > "$plan.tmp"
+            mv "$plan.tmp" "$plan"
+        fi
+    ) 9>"$job/.lock"
+    if [[ -n ${SLURM_ARRAY_TASK_ID:-} ]]; then
+        set -- "${labels[$SLURM_ARRAY_TASK_ID]:?Array index outside the experiment list}"
     fi
     export WANDB_RESUME=allow
 fi
@@ -86,10 +165,6 @@ for split in train valid test; do
     fi
 done
 
-results="$PWD/results.tsv"
-if [[ "$mode" != screen ]]; then
-    results="$job/results.tsv"
-fi
 extra=("results_path=$results")
 if [[ "$mode" == smoke ]]; then
     export THE_WELL_DATA_DIR="$job/subset"
@@ -103,14 +178,15 @@ echo "Results: $results"
 for label in "$@"; do
     output="$job/$label"
     mkdir -p "$output"
+    if [[ "$mode" != smoke ]]; then
+        exec 9>"$output/.lock"
+        flock -n 9 || { echo "Another attempt is running in $output." >&2; exit 1; }
+    fi
     export WANDB_DIR="$output"
     export WANDB_RUN_ID="hjepa-$mode-$label-$original_id"
     export WANDB_NAME="$WANDB_RUN_ID"
     # A completed result is durable even if the node died before the shell regained control.
-    if [[ "$mode" != smoke && -f "$results" ]] && awk -F '\t' -v id="$WANDB_RUN_ID" '
-        $1 == id && ($6 == "completed" || $6 == "collapsed") { done = 1 }
-        END { exit !done }
-    ' "$results"; then
+    if [[ "$mode" != smoke ]] && experiment_finished "$label"; then
         echo "Skipping finished experiment $label"
         continue
     fi

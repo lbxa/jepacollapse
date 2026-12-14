@@ -127,13 +127,15 @@ Run the CPU tests with `python -m unittest discover -s tests`.
 
 Submit from the repository root on Burst. The jobs request one A100, eight CPUs and
 32 GB of host memory on `c12m85-a100-1` under `ds_ga_1008_002-2026fa`.
-Use `sbatch --account=...` if your allocation differs. The scripts use the
-checkout's `.venv` and load the dataset path automatically.
+Set `SBATCH_ACCOUNT` if your allocation differs. The [launcher](scripts/active_matter/run_hjepa.sh)
+uses the checkout's `.venv` and loads the dataset path automatically. It clears
+the two Slurm environment settings inherited from a Burst Jupyter terminal
+that caused the first submission to be held.
 
 #### Check training and evaluation
 
 ```bash
-sbatch scripts/active_matter/hjepa_smoke.slurm
+bash scripts/active_matter/run_hjepa.sh --submit smoke
 ```
 
 The [20-minute smoke job](scripts/active_matter/hjepa_smoke.slurm) runs
@@ -148,21 +150,23 @@ Look for `Finished l1-w2s2c11_l2-w1s2c6` in `/scratch/$USER/slurm-hjepa-smoke-<j
 
 Use your existing W&B login or export `WANDB_API_KEY`. The default destination
 is `noga-nyu/JEPA-anti-collapse`. Use `WANDB_MODE=offline` for a disconnected job.
-Choose **one** submission below. Each runs the requested experiments sequentially
-on one GPU, stopping on the first error or at the eight-hour limit.
+Choose **one** submission below. Each experiment gets its own A100, time limit,
+log and restart checkpoint in a [Slurm array](https://slurm.schedmd.com/job_array.html).
+Up to five experiments can run concurrently, so ten can finish in two waves
+if resources are available. Set `HJEPA_MAX_PARALLEL` to change this limit.
+Replace `--submit` with `--test-only` to check scheduling without submitting.
 
 ```bash
 # Default rapid comparison of the four context combinations
-sbatch scripts/active_matter/hjepa_screen.slurm
+bash scripts/active_matter/run_hjepa.sh --submit rapid
 
-# Rapid comparison of all ten runs
-sbatch scripts/active_matter/hjepa_screen.slurm rapid \
-  l1-w2s2c3_l2-w1s2c3 l1-w2s2c3_l2-w1s2c6 l1-w2s2c11_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6 \
-  l1-w2s2c3 l1-w2s2c11 l1-w2s2c3_l2-w1s2c2 l1-w2s2c3_l2-w1s2c5 \
-  l1-w2s2c3_l2-w1s4c3 l1-w6s2c3_l2-w1s4c3
+# All ten experiments at either training density
+bash scripts/active_matter/run_hjepa.sh --submit rapid --all
+bash scripts/active_matter/run_hjepa.sh --submit screen --all
 
-# Standard training density for selected runs
-sbatch scripts/active_matter/hjepa_screen.slurm screen l1-w2s2c3_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
+# Selected experiments, at most two at once
+HJEPA_MAX_PARALLEL=2 bash scripts/active_matter/run_hjepa.sh --submit screen \
+  l1-w2s2c3_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
 ```
 
 Both schedules use seed 0, two epochs, one warmup epoch, teacher forcing,
@@ -171,7 +175,20 @@ VICReg at every level and one shared final probe and collapse pass.
 frames apart. [Screen](configs/train_hjepa_screen.yaml) uses every start.
 On the 175-trajectory training set these give 306 and 2,188 optimizer updates
 respectively. Both evaluate every original window and score validation only.
-Compare runs within a schedule. Check measured GPU time before budgeting all ten.
+Compare runs within a schedule.
+
+| Schedule | A100 time per experiment | Slurm limit per experiment |
+| --- | ---: | ---: |
+| Rapid | 38–44 min measured | 1 h 15 min |
+| Standard screen | About 4 h 35 min at the slowest measured training pace | 8 h |
+
+In [rapid job 77881](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-rapid-l1-w2s2c11_l2-w1s2c6-77881),
+the slowest run spent 37.5 minutes training and 6.7 minutes evaluating.
+The standard estimate scales training by 2,188 / 306 and adds one evaluation.
+For the time limit, we budget eight times the training cost, one evaluation,
+and a 50% slowdown for both, leaving about 20 minutes for startup, checkpoints
+and W&B sync. The standard schedule and concurrent I/O are still unmeasured.
+These limits cover the two-epoch presets only.
 
 Each [experiment name](configs/screen) records window (`w`), stride (`s`) and
 context (`c`) for each level. For example, `l1-w2s2c3_l2-w1s2c6` uses 2/2/3
@@ -200,7 +217,9 @@ histories. Increasing upper stride from 2 to 4 doubles the forecast step.
 The wider lower window adds four frames of overlap and exports 768 features
 instead of 1,024, so treat that comparison as exploratory.
 
-Each job writes to `/scratch/$USER/jepacollapse/<mode>/<job_id>/<experiment>/`.
+Each task writes to `/scratch/$USER/jepacollapse/<mode>/<array_id>/<experiment>/`.
+Logs go to `/scratch/$USER/slurm-hjepa-<mode>-<array_id>_<task_index>.out`.
+The zero-based task index selects a line in the array's `experiments.txt`.
 Set `HJEPA_SCRATCH` to relocate job outputs independently of the dataset. Smoke and rapid jobs keep
 `results.tsv` in their job directory. Standard screens append to the repository
 [results.tsv](results.tsv). The Slurm log, W&B run ID and checkpoint paths
@@ -210,17 +229,17 @@ identify each experiment.
 
 Only the smoke job sets `--no-requeue`. Rapid and standard screens request
 [`--requeue`](https://slurm.schedmd.com/sbatch.html#OPT_requeue). If Burst
-requeues a job, Slurm starts the script again with the same job ID. The
-launcher skips experiments marked `completed` or `collapsed` in `results.tsv`
-and continues the first unfinished experiment.
+requeues a task, that experiment restarts independently. Each task checks
+`results.tsv` before training and skips `completed` and `collapsed` runs.
 
-If the job times out or fails without being requeued, fix the cause and
-resubmit from the same checkout with the original mode and **original job ID**.
-Replace `12345` with that ID and run the matching command.
+If a task times out or fails without being requeued, fix the cause and wait
+for any other tasks in the array to finish. Resubmit with the original mode
+and **original array ID**. For an older serial job, use the original job ID.
+Replace `12345` below. Only unfinished indices request new GPUs.
 
 ```bash
-sbatch scripts/active_matter/hjepa_screen.slurm rapid --resume 12345
-sbatch scripts/active_matter/hjepa_screen.slurm screen --resume 12345
+bash scripts/active_matter/run_hjepa.sh --submit rapid --resume 12345
+bash scripts/active_matter/run_hjepa.sh --submit screen --resume 12345
 ```
 
 Keep the same scratch root, data and configuration. The launcher reads
