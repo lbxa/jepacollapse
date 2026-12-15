@@ -44,17 +44,20 @@ class BurstScreenTests(unittest.TestCase):
 
     def test_array_budgets_and_coverage(self):
         rapid = self.launch("--test-only", "rapid").split()
+        self.assertLess(rapid.index("eval.environment"), rapid.index(BATCH))
         self.assertIn("--test-only", rapid)
         self.assertIn("--time=75", rapid)
         self.assertIn("--array=0,1,2,3", rapid)
         self.assertEqual(len(rapid[rapid.index(BATCH) + 2:]), 4)
         screen = self.launch("--submit", "screen", "--all").split()
+        self.assertLess(screen.index("eval.environment"), screen.index(BATCH))
         self.assertIn("--time=480", screen)
         self.assertIn("--array=0,1,2,3,4,5,6,7,8,9", screen)
         self.assertIn("--output=/scratch/%u/slurm-%x-%A_%a.out", screen)
         self.assertCountEqual(screen[screen.index(BATCH) + 2:],
                               [path.stem for path in (ROOT / "configs/screen").glob("*.yaml")])
         smoke = self.launch("--test-only", "smoke")
+        self.assertIn("eval.environment", self.launch("--submit", "smoke"))
         self.assertIn("hjepa_smoke.slurm", smoke)
         self.assertNotIn("--array", smoke)
 

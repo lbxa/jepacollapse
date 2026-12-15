@@ -1,0 +1,147 @@
+"""Persistence for Active Matter evaluations and selected checkpoints."""
+
+from contextlib import contextmanager
+import csv
+from dataclasses import dataclass
+import fcntl
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import warnings
+
+from huggingface_hub import batch_bucket_files
+import numpy as np
+from omegaconf import OmegaConf
+import torch
+import wandb
+
+from .environment import upload_bucket
+
+
+COLUMNS = (
+    "run_id", "author", "model", "regularizer", "seed", "status", "linear_mse", "knn_mse",
+    "covariance_rank", "rms_std", "steps", "wall_minutes", "gpu_hours", "peak_vram_gb",
+)
+
+
+def _append_result(path, row):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+", newline="") as file:
+        # Different training jobs can finish at the same time.
+        fcntl.flock(file, fcntl.LOCK_EX)
+        file.seek(0)
+        header = next(csv.reader(file, delimiter="\t"), None)
+        writer = csv.DictWriter(file, fieldnames=COLUMNS, delimiter="\t", lineterminator="\n")
+        if header is None:
+            writer.writeheader()
+        elif header != list(COLUMNS):
+            raise ValueError(f"Unexpected results header in {path}")
+        writer.writerow(row)
+
+
+def previous_result(path, run_id):
+    """Read the last recorded attempt, including work after the last checkpoint."""
+    if not path or not Path(path).is_file():
+        return None
+    with Path(path).open(newline="") as file:
+        fcntl.flock(file, fcntl.LOCK_SH)
+        previous = None
+        for row in csv.DictReader(file, delimiter="\t"):
+            if row["run_id"] == run_id:
+                previous = row
+        return previous
+
+
+@dataclass(frozen=True)
+class CheckpointFormat:
+    """The same file layout governs local selection and bucket publication."""
+
+    weights: str
+    config: str | None = None
+
+    @property
+    def files(self):
+        files = {"val/embeddings_uri": "embeddings.npz", "val/checkpoint_uri": self.weights}
+        if self.config:
+            files["val/config_uri"] = self.config
+        return files
+
+    def save(self, directory, model, cfg):
+        if self.config:
+            OmegaConf.save(cfg, directory / self.config)
+            torch.save(model.state_dict(), directory / self.weights)
+        else:
+            state = {"config": OmegaConf.to_container(cfg, resolve=True), "model": model.state_dict()}
+            torch.save(state, directory / self.weights)
+
+
+class RunArtifacts:
+    """Write local results first and mirror them to the configured services."""
+
+    def __init__(self, cfg, run_id, run, checkpoint_format):
+        self.cfg = cfg
+        self.run_id = run_id
+        self.run = run
+        self.output = Path(cfg.out_path) / "probes" / run_id
+        self.checkpoint = checkpoint_format
+
+    @contextmanager
+    def stage(self):
+        """Keep candidates on the output filesystem and discard unselected files."""
+        self.output.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=self.output) as directory:
+            yield Path(directory)
+
+    def save_best(self, step, model, directory):
+        self.checkpoint.save(directory, model, self.cfg)
+        for name in self.checkpoint.files.values():
+            (directory / name).replace(self.output / name)
+        if self.run is not None:
+            self.run.summary["val/best_step"] = step
+        print(f"Best validation at step {step} saved to {self.output}")
+
+    def save_collapse(self, step, arrays):
+        path = self.output / f"collapse_{step}.npz"
+        np.savez(path, **arrays)
+        if self.run is not None:
+            artifact = wandb.Artifact(f"collapse-{self.run_id}", type="collapse", metadata={"train/step": step})
+            artifact.add_file(str(path))
+            self.run.log_artifact(artifact)
+
+    def log_evaluation(self, metrics, *, final_only):
+        # A restart may replay the final evaluation before the TSV row was committed.
+        mode = "w" if final_only and self.cfg.train.get("restart_every") else "a"
+        with (self.output / "evaluations.jsonl").open(mode) as history:
+            history.write(json.dumps(metrics, allow_nan=False) + "\n")
+        if self.run is not None:
+            self.run.log(metrics)
+
+    def finish(self, result, totals):
+        row = {**result, **totals}
+        path = Path(self.cfg.results_path)
+        _append_result(path, row)
+        if self.run is not None:
+            self.run.summary.update({f"compute/{key}": value for key, value in totals.items()})
+            self.run.summary["results"] = row
+        print(f"Results for {self.run_id} written to {path}")
+        if row["status"] == "completed":
+            self._publish_selected()
+
+    def _publish_selected(self):
+        bucket = upload_bucket(self.cfg)
+        if not bucket:
+            return
+        files = self.checkpoint.files
+        uploads = [(self.output / name, f"{self.run_id}/{name}") for name in files.values()]
+        try:
+            batch_bucket_files(bucket, add=uploads, token=os.environ["HF_TOKEN"])
+        except Exception as exc:
+            # A transfer failure must not invalidate a completed local evaluation.
+            warnings.warn(f"Checkpoint and embedding upload to {bucket} failed ({type(exc).__name__}). "
+                          f"Local files retained at {self.output}.")
+            return
+        uri = f"hf://buckets/{bucket}/{self.run_id}"
+        print(f"Uploaded {', '.join(files.values())} to {uri}/")
+        if self.run is not None:
+            self.run.summary.update({key: f"{uri}/{name}" for key, name in files.items()})

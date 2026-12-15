@@ -77,19 +77,80 @@ Run the CPU tests with `python -m unittest discover -s tests`.
 
 ### Configure experiment tracking
 
-Both Active Matter trainers log to Weights & Biases (W&B) by default.
-Use `wandb login` or export `WANDB_API_KEY`. Direct runs use your configured
-entity and the project `JEPA-anti-collapse`. The Burst launcher defaults to
-the shared workspace below. Set these variables to choose a different destination.
+Both Active Matter trainers enable Weights & Biases (W&B) logging and Hugging
+Face uploads by default. Set **all three variables** in the repository root's
+gitignored `.env` file or export them in the shell. Use
+[.env.example](.env.example) as a template.
+
+| Variable | Required for |
+| --- | --- |
+| `WANDB_API_KEY` | Online W&B logging. A cached login alone does not satisfy the check. |
+| `HF_TOKEN` | Write access to the destination bucket |
+| `HF_BUCKET` | Hugging Face bucket ID in `owner/name` form. The project uses [`lbxa/jepacollapse`](https://huggingface.co/buckets/lbxa/jepacollapse). |
+
+Shell values take precedence, including empty values. Keep credentials out of
+training configs and command arguments. Check the environment before running
+experiments without loading data or contacting either service.
+
+```bash
+python -m eval.environment
+```
+
+The check lists missing or blank variables and rejects malformed bucket IDs.
+Both trainers check before dataset and GPU setup. The launchers also check
+before `torchrun` or Slurm submission. The same requirements apply to smoke
+jobs, offline runs, `--check-config`, `--test-only` and the harness's final test.
+The services verify credentials and permissions when used.
+
+Direct runs use your configured W&B entity and the project `JEPA-anti-collapse`.
+The Burst launcher defaults to the shared workspace below. Set these variables
+to choose a different destination.
 
 ```bash
 export WANDB_ENTITY=noga-nyu
 export WANDB_PROJECT=JEPA-anti-collapse
 ```
 
-Use `WANDB_MODE=offline` to sync later or pass `train.wandb=false` to the
-trainer for local files only. Both preserve automatic evaluation and the TSV
-summary. The Burst smoke job disables tracking automatically.
+Use `WANDB_MODE=offline` to sync later or pass `train.wandb=false` to skip
+W&B. These options control network activity. For local-only
+training, pass `train.wandb=false +embeddings_bucket=null`. This keeps
+evaluation and the TSV summary. The Burst smoke job uses these overrides.
+
+### Store checkpoints and embeddings
+
+After a successful run, the primary worker uploads the [selected checkpoint](#checkpoint-selection)
+and its matching embeddings to `hf://buckets/<HF_BUCKET>/<run_id>/`.
+Reusing a run ID replaces files with the same name.
+
+| Model | File | Contents | W&B summary |
+| --- | --- | --- | --- |
+| Both | `embeddings.npz` | Frozen embeddings for all three splits | `val/embeddings_uri` |
+| H-JEPA | `model.pt` | Selected weights and configuration | `val/checkpoint_uri` |
+| JEPA | `ConvEncoder.pth` | Selected encoder weights | `val/checkpoint_uri` |
+| JEPA | `config.yaml` | Configuration required beside the encoder weights | `val/config_uri` |
+
+To [reproduce the embeddings](#manual-export-and-validation), download the
+checkpoint files for that model into one directory. The bucket upload excludes
+training restart state and collapse arrays.
+
+Use `+embeddings_bucket=null` to disable uploads or `HF_HUB_OFFLINE=1` to
+run Hugging Face offline. Use `+embeddings_bucket=owner/name`
+to redirect both. If a transfer fails, the harness warns and retains the local
+files and completed TSV row. A failed batch may leave partial files in the bucket.
+
+<details>
+<summary>Verify a bucket upload on CPU</summary>
+
+These opt-in tests use `HF_BUCKET` and train both models on synthetic
+windows and compare downloaded files byte for byte. They re-export embeddings
+from each downloaded checkpoint, check every array and delete the test objects.
+They require read, write and delete access.
+
+```bash
+JEPA_TEST_HF_UPLOAD=1 python -m unittest discover -s tests -p test_embeddings.py -k test_live_upload
+```
+
+</details>
 
 ## Run experiments
 
@@ -499,7 +560,7 @@ including when `train.wandb=false`.
 | `evaluations.jsonl` | One record per evaluation with optimizer step, timing and the scalars measured in that pass |
 | `collapse_<step>.npz` | Arrays from one full collapse check, also logged as one W&B artifact when enabled |
 | `model.pt` (H-JEPA) or `ConvEncoder.pth` and `config.yaml` (JEPA) | Selected weights and configuration |
-| `embeddings.npz` | Selected checkpoint's `num_frames` and, for each of `train`, `val` and `test`, embeddings `X_<split>`, raw labels `y_<split>` and window IDs `ids_<split>` |
+| [`embeddings.npz`](#store-checkpoints-and-embeddings) | Selected checkpoint's `num_frames` and, for each of `train`, `val` and `test`, embeddings `X_<split>`, raw labels `y_<split>` and window IDs `ids_<split>` |
 
 #### Diagnostic arrays
 
