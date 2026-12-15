@@ -166,7 +166,7 @@ done
 extra=("results_path=$results")
 if [[ "$mode" == smoke ]]; then
     export THE_WELL_DATA_DIR="$job/subset"
-    extra+=(train.num_epochs=1 train.warmup_epochs=0 dataset.offset=32 train.wandb=false)
+    extra+=(train.num_epochs=1 train.warmup_epochs=0 dataset.offset=32 train.wandb=false +embeddings_bucket=null)
 else
     extra+=(+train.restart_every=50)
 fi

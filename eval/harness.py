@@ -12,7 +12,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 from uuid import uuid4
+import warnings
 
+from dotenv import dotenv_values
+from huggingface_hub import batch_bucket_files
+from huggingface_hub.constants import HF_HUB_OFFLINE
 import numpy as np
 from omegaconf import OmegaConf
 import torch
@@ -26,10 +30,34 @@ from .embeddings import probe_scores, validation_scores, write_embeddings
 from .tracking import TrainingMetrics, project
 
 
+EMBEDDINGS_BUCKET = "lbxa/jepacollapse"
 COLUMNS = (
     "run_id", "author", "model", "regularizer", "seed", "status", "linear_mse", "knn_mse",
     "covariance_rank", "rms_std", "steps", "wall_minutes", "gpu_hours", "peak_vram_gb",
 )
+
+
+def _upload_selected(output, bucket, architecture):
+    """Keep the selected weights, export config and frozen embeddings together."""
+    if not bucket or HF_HUB_OFFLINE:
+        return
+    token = os.environ.get("HF_TOKEN")
+    if token is None:
+        token = dotenv_values(Path(__file__).resolve().parents[1] / ".env").get("HF_TOKEN")
+    if not token:
+        return
+    files = {"val/embeddings_uri": "embeddings.npz"}
+    if architecture == "jepa":
+        files["val/checkpoint_uri"] = "ConvEncoder.pth"
+        files["val/config_uri"] = "config.yaml"
+    else:
+        files["val/checkpoint_uri"] = "model.pt"  # Includes the H-JEPA config.
+    # Never upload the rest of the probe directory or the trainer's restart state.
+    prefix = output.name
+    batch_bucket_files(bucket, add=[(output / name, f"{prefix}/{name}") for name in files.values()], token=token)
+    uri = f"hf://buckets/{bucket}/{prefix}"
+    print(f"Uploaded {', '.join(files.values())} to {uri}/")
+    return {field: f"{uri}/{name}" for field, name in files.items()}
 
 
 def _append_result(path, row):
@@ -272,6 +300,17 @@ class EvaluationHarness:
             self.run.summary.update({f"compute/{k}": v for k, v in totals.items()})
             self.run.summary["results"] = row
         print(f"Results for {self.run_id} written to {path}")
+        if status == "completed" and not self.cfg.get("dry_run"):
+            # Only the primary worker reaches this point, after the local row is durable.
+            bucket = self.cfg.get("embeddings_bucket", EMBEDDINGS_BUCKET)
+            try:
+                uris = _upload_selected(self.output, bucket, self.architecture)
+            except Exception as exc:
+                warnings.warn(f"Checkpoint and embedding upload to {bucket} failed ({type(exc).__name__}). "
+                              f"Local files retained at {self.output}.")
+            else:
+                if uris and self.run is not None:
+                    self.run.summary.update(uris)
 
 
 def _snapshot(module):
