@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 import warnings
 
@@ -59,18 +60,23 @@ class CheckpointFormat:
 
     weights: str
     config: str | None = None
+    predictor: str | None = None
 
     @property
     def files(self):
-        files = {"val/embeddings_uri": "embeddings.npz", "val/checkpoint_uri": self.weights}
+        files = {"val/checkpoint_uri": self.weights}
         if self.config:
             files["val/config_uri"] = self.config
+        if self.predictor:
+            files["val/predictor_uri"] = self.predictor
         return files
 
-    def save(self, directory, model, cfg):
+    def save(self, directory, model, cfg, predictor):
         if self.config:
             OmegaConf.save(cfg, directory / self.config)
             torch.save(model.state_dict(), directory / self.weights)
+            if self.predictor:
+                torch.save(predictor.state_dict(), directory / self.predictor)
         else:
             state = {"config": OmegaConf.to_container(cfg, resolve=True), "model": model.state_dict()}
             torch.save(state, directory / self.weights)
@@ -85,6 +91,7 @@ class RunArtifacts:
         self.run = run
         self.output = Path(cfg.out_path) / "probes" / run_id
         self.checkpoint = checkpoint_format
+        self.selected_files = {"val/embeddings_uri": "embeddings.npz", **self.checkpoint.files}
 
     @contextmanager
     def stage(self):
@@ -93,9 +100,23 @@ class RunArtifacts:
         with TemporaryDirectory(dir=self.output) as directory:
             yield Path(directory)
 
-    def save_best(self, step, model, directory):
-        self.checkpoint.save(directory, model, self.cfg)
+    def save_step(self, step, directory, model, predictor):
+        """Retain the frozen weights even if validation rejects this step."""
+        self.checkpoint.save(directory, model, self.cfg, predictor)
+        snapshot = self.output / "checkpoints" / str(step)
+        snapshot.mkdir(parents=True, exist_ok=True)
         for name in self.checkpoint.files.values():
+            (directory / name).replace(snapshot / name)
+        return snapshot
+
+    def save_best(self, step, snapshot, directory):
+        for name in self.checkpoint.files.values():
+            try:
+                (directory / name).hardlink_to(snapshot / name)
+            except OSError:
+                # Some mounted filesystems don't support hard links.
+                copyfile(snapshot / name, directory / name)
+        for name in self.selected_files.values():
             (directory / name).replace(self.output / name)
         if self.run is not None:
             self.run.summary["val/best_step"] = step
@@ -132,7 +153,7 @@ class RunArtifacts:
         bucket = upload_bucket(self.cfg)
         if not bucket:
             return
-        files = self.checkpoint.files
+        files = self.selected_files
         uploads = [(self.output / name, f"{self.run_id}/{name}") for name in files.values()]
         try:
             batch_bucket_files(bucket, add=uploads, token=os.environ["HF_TOKEN"])

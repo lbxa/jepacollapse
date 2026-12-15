@@ -118,6 +118,11 @@ evaluation and the TSV summary. The Burst smoke job uses these overrides.
 
 ### Store checkpoints and embeddings
 
+At every probe or collapse check, the harness saves the model weights and
+configuration in `<out_path>/probes/<run_id>/checkpoints/<step>/`. These
+local snapshots include rejected checkpoints and fully collapsed runs.
+H-JEPA stores its predictors in `model.pt`. JEPA saves them separately.
+
 After a successful run, the primary worker uploads the [selected checkpoint](#checkpoint-selection)
 and its matching embeddings to `hf://buckets/<HF_BUCKET>/<run_id>/`.
 Reusing a run ID replaces files with the same name.
@@ -127,6 +132,7 @@ Reusing a run ID replaces files with the same name.
 | Both | `embeddings.npz` | Frozen embeddings for all three splits | `val/embeddings_uri` |
 | H-JEPA | `model.pt` | Selected weights and configuration | `val/checkpoint_uri` |
 | JEPA | `ConvEncoder.pth` | Selected encoder weights | `val/checkpoint_uri` |
+| JEPA | `ConvPredictor.pth` | Matching predictor weights | `val/predictor_uri` |
 | JEPA | `config.yaml` | Configuration required beside the encoder weights | `val/config_uri` |
 
 To [reproduce the embeddings](#manual-export-and-validation), download the
@@ -559,7 +565,8 @@ including when `train.wandb=false`.
 | --- | --- |
 | `evaluations.jsonl` | One record per evaluation with optimizer step, timing and the scalars measured in that pass |
 | `collapse_<step>.npz` | Arrays from one full collapse check, also logged as one W&B artifact when enabled |
-| `model.pt` (H-JEPA) or `ConvEncoder.pth` and `config.yaml` (JEPA) | Selected weights and configuration |
+| `checkpoints/<step>/` | [Weights and configuration](#store-checkpoints-and-embeddings) for each evaluation, retained locally |
+| `model.pt` (H-JEPA) or `ConvEncoder.pth`, `ConvPredictor.pth` and `config.yaml` (JEPA) | Selected weights and configuration |
 | [`embeddings.npz`](#store-checkpoints-and-embeddings) | Selected checkpoint's `num_frames` and, for each of `train`, `val` and `test`, embeddings `X_<split>`, raw labels `y_<split>` and window IDs `ids_<split>` |
 
 #### Diagnostic arrays
