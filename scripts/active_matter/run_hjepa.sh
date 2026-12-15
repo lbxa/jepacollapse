@@ -14,6 +14,12 @@ fi
 
 mode=${1:?Expected smoke, rapid or screen followed by experiment names}
 shift
+python=.venv/bin/python
+if [[ ! -x "$python" ]]; then
+    echo "Submit from the repository root after running uv sync --locked." >&2
+    exit 1
+fi
+"$python" -m eval.environment
 case "$mode" in
     smoke)
         if [[ "$action" != run ]]; then
@@ -102,9 +108,8 @@ if [[ "$action" != run ]]; then
         scripts/active_matter/hjepa_screen.slurm "$mode" "$@"
 fi
 
-python=.venv/bin/python
-if [[ ! -x "$python" || ! -f "$config" ]]; then
-    echo "Submit from the repository root after running uv sync --locked." >&2
+if [[ ! -f "$config" ]]; then
+    echo "Missing training config: $config" >&2
     exit 1
 fi
 source scripts/env_setup.sh

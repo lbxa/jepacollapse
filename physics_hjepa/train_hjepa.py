@@ -11,6 +11,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from eval.embeddings import check_embedding_dim
+from eval.environment import EnvironmentConfigError, check_training_environment
 from eval.harness import EvaluationHarness, previous_result
 from eval.tracking import training_run
 from physics_jepa.data import get_dataset
@@ -39,6 +40,7 @@ def _save(path, state):
 
 
 def train(cfg, *, check_config=False):
+    check_training_environment(cfg)
     data, settings = cfg.dataset, cfg.train
     torch.manual_seed(settings.seed)
     dataset = get_dataset(data.name, data.num_frames, resolution=data.resolution, offset=data.offset)
@@ -157,7 +159,10 @@ def main():
     parser.add_argument("overrides", nargs="*")
     parser.add_argument("--check-config", action="store_true")
     args = parser.parse_args()
-    train(compose(args.config, args.overrides), check_config=args.check_config)
+    try:
+        train(compose(args.config, args.overrides), check_config=args.check_config)
+    except EnvironmentConfigError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """Run both frozen encoders and the supplied probes on the same synthetic windows."""
 
+from contextlib import ExitStack
 import csv
 import json
 import os
@@ -10,7 +11,6 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from dotenv import dotenv_values
 import h5py
 from huggingface_hub import batch_bucket_files, download_bucket_files
 import numpy as np
@@ -18,7 +18,8 @@ from omegaconf import OmegaConf
 import torch
 
 from eval import score
-from eval.harness import EMBEDDINGS_BUCKET, EvaluationHarness, log_test
+from eval.environment import check_training_environment, require_environment
+from eval.harness import EvaluationHarness, log_test
 from eval.tracking import TrainingMetrics
 from physics_hjepa.export_embeddings import encode, encode_batches, export as export_hjepa
 from physics_hjepa.hjepa import FrameEncoder, HierarchicalJEPA
@@ -37,8 +38,11 @@ class EmbeddingTests(unittest.TestCase):
         torch.set_num_threads(2)
         self.run_dir = Path(self.enterContext(TemporaryDirectory()))
         # Keep regular tests offline even when the checkout has a real token.
-        self.enterContext(patch.dict(os.environ, THE_WELL_DATA_DIR=str(self.run_dir),
-                                     WANDB_MODE="disabled", HF_TOKEN=""))
+        self.enterContext(patch.dict(os.environ, THE_WELL_DATA_DIR=str(self.run_dir), WANDB_MODE="disabled"))
+        self.offline = self.enterContext(ExitStack())
+        self.offline.enter_context(patch.dict(os.environ, HF_TOKEN="test-token", HF_BUCKET="tests/archives",
+                                              WANDB_API_KEY="test-key"))
+        self.offline.enter_context(patch("eval.environment.HF_HUB_OFFLINE", True))
         self.root = self.run_dir / "active_matter"
 
     def config(self, name, *overrides, frames=None):
@@ -141,8 +145,8 @@ class EmbeddingTests(unittest.TestCase):
                     harness = EvaluationHarness(cfg, architecture, model)
                     events = []
 
-                    def record(probes, diagnostics):
-                        events.append((harness.steps, probes, diagnostics))
+                    def record(event):
+                        events.append((harness.steps, event.probes, event.diagnostics))
 
                     with patch.object(harness, "_evaluate_checkpoint", record), harness.training(optimizer):
                         for _ in range(5):
@@ -224,7 +228,7 @@ class EmbeddingTests(unittest.TestCase):
     def test_default_final_evaluation_records_cost_and_preserves_all_metrics(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
                           "train.warmup_epochs=0", "model.prediction_mode=sliding")
-        with patch("eval.harness.batch_bucket_files") as upload:
+        with patch("eval.artifacts.batch_bucket_files") as upload:
             train(cfg)
         upload.assert_not_called()
         output = self.check_result("hjepa", steps=1)
@@ -240,14 +244,14 @@ class EmbeddingTests(unittest.TestCase):
     def test_upload_failure_keeps_completed_run_and_local_archive(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
                           "train.warmup_epochs=0", "+run_id=local-run")
-        del os.environ["HF_TOKEN"]
-        with (patch("eval.harness.HF_HUB_OFFLINE", False),
-              patch("eval.harness.dotenv_values", return_value={"HF_TOKEN": "test-token"}),
-              patch("eval.harness.batch_bucket_files", side_effect=OSError("offline")) as upload,
+        del os.environ["HF_BUCKET"]
+        with (patch("eval.environment.HF_HUB_OFFLINE", False),
+              patch("eval.environment.dotenv_values", return_value={"HF_BUCKET": "tests/from-file"}),
+              patch("eval.artifacts.batch_bucket_files", side_effect=OSError("offline")) as upload,
               self.assertWarnsRegex(UserWarning, "Checkpoint and embedding upload.*failed")):
             train(cfg)
         output = self.check_result("hjepa", steps=1)
-        upload.assert_called_once_with(EMBEDDINGS_BUCKET, token="test-token",
+        upload.assert_called_once_with("tests/from-file", token="test-token",
                                        add=[(output / "embeddings.npz", "local-run/embeddings.npz"),
                                             (output / "model.pt", "local-run/model.pt")])
 
@@ -264,9 +268,9 @@ class EmbeddingTests(unittest.TestCase):
         self.check_live_upload(cfg, "jepa", self.run_jepa, export_jepa, "ConvEncoder.pth", "config.yaml")
 
     def check_live_upload(self, cfg, architecture, train_model, export, checkpoint, *extra_files):
-        del os.environ["HF_TOKEN"]
-        token = dotenv_values(Path(__file__).resolve().parents[1] / ".env").get("HF_TOKEN")
-        self.assertTrue(token, "Set HF_TOKEN in .env for the live test")
+        self.offline.close()
+        require_environment()
+        bucket, token = os.environ["HF_BUCKET"], os.environ["HF_TOKEN"]
         downloaded = self.run_dir / "download"
         downloaded.mkdir()
         names = ("embeddings.npz", checkpoint, *extra_files)
@@ -274,7 +278,7 @@ class EmbeddingTests(unittest.TestCase):
         train_model(cfg)
         try:
             local = self.check_result(architecture, steps=1)
-            download_bucket_files(EMBEDDINGS_BUCKET, files, token=token, raise_on_missing_files=True)
+            download_bucket_files(bucket, files, token=token, raise_on_missing_files=True)
             for key, path in files:
                 self.assertTrue((local / path.name).read_bytes() == path.read_bytes(), key)
             replay = export(downloaded / checkpoint, "cpu", output=downloaded / "replay.npz")
@@ -287,7 +291,7 @@ class EmbeddingTests(unittest.TestCase):
                     else:
                         np.testing.assert_array_equal(restored[field], saved[field])
         finally:
-            batch_bucket_files(EMBEDDINGS_BUCKET, delete=[key for key, _ in files], token=token)
+            batch_bucket_files(bucket, delete=[key for key, _ in files], token=token)
 
     @torch.inference_mode()
     def test_overlapping_hjepa_windows_match_dense_encoding_and_forecasts(self):
@@ -457,6 +461,7 @@ class EmbeddingTests(unittest.TestCase):
 
     def run_jepa(self, cfg):
         # Exercise the reference loop with CPU batches, bypassing its CUDA-only initialization.
+        check_training_environment(cfg)
         trainer = JepaTrainer.__new__(JepaTrainer)
         trainer.cfg, trainer.train_cfg = cfg, cfg.train
         trainer.rank, trainer.world_size = "cpu", 1
@@ -487,17 +492,16 @@ class EmbeddingTests(unittest.TestCase):
                           "+train.bcs_coeff=3", "+train.num_slices=8", "train.collapse_every=2")
         init, _, run = self.mock_tracking()
         with (patch("wandb.log") as legacy_logger,
-              patch("eval.harness.HF_HUB_OFFLINE", False),
-              patch.dict(os.environ, HF_TOKEN="test-token"),
-              patch("eval.harness.batch_bucket_files") as upload):
+              patch("eval.environment.HF_HUB_OFFLINE", False),
+              patch("eval.artifacts.batch_bucket_files") as upload):
             self.run_jepa(cfg)
         init.assert_called_once()
         legacy_logger.assert_not_called()
         output = self.run_dir / "probes" / run.id
         names = ("embeddings.npz", "ConvEncoder.pth", "config.yaml")
-        upload.assert_called_once_with(EMBEDDINGS_BUCKET, token="test-token",
+        upload.assert_called_once_with("tests/archives", token="test-token",
                                        add=[(output / name, f"{run.id}/{name}") for name in names])
-        prefix = f"hf://buckets/{EMBEDDINGS_BUCKET}/{run.id}"
+        prefix = f"hf://buckets/tests/archives/{run.id}"
         self.assertEqual(run.summary["val/checkpoint_uri"], f"{prefix}/ConvEncoder.pth")
         self.assertEqual(run.summary["val/config_uri"], f"{prefix}/config.yaml")
         history = [call.args[0] for call in run.log.call_args_list]
@@ -544,8 +548,8 @@ class EmbeddingTests(unittest.TestCase):
 
         run.resumed = True
         run.summary.update(run.log.call_args.args[0])
-        resumed = TrainingMetrics(cfg, "jepa", optimizer, run)
-        with patch("eval.tracking.monotonic", return_value=resumed.started + 60):
+        with patch("eval.tracking.monotonic", side_effect=[3600., 3660.]):
+            resumed = TrainingMetrics(cfg, "jepa", optimizer, run)
             self.assertEqual(resumed.totals(0), {"wall_minutes": 61., "gpu_hours": 1., "peak_vram_gb": 2.5})
 
     def test_intermediate_probes_keep_the_best_snapshot_without_changing_training(self):
@@ -598,9 +602,8 @@ class EmbeddingTests(unittest.TestCase):
         scores = [{"linear_mse": 0.4, "knn_mse": 0.2}, {"linear_mse": 0.2, "knn_mse": 0.4},
                   {"linear_mse": 0., "knn_mse": 0.}]
         with (patch("eval.harness.validation_scores", side_effect=scores),
-              patch("eval.harness.HF_HUB_OFFLINE", False),
-              patch.dict(os.environ, HF_TOKEN="test-token"),
-              patch("eval.harness.batch_bucket_files") as upload,
+              patch("eval.environment.HF_HUB_OFFLINE", False),
+              patch("eval.artifacts.batch_bucket_files") as upload,
               harness.training(optimizer)):
             optimizer.step()
             optimizer.step()
@@ -608,14 +611,14 @@ class EmbeddingTests(unittest.TestCase):
                 for param in model.levels[1].encoder.parameters():
                     param.zero_()
             optimizer.step()
-        upload.assert_called_once_with(EMBEDDINGS_BUCKET, token="test-token",
+        upload.assert_called_once_with("tests/archives", token="test-token",
                                        add=[(harness.output / "embeddings.npz", f"{run.id}/embeddings.npz"),
                                             (harness.output / "model.pt", f"{run.id}/model.pt")])
         self.assertEqual(run.summary["val/checkpoint_uri"],
-                         f"hf://buckets/{EMBEDDINGS_BUCKET}/{run.id}/model.pt")
+                         f"hf://buckets/tests/archives/{run.id}/model.pt")
         self.assertNotIn("val/config_uri", run.summary)
         self.assertEqual(run.summary["val/embeddings_uri"],
-                         f"hf://buckets/{EMBEDDINGS_BUCKET}/{run.id}/embeddings.npz")
+                         f"hf://buckets/tests/archives/{run.id}/embeddings.npz")
         self.assertEqual(run.summary["val/best_step"], 1)
         self.assertEqual(run.summary["results"]["knn_mse"], 0.2)
         events = [json.loads(line) for line in (harness.output / "evaluations.jsonl").read_text().splitlines()]
@@ -636,7 +639,8 @@ class EmbeddingTests(unittest.TestCase):
                 param.zero_()
         optimizer = torch.optim.SGD(encoder.parameters(), lr=0.01)
         harness = EvaluationHarness(cfg, "jepa", encoder)
-        with patch("eval.harness._upload_selected") as upload, harness.training(optimizer):
+        with (patch("eval.environment.HF_HUB_OFFLINE", False),
+              patch("eval.artifacts.batch_bucket_files") as upload, harness.training(optimizer)):
             optimizer.step()
         upload.assert_not_called()
         self.assertFalse((harness.output / "embeddings.npz").exists())

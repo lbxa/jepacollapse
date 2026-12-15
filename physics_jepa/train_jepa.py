@@ -3,12 +3,17 @@ from math import ceil
 from pathlib import Path
 from omegaconf import OmegaConf
 
+from eval.environment import EnvironmentConfigError, check_training_environment
 from eval.harness import EvaluationHarness
 from eval.tracking import training_run
 from .train import Trainer
 from .utils.hydra import compose
 
 class JepaTrainer(Trainer):
+    def __init__(self, cfg, stage="train"):
+        check_training_environment(cfg)
+        super().__init__(cfg, stage=stage)
+
     def training_loop(self, model_components, loss_fn, optimizer, run_name):
         if self.cfg.dataset.name != "active_matter":
             return super().training_loop(model_components, loss_fn, optimizer, run_name)
@@ -54,7 +59,8 @@ if __name__ == "__main__":
     
     cfg.model.objective = "jepa"
 
-    print(OmegaConf.to_yaml(cfg, resolve=True))
-
-    trainer = JepaTrainer(cfg)
+    try:
+        trainer = JepaTrainer(cfg)
+    except EnvironmentConfigError as exc:
+        parser.error(str(exc))
     trainer.train()
