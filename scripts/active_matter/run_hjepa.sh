@@ -94,13 +94,11 @@ if [[ "$action" != run || ( "$mode" != smoke && -z ${SLURM_ARRAY_TASK_ID:-} ) ]]
     done
 fi
 if [[ "$action" != run ]]; then
-    parallel=${HJEPA_MAX_PARALLEL:-5}
-    [[ "$parallel" =~ ^[1-9][0-9]*$ ]] || { echo "HJEPA_MAX_PARALLEL must be positive." >&2; exit 2; }
     (( ${#pending[@]} )) || { echo "All experiments finished for $job"; exit 0; }
     indices=$(IFS=,; echo "${pending[*]}")
     if [[ -n "$original_id" ]]; then set -- --resume "$original_id"; fi
     exec sbatch "${options[@]}" --job-name="hjepa-$mode" --time="$minutes" \
-        --array="$indices%$parallel" --output='/scratch/%u/slurm-%x-%A_%a.out' \
+        --array="$indices" --output='/scratch/%u/slurm-%x-%A_%a.out' \
         scripts/active_matter/hjepa_screen.slurm "$mode" "$@"
 fi
 

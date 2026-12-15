@@ -46,11 +46,11 @@ class BurstScreenTests(unittest.TestCase):
         rapid = self.launch("--test-only", "rapid").split()
         self.assertIn("--test-only", rapid)
         self.assertIn("--time=75", rapid)
-        self.assertIn("--array=0,1,2,3%5", rapid)
+        self.assertIn("--array=0,1,2,3", rapid)
         self.assertEqual(len(rapid[rapid.index(BATCH) + 2:]), 4)
-        screen = self.launch("--submit", "screen", "--all", HJEPA_MAX_PARALLEL="3").split()
+        screen = self.launch("--submit", "screen", "--all").split()
         self.assertIn("--time=480", screen)
-        self.assertIn("--array=0,1,2,3,4,5,6,7,8,9%3", screen)
+        self.assertIn("--array=0,1,2,3,4,5,6,7,8,9", screen)
         self.assertIn("--output=/scratch/%u/slurm-%x-%A_%a.out", screen)
         self.assertCountEqual(screen[screen.index(BATCH) + 2:],
                               [path.stem for path in (ROOT / "configs/screen").glob("*.yaml")])
@@ -71,7 +71,7 @@ class BurstScreenTests(unittest.TestCase):
         for label, status in zip(labels, ("completed", "failed", "collapsed"), strict=True):
             _append_result(job / "results.tsv", {"run_id": f"hjepa-rapid-{label}-100", "status": status})
         retry = ("rapid", "--resume", "100")
-        self.assertIn("--array=1%5", self.launch("--submit", *retry))
+        self.assertIn("--array=1", self.launch("--submit", *retry).split())
         log = self.launch(*retry, script=BATCH, SLURM_ARRAY_JOB_ID="200", SLURM_ARRAY_TASK_ID="1")
         self.assertIn(f"out_path={job / labels[1]}", log)
         self.assertIn(f"+run_id=hjepa-rapid-{labels[1]}-100", log)
@@ -83,7 +83,6 @@ class BurstScreenTests(unittest.TestCase):
     def test_invalid_plans_fail_before_training(self):
         self.launch("--submit", "screen", "unknown", success=False)
         self.launch("--submit", "rapid", "l1-w2s2c3", "l1-w2s2c3", success=False)
-        self.launch("--submit", "rapid", HJEPA_MAX_PARALLEL="0", success=False)
         self.launch("screen", "l1-w2s2c3", "l1-w2s2c11", script=BATCH, success=False)
         self.launch("screen", "l1-w2s2c3", script=BATCH, SLURM_ARRAY_TASK_ID="1", success=False)
 
