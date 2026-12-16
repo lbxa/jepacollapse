@@ -1,0 +1,4 @@
+interface:
+  display_name: "NYU Burst terminal"
+  short_description: "Open or recover Jupyter shell access on NYU Burst"
+  default_prompt: "Use $burst-terminal to reconnect to NYU Burst and check the remote jepacollapse branch."

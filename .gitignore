@@ -248,3 +248,6 @@ wandb-cache/
 *.mp4
 *.mov
 *.gif
+
+# Agent scratch space
+agent_space

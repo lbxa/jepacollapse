@@ -50,6 +50,14 @@ These are planning targets. The [Burst schedules](#burst-schedules) have their
 own training budgets and time limits. In particular, the Burst smoke job
 exercises the entire training and evaluation pipeline on a subset.
 
+### Experiment index
+
+> Untracked experiments might as well not exist.
+
+The experiment index found at `index/` tracks all of our experiments and decision making process around them.
+
+This is essential information to colocate with the experimental code.
+
 ## Setup
 
 Run the commands from the repository root in Bash. The project requires
@@ -163,8 +171,9 @@ JEPA_TEST_HF_UPLOAD=1 python -m unittest discover -s tests -p test_embeddings.py
 ### Run one configuration
 
 Start with the two-epoch [rapid preset](configs/train_hjepa_rapid.yaml).
-Choose an [experiment](#experiment-matrix) with `screen=` and pass
-`key=value` overrides after the configuration path.
+Choose a configuration from the [E001 experiment matrix](index/E001/E001.mdx#experiment-matrix).
+Pass its name with `screen=` and put any other `key=value` overrides after
+the configuration path.
 
 ```bash
 python -m physics_hjepa.train_hjepa configs/train_hjepa_rapid.yaml \
@@ -253,35 +262,6 @@ and W&B sync. The standard schedule and concurrent I/O are still unmeasured.
 These limits cover the two-epoch presets only.
 
 </details>
-
-### Experiment matrix
-
-Each [experiment name](configs/screen) records window (`w`), stride (`s`) and
-context (`c`) for each level. For example, `l1-w2s2c3_l2-w1s2c6` uses 2/2/3
-at Level 1 and 1/2/6 at Level 2. Use the same name for the trainer's
-`screen=` override. History is the longest predictor input span in raw frames,
-including any gaps.
-
-| Run | Question | L1 | L2 | L1 history | L2 history |
-|---|---|---|---|---:|---:|
-| `l1-w2s2c3_l2-w1s2c3` | Two-level baseline | 2/2/3 | 1/2/3 | 6 | 10 |
-| `l1-w2s2c3_l2-w1s2c6` | Long upper context | 2/2/3 | 1/2/6 | 6 | 22 |
-| `l1-w2s2c11_l2-w1s2c3` | Long lower context | 2/2/11 | 1/2/3 | 22 | 10 |
-| `l1-w2s2c11_l2-w1s2c6` | Both contexts long | 2/2/11 | 1/2/6 | 22 | 22 |
-| `l1-w2s2c3` | Single level | 2/2/3 | — | 6 | — |
-| `l1-w2s2c11` | Single level, long context | 2/2/11 | — | 22 | — |
-| `l1-w2s2c3_l2-w1s2c2` | Minimal upper context | 2/2/3 | 1/2/2 | 6 | 6 |
-| `l1-w2s2c3_l2-w1s2c5` | Intermediate upper context | 2/2/3 | 1/2/5 | 6 | 18 |
-| `l1-w2s2c3_l2-w1s4c3` | Longer prediction horizon | 2/2/3 | 1/4/3 | 6 | 18 |
-| `l1-w6s2c3_l2-w1s4c3` | Wider lower window | 6/2/3 | 1/4/3 | 10 | 22 |
-
-- **Context.** The first four runs vary upper and lower contexts independently.
-  At lower context 3, upper contexts 2, 3, 5 and 6 span increasing histories.
-- **Depth.** Compare each single-level run with its two-level counterpart at
-  upper context 3.
-- **Horizon.** Increasing upper stride from 2 to 4 doubles the forecast step.
-- **Overlap.** The wider lower window adds four frames of overlap and changes
-  the export width from 1,024 to 768 features. Treat this comparison as exploratory.
 
 ### Find job outputs
 
