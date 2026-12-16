@@ -32,7 +32,8 @@ from physics_jepa.utils.hydra import compose
 from physics_jepa.utils.model_utils import CosineLRScheduler
 
 
-CONFIGS = Path(__file__).resolve().parent / "configs"
+HERE = Path(__file__).resolve().parent
+CONFIGS = HERE.parents[1] / "configs"
 LONG = "l1-w2s2c11_l2-w1s2c6"
 
 
@@ -411,8 +412,7 @@ def plot_e002():
     import matplotlib as mpl
     from matplotlib.figure import Figure
 
-    folder = CONFIGS.parent / "index" / "E002"
-    with (folder / "results.tsv").open(newline="", encoding="utf-8") as source:
+    with (HERE / "results.tsv").open(newline="", encoding="utf-8") as source:
         ledger = list(csv.DictReader(source, delimiter="\t"))
 
     def group(job, case, count):
@@ -486,9 +486,9 @@ def plot_e002():
                         va="center", size=8, weight="bold" if focus else "normal")
 
     def export(fig, name, title):
-        fig.savefig(folder / f"{name}.pdf", metadata={"Title": title, "CreationDate": None})
-        fig.savefig(folder / f"{name}.svg", metadata={"Title": title, "Date": None})
-        fig.savefig(folder / f"{name}.png", dpi=600, metadata={"Title": title})
+        fig.savefig(HERE / f"{name}.pdf", metadata={"Title": title, "CreationDate": None})
+        fig.savefig(HERE / f"{name}.svg", metadata={"Title": title, "Date": None})
+        fig.savefig(HERE / f"{name}.png", dpi=600, metadata={"Title": title})
 
     with mpl.rc_context({
         "font.family": "sans-serif", "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"],

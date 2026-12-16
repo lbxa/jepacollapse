@@ -105,7 +105,7 @@ trial files and are excluded from that total.
 
 Both jobs reported [checkout 18560d3](https://github.com/lbxa/jepacollapse/tree/18560d32e6aa1eacdf96da5775ef225b7d605d18)
 and PyTorch 2.15.0+cu132. Job 78958 used the committed probe. Job 79026
-used a working copy of [perf.py](../../perf.py) with additional cases and
+used a working copy of [perf.py](./perf.py) with additional cases and
 comparison checks. The script SHA-256 in each report distinguishes them.
 We added `--plot` after both jobs finished, so the current file has a
 different hash. E001 trained at
@@ -323,7 +323,7 @@ The command writes vector PDF and SVG files and 600 dpi PNGs. It needs
 neither the training data nor a GPU.
 
 ```bash
-uv run --locked --isolated --group pca python perf.py --plot
+uv run --locked --isolated --group pca python -m index.E002.perf --plot
 ```
 
 ### Check a comparison offline
@@ -335,7 +335,7 @@ the two source reports from the local archive and run the comparator.
 out=$(mktemp -d)
 jq -c 'select(.report == "baseline.2.json")' index/E002/78958.jsonl > "$out/control.json"
 jq -c 'select(.report == "workers4.1.json")' index/E002/78958.jsonl > "$out/trial.json"
-python perf.py --compare "$out/control.json" "$out/trial.json"
+python -m index.E002.perf --compare "$out/control.json" "$out/trial.json"
 ```
 
 These happen to be the median-time trials in each group. The comparator
@@ -345,7 +345,7 @@ variant with its own job's control.
 
 ### Repeat on Burst
 
-The [benchmark](../../perf.py) preserves E002's serial, checkpointed
+The [benchmark](./perf.py) preserves E002's serial, checkpointed
 baseline independently of the current production defaults.
 
 Use the [repository setup](../../README.md#setup) with the full Active Matter
@@ -368,11 +368,11 @@ source scripts/env_setup.sh
 export OMP_NUM_THREADS=8
 out=/scratch/$USER/jepacollapse/perf/$SLURM_JOB_ID
 mkdir -p "$out"
-python perf.py baseline > "$out/baseline.1.json"
-python perf.py workers4 > "$out/workers4.1.json"
-python perf.py baseline > "$out/baseline.2.json"
-python perf.py --compare "$out/baseline.1.json" "$out/workers4.1.json"
-python perf.py --compare "$out/baseline.2.json" "$out/workers4.1.json"
+python -m index.E002.perf baseline > "$out/baseline.1.json"
+python -m index.E002.perf workers4 > "$out/workers4.1.json"
+python -m index.E002.perf baseline > "$out/baseline.2.json"
+python -m index.E002.perf --compare "$out/baseline.1.json" "$out/workers4.1.json"
+python -m index.E002.perf --compare "$out/baseline.2.json" "$out/workers4.1.json"
 ```
 
 For the complete series, follow the case order in the ledger, with a longer
