@@ -109,7 +109,7 @@ We use a Joint-Embedding Predictive Architecture (JEPA) to predict the represent
 
 Because the encoder also produces the prediction targets, the model can achieve a low prediction loss even when its representations capture little variation across samples. We examine three forms of representation collapse. In \emph{complete collapse}, the encoder maps every input to the same embedding. In \emph{dimensional collapse}, most of the variation across embeddings is concentrated in a few directions. In \emph{scale collapse}, the overall spread of the embeddings shrinks toward zero, even if variation remains distributed across many directions.
 
-We investigate how different regularization strategies and architectural choices affect these forms of collapse. To evaluate whether the learned representations preserve information about $\alpha$ and $\zeta$, we freeze the encoder and fit linear and $k$-nearest neighbor ($k$-NN) regression probes to predict both parameters. 
+We investigate how different regularization strategies and architectural choices affect these forms of collapse. To evaluate whether the learned representations preserve information about $\alpha$ and $\zeta$, we freeze the encoder and fit linear and $k$-nearest neighbor ($k$-NN) regression probes to predict both parameters.
 
 \section{Related Work [TODO]}
 % Replace each list with one short paragraph. Verify original sources before citing them.
@@ -166,12 +166,32 @@ Diagram the two training paths. Keep the original per-position objective and add
 
 \textit{Evaluation.} Measure the fraction of projections below the floor and the number of principal components explaining 90\% of variance. Compare with VICReg.
 
-\subsection{Optical Flow as a Training Signal [TODO]}
-\textit{Noga's motion experiments.} Show two observed concentration clips with different motion scores. Describe Farnebäck flow between adjacent frames on a $96\times96$ grid. Exclude the eight-cell border, take median speed per pair and average across pairs. Explain how apparent motion differs from simulated velocity.
+\subsection{Optical Flow as a Training Signal}
+VICReg encourages embeddings to vary across clips but leaves open which properties of the input they preserve. Since $\alpha$ controls the strength of the forces that particles exert on the fluid and $\zeta$ controls their tendency to align, we hypothesized that motion in the concentration field could help us recover these parameters.
 
-Distinguish the binary low/high pilot with balanced batches from the continuous loss. For the latter, define training percentiles, eligible pairs and the squared penalty when normalized embedding distance falls below the margin scaled by the percentile gap. Verify the feature layer, pooling, gap, margin and loss weight against each run.
+We added a penalty for pairs of clips whose concentration patterns move at substantially different speeds but whose embeddings lie close together. To measure motion, we estimated optical flow between consecutive concentration frames in each four-frame context clip using the method of \citet{farneback2003flow}. For each frame pair, we took the median flow magnitude across grid cells. We averaged the three medians and converted the resulting score to a percentile $p_i \in [0,1]$ relative to the sampled training clips.
 
-\textit{Evaluation.} Compare each motion run with its available control at matched updates. Report $\alpha$ and $\zeta$ errors separately and flag changes in sampling.
+For each clip $i$, we averaged the last 16 channels of its context embedding over space and time and normalized the resulting vector to unit length, giving $z_i$. Within each batch, we considered pairs separated by at least 25 percentile points. Writing $d_{ij}=|p_i-p_j|$, we defined
+\[
+\mathcal P=\{(i,j):i<j,\ d_{ij}\geq 0.25\}.
+\]
+For each eligible pair, the minimum distance between embeddings was half the percentile gap. We penalized only the shortfall below this margin:
+\[
+\mathcal L_{\mathrm{motion}} =
+\frac{\displaystyle\sum_{(i,j)\in\mathcal P}
+[0.5d_{ij}-\lVert z_i-z_j\rVert_2]_+^2}
+{\max(1,|\mathcal P|)},
+\]
+where $[x]_+=\max(0,x)$.
+
+The encoder could satisfy this constraint by representing motion speed in just a few dimensions. We therefore retained VICReg and trained with the combined objective
+\[
+\mathcal L_{\mathrm{total}} =
+\mathcal L_{\mathrm{JEPA+VICReg}} + 2\mathcal L_{\mathrm{motion}}.
+\]
+JEPA still predicts the future embedding. The motion term acts on the observed context alone. We used optical flow only to compute the loss, leaving the encoder inputs unchanged. Pretraining required no $\alpha$ or $\zeta$ labels.
+
+To test whether preserving motion differences improved parameter recovery, we compared frozen linear and $k$-NN probes at matched training steps with and without the motion term.
 
 \subsection{Hierarchical JEPA [TODO]}
 \textit{Slide 8.} Sketch next-frame prediction at level 1 and prediction of eight-frame blocks up to 32 frames ahead at level 2.

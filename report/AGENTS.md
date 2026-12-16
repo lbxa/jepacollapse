@@ -153,6 +153,13 @@ The preferred way is to number definitions, propositions, lemmas, etc. consecuti
 
 ### 2.10. Citations and References
 
+**Citation workflow for this report**
+
+- Use ICML 2026 author–year citations in `main.tex`. Use `\citep{ohana2024well}` for “(Ohana et al., 2024)” and `\citet{ohana2024well}` for “Ohana et al. (2024)”. Avoid numbered or manually typed citations.
+- For this report, keep external dataset links in References. In the introduction, write `the Active Matter dataset from \textit{The Well}~\citep{ohana2024well}`.
+- Reuse the verified paper entry in `main.bib`. Put the dataset link in its `note` field and retain the paper DOI. For example, `note = {\href{https://huggingface.co/datasets/polymathic-ai/active_matter}{Active Matter dataset}}`.
+- Keep `\bibliography{main}` and `\bibliographystyle{icml2026}`. After compiling, check that citations resolve and that the dataset link appears only in References and opens the correct page.
+
 Please use APA reference format regardless of your formatter or word processor. If you rely on the LaTeX bibliographic facility, use `natbib.sty` and `icml2026.bst` included in the style-file package to obtain this format.
 
 Citations within the text should include the authors' last names and year. If the authors' names are included in the sentence, place only the year in parentheses, for example when referencing Arthur Samuel's pioneering work (1959). Otherwise place the entire reference in parentheses with the authors and year separated by a comma (Samuel, 1959). List multiple references separated by semicolons (Kearns, 1989; Samuel, 1959; Mitchell, 1980). Use the ‘et al.’ construct only for citations with three or more authors or after listing all authors to a publication in an earlier reference (Michalski et al., 1983).
