@@ -1,4 +1,4 @@
-"""Time H-JEPA updates, plot E002 or run the controlled E003 full screens."""
+"""Time short H-JEPA trials and plot the E002 measurements."""
 
 import argparse
 from collections import defaultdict
@@ -11,9 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
-import shlex
 import socket
-import subprocess
 import sys
 from threading import Event, Thread
 from tempfile import TemporaryDirectory
@@ -27,8 +25,6 @@ import torch
 from torch.utils.data import DataLoader
 
 from eval.tracking import TrainingMetrics, _utilization
-from eval import harness
-from physics_hjepa import train_hjepa as trainer
 from physics_hjepa.hjepa import HierarchicalJEPA
 from physics_hjepa.train_hjepa import probe_shape
 from physics_jepa.data import get_dataset
@@ -335,334 +331,6 @@ def compare(control, trial):
                 max_abs_metric_delta=None if replay else differences)
 
 
-SCREENS = ("baseline", "workers4", "workers4-chunk32", "workers4-no-checkpoint")
-
-
-def screen_config(case, root, *, restart=False):
-    """Use the same preset, evaluation and checkpoint cadence as the Burst screen."""
-    _, workers, change = CASES[case]
-    output = root / ("restart" if restart else case)
-    options = [
-        f"screen={LONG}", f"out_path={output}", f"+run_id=hjepa-e003-{root.name}-{output.name}",
-        f"+train.num_workers={workers}", f"+train.prefetch_factor={2 if workers else 'null'}",
-        f"+train.restart_every={3 if restart else 50}", f"results_path={output / 'results.tsv'}",
-    ]
-    if restart:
-        options.extend(["train.wandb=false", "+embeddings_bucket=null"])
-    cfg = compose(str(CONFIGS / "train_hjepa_screen.yaml"), options)
-    if restart:
-        cfg.results_path = None  # Stop before final evaluation. Keep the real restart writer.
-    cfg.model.checkpoint_encoder = change != "no-checkpoint"
-    cfg.model.levels[0].encoder_batch_size = 32 if change == "chunk32" else 8
-    return cfg
-
-
-class ReplayComplete(Exception):
-    """Stop the disposable restart test before the next checkpoint overwrites step 3."""
-
-
-class ScreenWindows(IndexedWindows):
-    """Attach reader identity to each sample in the process that loaded it."""
-
-    def __getitem__(self, index):
-        sample, index = super().__getitem__(index)
-        worker = torch.utils.data.get_worker_info()
-        return sample, index, worker.id if worker else -1, os.getpid()
-
-
-# The first loss difference in E003 occurred at update 14.
-HASH_UPDATES = 16
-
-
-class ScreenTrace:
-    """Observe consumed batches, crop choices and the trainer's reduced metrics."""
-
-    def __init__(self, settings, stream, stop):
-        self.settings = settings
-        self.stream = stream
-        self.stop = stop
-        self.resumed = False
-        self.windows = []
-        self.crops = []
-        self.readers = []
-        self.hashes = []
-        self.wait = 0.
-
-    def index_dataset(self, dataset):
-        if self.settings.device == "cuda" and len(dataset) != 8750:
-            raise ValueError("E003 requires all 8,750 training windows.")
-        return ScreenWindows(dataset)
-
-    def batches(self, loader, *, resumed, completed_steps):
-        if (loader.num_workers, loader.prefetch_factor) != (
-            self.settings.num_workers, self.settings.prefetch_factor
-        ):
-            raise ValueError("Trainer loader settings differ from the screen configuration.")
-        self.resumed |= resumed
-        self.step = completed_steps
-        start = perf_counter()
-        for batch, ids, workers, pids in loader:
-            self.wait += perf_counter() - start
-            # Only count prefetched windows once the trainer consumes them.
-            self.windows.extend(loader.dataset.index[i] for i in ids.tolist())
-            readers = set(zip(workers.tolist(), pids.tolist(), strict=True))
-            if len(readers) != 1:
-                raise ValueError("Expected one reader per microbatch.")
-            worker, pid = readers.pop()
-            if loader.num_workers:
-                if not 0 <= worker < loader.num_workers or pid == os.getpid():
-                    raise ValueError("Expected a batch from a DataLoader worker.")
-            elif worker != -1 or pid != os.getpid():
-                raise ValueError("Expected a serial batch from the training process.")
-            self.readers.append((worker, pid))
-            if self.step < HASH_UPDATES:
-                self.hashes.append({name: hashlib.sha256(batch[name].numpy()).hexdigest()
-                                    for name in ("context", "target")})
-            yield batch
-            del batch
-            start = perf_counter()
-
-    def record_crops(self, starts):
-        self.crops.append(starts)
-
-    def update(self, metrics):
-        self.step = metrics["train/step"]
-        row = dict(step=self.step, windows=self.windows, crops=self.crops, wait_s=self.wait,
-                   readers=self.readers, input_sha256=self.hashes, **metrics)
-        print(json.dumps(row, allow_nan=False), file=self.stream, flush=True)
-        self.windows.clear()
-        self.crops.clear()
-        self.readers.clear()
-        self.hashes.clear()
-        self.wait = 0.
-        if self.step == self.stop:
-            raise ReplayComplete
-
-
-def screen_train(cfg, stream, *, stop=None):
-    trace = ScreenTrace(cfg.train, stream, stop)
-    try:
-        trainer.train(cfg, trace=trace)
-    except ReplayComplete:
-        return trace.resumed
-    if stop is not None:
-        raise RuntimeError("Training ended before the restart check finished.")
-
-
-def matched_updates(control, trial):
-    if not control or len(control) != len(trial):
-        raise ValueError("Different numbers of optimizer updates.")
-    for left, right in zip(control, trial, strict=True):
-        for key in ("step", "windows", "crops", "train/lr", "input_sha256"):
-            if left[key] != right[key]:
-                raise ValueError(f"Unmatched {key} at update {left['step']}")
-        if not left["crops"] or len(left["windows"]) != 2 * len(left["crops"]):
-            raise ValueError("Incomplete microbatch trace.")
-        if left["step"] <= HASH_UPDATES and len(left["input_sha256"]) != len(left["crops"]):
-            raise ValueError("Missing input hashes.")
-    return max(abs(a["train/loss"] - b["train/loss"]) for a, b in zip(control, trial, strict=True))
-
-
-def restart_check(cfg):
-    """Train through update 5, then rebuild the trainer from its saved update 3."""
-    def leg(expect_resume):
-        trace = StringIO()
-        if screen_train(cfg, trace, stop=5) != expect_resume:
-            raise RuntimeError("Unexpected resume loader path.")
-        return [json.loads(line) for line in trace.getvalue().splitlines()]
-
-    original = leg(False)
-    saved = torch.load(Path(cfg.out_path) / "restart.pt", map_location="cpu", weights_only=True)
-    if saved["evaluation"]["steps"] != 3 or saved["scheduler"]["idx"] != 3:
-        raise ValueError("Expected a mid-epoch checkpoint at update 3.")
-    replay = leg(True)
-    delta = matched_updates(original[3:], replay)
-    if [row["step"] for row in replay] != [4, 5] or sum(len(r["windows"]) for r in replay) != 16:
-        raise ValueError("Expected the next 16 windows after update 3.")
-    return dict(checkpoint_step=3, original=original, replay=replay, max_abs_loss_delta=delta)
-
-
-def save_report(path, report):
-    temporary = path.with_suffix(".tmp")
-    with temporary.open("w") as stream:
-        json.dump(report, stream, indent=2, allow_nan=False)
-    temporary.replace(path)
-
-
-def screen_result(root, case):
-    """Read the trainer's final attempt and the last observation of each step after requeues."""
-    cfg = screen_config(case, root)
-    output = Path(cfg.out_path)
-    row = harness.previous_result(cfg.results_path, cfg.run_id)
-    if not row or (row["status"], row["steps"], row["seed"]) != ("completed", "2188", "0"):
-        raise ValueError(f"{case} has no completed 2,188-update screen at seed 0.")
-    probes = output / "probes" / cfg.run_id
-    event, = (probes / "evaluations.jsonl").read_text().splitlines()
-    metrics = json.loads(event)
-    if metrics["train/step"] != 2188 or not metrics["selection/eligible"]:
-        raise ValueError(f"Ineligible final evaluation for {case}.")
-    for level in (1, 2):
-        if (metrics[f"selection/level_{level}_collapsed"]
-                or metrics[f"collapse/level_{level}_num_windows"] != 1200):
-            raise ValueError(f"Invalid validation at level {level} for {case}.")
-    with np.load(probes / "collapse_2188.npz") as archive:
-        validation = archive["ids_val"].tolist()
-    for name in ("model.pt", "embeddings.npz"):
-        if not (probes / name).stat().st_size:
-            raise ValueError(f"Empty {name} for {case}.")
-    with (output / "updates.jsonl").open() as stream:
-        by_step = {update["step"]: update for update in map(json.loads, stream)}
-    if set(by_step) != set(range(1, 2189)):
-        raise ValueError(f"Incomplete update history for {case}.")
-    updates = [by_step[i] for i in range(1, 2189)]
-    for update in updates:
-        size = 3 if update["step"] % 1094 == 0 else 4
-        if (len(update["crops"]) != size or any(len(c) != 2 for c in update["crops"])
-                or not all(math.isfinite(x) for k, x in update.items() if k.startswith("train/"))):
-            raise ValueError(f"Invalid training trace for {case} at step {update['step']}.")
-    for epoch in (updates[:1094], updates[1094:]):
-        if len({tuple(w) for update in epoch for w in update["windows"]}) != 8750:
-            raise ValueError(f"Incomplete training epoch for {case}.")
-    linear, knn = metrics["val/linear_mse"], metrics["val/knn_mse"]
-    seconds = float(row["wall_minutes"]) * 60 - metrics["compute/eval_seconds"]
-    if not math.isfinite(seconds) or seconds <= 0 or not all(map(math.isfinite, (linear, knn))):
-        raise ValueError(f"Invalid timing or probe scores for {case}.")
-    summary = dict(case=case, run=cfg.run_id, training_s=seconds, wall_minutes=float(row["wall_minutes"]),
-                   mean_mse=(linear + knn) / 2, linear_mse=linear, knn_mse=knn,
-                   peak_gb=float(row["peak_vram_gb"]), wait_s=sum(u["wait_s"] for u in updates),
-                   collapse={k: v for k, v in metrics.items() if k.startswith("collapse/")})
-    return summary, updates, validation
-
-
-def screen_comparison(root, case):
-    control, left, ids = screen_result(root, CASES[case].reference)
-    trial, right, other_ids = screen_result(root, case)
-    if ids != other_ids or len(set(ids)) != 1200:
-        raise ValueError("Validation windows differ or repeat.")
-    delta = matched_updates(left, right)
-    return dict(control=control, trial=trial, max_abs_loss_delta=delta,
-                speedup=control["training_s"] / trial["training_s"],
-                mse_delta=trial["mean_mse"] - control["mean_mse"])
-
-
-def screen_jobs(root):
-    """One independent A100 allocation per case, including the restart diagnostic."""
-    for case in (*SCREENS, "restart"):
-        command = [sys.executable, "-u", str(Path(__file__).resolve()), "--root", str(root), "--e003", case]
-        limit = "00:15:00" if case == "restart" else "08:00:00"
-        yield case, [
-            "sbatch", "--parsable", "--partition=c12m85-a100-1", "--gres=gpu:1",
-            "--nodes=1", "--ntasks=1", "--cpus-per-task=8", "--mem=32G",
-            "--export=ALL", "--requeue", "--open-mode=append", f"--time={limit}",
-            f"--job-name=e003-{case}", f"--output={root}/%x-%j.log", f"--wrap={shlex.join(command)}",
-        ]
-
-
-def submit_screens(root, revision):
-    """Persist each job ID immediately and attempt every submission even if one fails."""
-    if any(root.iterdir()):
-        raise ValueError("Use an empty directory for a new submission.")
-    env = dict(os.environ, OMP_NUM_THREADS="8", E003_COMMIT=revision["git_commit"])
-    env.setdefault("SBATCH_ACCOUNT", "ds_ga_1008_002-2026fa")
-    for key in ("SLURM_EXPORT_ENV", "SLURM_GET_USER_ENV", "SBATCH_DEPENDENCY"):
-        env.pop(key, None)
-    jobs, errors = {}, {}
-    for case, command in screen_jobs(root):
-        result = subprocess.run(command, env=env, capture_output=True, text=True)
-        if result.returncode:
-            errors[case] = result.stderr.strip()
-            print(f"{case} submission failed: {errors[case]}", file=sys.stderr)
-        else:
-            jobs[case] = result.stdout.strip().split(";")[0]
-            print(f"{case} submitted as {jobs[case]}", flush=True)
-        save_report(root / "jobs.json", dict(**revision, jobs=jobs, errors=errors))
-    if errors:
-        raise SystemExit("Some submissions failed. See jobs.json for the jobs already submitted.")
-
-
-def report_screens(root):
-    """Compare each available pair independently, even while other jobs are running."""
-    for case in SCREENS[1:]:
-        control = CASES[case].reference
-        try:
-            launch = json.loads((root / case / "launch.json").read_text())
-            revision = {key: launch[key] for key in ("git_commit", "script_sha256")}
-            check_revision(root / control / "launch.json", revision)
-            report = {**revision, **screen_comparison(root, case)}
-        except (OSError, ValueError, KeyError) as error:
-            print(f"{case} vs {control} unavailable: {error}")
-            continue
-        save_report(root / case / "comparison.json", report)
-        print(f"{case} vs {control}: {report['speedup']:.3f}x, mean validation MSE "
-              f"{report['trial']['mean_mse']:.6f} (change {report['mse_delta']:+.6f})")
-
-
-def screen_revision():
-    """Identify the checked-out training code shared by every E003 stage."""
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=CONFIGS.parent, text=True).strip()
-
-    paths = ("perf.py", "physics_hjepa", "physics_jepa", "eval", "regularizers", "configs")
-    if git("status", "--porcelain", "--", *paths):
-        raise RuntimeError("E003 needs committed training code and configs. Check git status.")
-    return dict(git_commit=git("rev-parse", "HEAD"),
-                script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
-
-
-def check_revision(path, revision):
-    report = json.loads(path.read_text())
-    if any(report.get(key) != value for key, value in revision.items()):
-        raise ValueError(f"{path} came from a different revision. Use a fresh E003 directory.")
-    return report
-
-
-def run_e003(case, root):
-    """Submit, train or compare. A training job reads only its own run directory."""
-    if case == "report":
-        return report_screens(root)
-    revision = screen_revision()
-    root.mkdir(parents=True, exist_ok=True)
-    if case == "submit":
-        return submit_screens(root, revision)
-    if os.getenv("E003_COMMIT", revision["git_commit"]) != revision["git_commit"]:
-        raise RuntimeError("The training checkout changed after submission.")
-    if not os.getenv("SLURM_JOB_ID") or not torch.cuda.is_available() or "A100" not in torch.cuda.get_device_name():
-        raise RuntimeError("E003 training requires a Burst A100 allocation.")
-    hardware = dict(**revision, job=os.environ["SLURM_JOB_ID"], node=socket.gethostname(),
-                    gpu=torch.cuda.get_device_name(), uuid=str(torch.cuda.get_device_properties(0).uuid),
-                    torch=str(torch.__version__))
-    print(json.dumps(hardware))
-    if case == "restart":
-        with TemporaryDirectory(dir=root) as work:
-            serial = restart_check(screen_config("baseline", Path(work) / "baseline", restart=True))
-            report = restart_check(screen_config("workers4", Path(work) / "workers4", restart=True))
-        delta = matched_updates(serial["original"], report["original"])
-        save_report(root / "restart.json", {**hardware, **report, "serial": serial,
-                                            "serial_workers_max_abs_loss_delta": delta})
-        print("Serial and four-worker inputs matched for five updates. Both restarts matched updates 4 and 5.")
-        print("Maximum absolute loss differences for serial replay, worker replay and cross-loader comparison:",
-              serial["max_abs_loss_delta"], report["max_abs_loss_delta"], delta)
-        return
-
-    cfg = screen_config(case, root)
-    output = Path(cfg.out_path)
-    output.mkdir(exist_ok=True)
-    if (output / "launch.json").exists():
-        check_revision(output / "launch.json", revision)
-    os.environ.update(WANDB_RUN_GROUP=f"hjepa-e003-{root.name}", WANDB_RUN_ID=cfg.run_id,
-                      WANDB_NAME=cfg.run_id, WANDB_DIR=str(output), WANDB_RESUME="allow")
-    os.environ.setdefault("WANDB_ENTITY", "noga-nyu")
-    os.environ.setdefault("WANDB_PROJECT", "JEPA-anti-collapse")
-    config = OmegaConf.to_container(cfg, resolve=True)
-    save_report(output / "launch.json", dict(**hardware, config=config))
-    print(f"{cfg.run_id}: workers={cfg.train.num_workers}, chunk={cfg.model.levels[0].encoder_batch_size}, "
-          f"activation checkpointing={cfg.model.checkpoint_encoder}")
-    with (output / "updates.jsonl").open("a") as stream:
-        screen_train(cfg, stream)
-    summary, _, _ = screen_result(root, case)
-    save_report(output / "summary.json", {**hardware, **summary})
-
-
 @contextmanager
 def offline_fixture(root):
     """Keep the CPU test independent of the user's data and credentials."""
@@ -681,7 +349,6 @@ def offline_fixture(root):
 
 def self_test():
     """Exercise the real reader and update loop on a temporary, tiny CPU fixture."""
-    from shutil import copyfile
     from unittest import TestCase
     import h5py
 
@@ -730,48 +397,6 @@ def self_test():
             compare(baseline, dict(baseline, case="pin-loader", reference="workers4"))
         with TestCase().assertRaisesRegex(ValueError, "Unmatched steps"):
             compare(baseline, dict(baseline, steps=3))
-        for case, expected in zip(SCREENS, [(0, True, 8), (4, True, 8), (4, True, 32), (4, False, 8)], strict=True):
-            screen = screen_config(case, Path(root))
-            assert (screen.train.num_workers, screen.model.checkpoint_encoder,
-                    screen.model.levels[0].encoder_batch_size) == expected
-            assert screen.train.seed == 0 and screen.train.num_epochs == 2
-            assert screen.train.restart_every == 50 and screen.train.wandb and screen.results_path
-        # Keep the mid-epoch save and both replayed updates inside the first epoch.
-        copyfile(folder / "tiny.h5", folder / "second.h5")
-        originals = {}
-        for case in ("baseline", "workers4"):
-            check = screen_config(case, Path(root) / case, restart=True)
-            check.dataset, check.model = cfg.dataset, cfg.model
-            check.train.device = "cpu"
-            report = restart_check(check)
-            assert report["max_abs_loss_delta"] == 0
-            originals[case] = report["original"]
-            for leg in ("original", "replay"):
-                readers = {tuple(reader) for row in report[leg] for reader in row["readers"]}
-                if case == "baseline":
-                    assert readers == {(-1, os.getpid())}
-                else:
-                    assert {worker for worker, pid in readers} == set(range(4))
-                    assert len({pid for worker, pid in readers}) == 4
-        assert matched_updates(originals["baseline"], originals["workers4"]) == 0
-        for field in ("windows", "crops", "train/lr", "input_sha256"):
-            wrong = deepcopy(report["replay"])
-            wrong[0][field] = None
-            with TestCase().assertRaisesRegex(ValueError, "Unmatched"):
-                matched_updates(report["original"][3:], wrong)
-        jobs = dict(screen_jobs(Path(root)))
-        assert set(jobs) == {*SCREENS, "restart"}
-        for case, command in jobs.items():
-            assert not any("dependency" in arg for arg in command)
-            assert shlex.split(command[-1].removeprefix("--wrap="))[-2:] == ["--e003", case]
-        assert CASES["workers4"].reference == "baseline"
-        assert all(CASES[case].reference == "workers4" for case in SCREENS[2:])
-        launch = Path(root) / "launch.json"
-        revision = dict(git_commit="a", script_sha256="b")
-        save_report(launch, revision)
-        assert check_revision(launch, revision) == revision
-        with TestCase().assertRaisesRegex(ValueError, "different revision"):
-            check_revision(launch, dict(revision, git_commit="c"))
     print("CPU self-test passed.")
 
 
@@ -896,9 +521,6 @@ def main():
     mode.add_argument("case", nargs="?", choices=CASES)
     mode.add_argument("--self-test", action="store_true", help="Run a small offline CPU check")
     mode.add_argument("--plot", action="store_true", help="Regenerate the E002 figures from saved A100 trials")
-    mode.add_argument("--e003", choices=("submit", "report", "restart", *SCREENS),
-                      help="Submit independent Burst jobs, compare available pairs or run a single case")
-    parser.add_argument("--root", type=Path, help="Shared E003 directory for this set of Slurm jobs")
     mode.add_argument("--compare", nargs=2, type=Path, metavar=("CONTROL", "TRIAL"),
                       help="Check matching inputs and compare two JSON reports")
     parser.add_argument("--schedule", choices=["screen", "rapid"], default="screen", help="Defaults to screen")
@@ -907,10 +529,6 @@ def main():
     parser.add_argument("--warmup", type=int, default=10, help="Warmup optimizer updates (default 10)")
     parser.add_argument("--steps", type=int, default=30, help="Timed optimizer updates (default 30)")
     args = parser.parse_args()
-    if args.e003:
-        if args.root is None or args.schedule != "screen" or args.screen != LONG:
-            parser.error("E003 requires --root and the default long-context screen.")
-        return run_e003(args.e003, args.root.resolve())
     if args.plot:
         return plot_e002()
     if args.self_test:

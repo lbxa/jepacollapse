@@ -237,6 +237,16 @@ bash scripts/active_matter/run_hjepa.sh --submit screen \
   l1-w2s2c3_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
 ```
 
+#### Measure H-JEPA throughput
+
+The [E003 launcher](scripts/active_matter/run_hjepa_e003.sh) submits
+independent jobs for serial loading, four workers, chunk size 32,
+checkpointing off and restart replay. The [Slurm job](scripts/active_matter/hjepa_e003.slurm)
+uses the [long-context preset](configs/train_hjepa_e003.yaml). See
+[PERFORMANCE.md](PERFORMANCE.md#independent-a100-runs) for submission and comparison commands.
+Use `--test-only` to check scheduling, or append case names to submit a subset.
+Keep the checkout at the submitted revision for queued jobs and requeues.
+
 ### Burst schedules
 
 Both schedules use seed 0, two epochs, one warmup epoch, teacher forcing

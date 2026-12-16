@@ -170,6 +170,26 @@ class EmbeddingTests(unittest.TestCase):
                 train(cfg)
         torch.testing.assert_close(orders["teacher_forced"], orders["sliding"], rtol=0, atol=0)
 
+    def test_hjepa_config_enables_trace_in_the_normal_trainer(self):
+        cfg = self.config("train_hjepa_e003.yaml", "train.device=cpu", "train.required_gpu=null",
+                          "train.num_workers=0", "train.prefetch_factor=null", "train.expected_windows=8",
+                          "train.batch_size=2", "train.num_epochs=1", "train.warmup_epochs=0",
+                          "results_path=null", "+run_id=trace-test", frames=16)
+        train(cfg)
+        launch = json.loads((self.run_dir / "launch.json").read_text())
+        self.assertEqual(launch["config"]["run_id"], "trace-test")
+        self.assertEqual(launch["config"]["train"]["num_workers"], 0)
+        updates = self.run_dir / "updates.jsonl"
+        row = json.loads(updates.read_text())
+        self.assertEqual(row["step"], 1)
+        self.assertEqual(row["readers"], [[-1, os.getpid()]] * 4)
+        self.assertEqual(len(row["input_sha256"]), 4)
+        self.assertTrue(np.isfinite(row["train/loss"]))
+        cfg.train.seed += 1
+        with self.assertRaisesRegex(ValueError, "configuration changed"):
+            train(cfg)
+        self.assertEqual(json.loads(updates.read_text()), row)
+
     def test_hjepa_restart_replays_partial_accumulation_and_preserves_training(self):
         cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "dataset.offset=1",
                           "train.accumulation=5", "+train.restart_every=1", "+run_id=reference", frames=16)

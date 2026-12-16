@@ -8,22 +8,22 @@ Training defaults remain unchanged.
 
 ## Independent A100 runs
 
-From a clean training checkout on Burst, run `source scripts/env_setup.sh`
-and `python -m eval.environment`. Use a fresh scratch directory for each group.
+The [Slurm launcher](scripts/active_matter/run_hjepa_e003.sh) starts four
+two-epoch screens and a restart check. Each job uses the committed
+[training configuration](configs/train_hjepa_e003.yaml) and requests one
+A100. From the repository root on Burst, use a fresh directory per group.
 
 ```bash
 mkdir -p "/scratch/$USER/jepacollapse/perf/E003"
 work=$(mktemp -d "/scratch/$USER/jepacollapse/perf/E003/XXXXXXXX")
-python perf.py --e003 submit --root "$work"
-cat "$work/jobs.json"
+bash scripts/active_matter/run_hjepa_e003.sh --submit "$work"
+cat "$work/jobs.tsv"
 ```
 
-Slurm can schedule the restart check and all four screens immediately.
+Run `python -m eval.e003 "$work"` to compare completed pairs at any time.
 Compare four workers against serial loading. Compare chunk 32 and
 checkpointing off separately against four workers with chunk 8 and
-checkpointing on. Each job writes its own results. Run
-`python perf.py --e003 report --root "$work"` to compare completed pairs.
-Validation error and throughput are outcomes. Neither controls scheduling.
+checkpointing on. No job waits for another job or a validation threshold.
 
 ## Original two-epoch comparison
 

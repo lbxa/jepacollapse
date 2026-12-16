@@ -34,7 +34,7 @@ def training_run(cfg, *, name=None):
             yield run
 
 
-def _commit():
+def git_commit():
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=os.path.dirname(__file__),
@@ -102,7 +102,7 @@ class TrainingMetrics:
                 self.previous = {name: run.summary.get(f"compute/{name}", 0)
                                  for name in ("wall_minutes", "gpu_hours", "peak_vram_gb")}
             run.config.update({
-                "git_commit": _commit(), "architecture": architecture,
+                "git_commit": git_commit(), "architecture": architecture,
                 "parameter_count": sum(p.numel() for p in self.params),
                 "precision": str(self.params[0].dtype).removeprefix("torch."),
                 "gpu_model": torch.cuda.get_device_name(self.device) if self.cuda else None,

@@ -1,0 +1,14 @@
+#!/bin/bash
+#SBATCH --account=ds_ga_1008_002-2026fa
+#SBATCH --partition=c12m85-a100-1
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=8
+#SBATCH --gres=gpu:1
+#SBATCH --mem=32G
+#SBATCH --requeue
+#SBATCH --open-mode=append
+
+set -euo pipefail
+cd "${SLURM_SUBMIT_DIR:?Submit from the repository root}"
+exec bash scripts/active_matter/run_hjepa_e003.sh --worker "$@"

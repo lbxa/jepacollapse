@@ -20,6 +20,7 @@ from physics_jepa.utils.hydra import compose
 from physics_jepa.utils.model_utils import CosineLRScheduler
 from .export_embeddings import encode
 from .hjepa import HierarchicalJEPA
+from .trace import TrainingTrace, record_training
 
 
 def probe_shape(cfg, resolution):
@@ -62,8 +63,15 @@ def training_loader(dataset, settings, *, resume_from=None, start=0):
                       generator=torch.Generator().manual_seed(settings.seed), **options)
 
 
-def train(cfg, *, check_config=False, trace=None):
+def train(cfg, *, check_config=False, trace: TrainingTrace | None = None):
     check_training_environment(cfg)
+    if cfg.train.get("trace") and not check_config and trace is None:
+        with record_training(cfg) as trace:
+            return _train(cfg, check_config=False, trace=trace)
+    return _train(cfg, check_config=check_config, trace=trace)
+
+
+def _train(cfg, *, check_config, trace):
     data, settings = cfg.dataset, cfg.train
     torch.manual_seed(settings.seed)
     dataset = get_dataset(data.name, data.num_frames, resolution=data.resolution, offset=data.offset)
