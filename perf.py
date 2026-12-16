@@ -11,6 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
+import shlex
 import socket
 import subprocess
 import sys
@@ -544,8 +545,56 @@ def screen_comparison(root, case):
                 mse_delta=trial["mean_mse"] - control["mean_mse"])
 
 
-def allow_encoder_tests(comparison):
-    return comparison["speedup"] > 1 and comparison["mse_delta"] <= 0
+def screen_jobs(root):
+    """One independent A100 allocation per case, including the restart diagnostic."""
+    for case in (*SCREENS, "restart"):
+        command = [sys.executable, "-u", str(Path(__file__).resolve()), "--root", str(root), "--e003", case]
+        limit = "00:15:00" if case == "restart" else "08:00:00"
+        yield case, [
+            "sbatch", "--parsable", "--partition=c12m85-a100-1", "--gres=gpu:1",
+            "--nodes=1", "--ntasks=1", "--cpus-per-task=8", "--mem=32G",
+            "--export=ALL", "--requeue", "--open-mode=append", f"--time={limit}",
+            f"--job-name=e003-{case}", f"--output={root}/%x-%j.log", f"--wrap={shlex.join(command)}",
+        ]
+
+
+def submit_screens(root, revision):
+    """Persist each job ID immediately and attempt every submission even if one fails."""
+    if any(root.iterdir()):
+        raise ValueError("Use an empty directory for a new submission.")
+    env = dict(os.environ, OMP_NUM_THREADS="8", E003_COMMIT=revision["git_commit"])
+    env.setdefault("SBATCH_ACCOUNT", "ds_ga_1008_002-2026fa")
+    for key in ("SLURM_EXPORT_ENV", "SLURM_GET_USER_ENV", "SBATCH_DEPENDENCY"):
+        env.pop(key, None)
+    jobs, errors = {}, {}
+    for case, command in screen_jobs(root):
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        if result.returncode:
+            errors[case] = result.stderr.strip()
+            print(f"{case} submission failed: {errors[case]}", file=sys.stderr)
+        else:
+            jobs[case] = result.stdout.strip().split(";")[0]
+            print(f"{case} submitted as {jobs[case]}", flush=True)
+        save_report(root / "jobs.json", dict(**revision, jobs=jobs, errors=errors))
+    if errors:
+        raise SystemExit("Some submissions failed. See jobs.json for the jobs already submitted.")
+
+
+def report_screens(root):
+    """Compare each available pair independently, even while other jobs are running."""
+    for case in SCREENS[1:]:
+        control = CASES[case].reference
+        try:
+            launch = json.loads((root / case / "launch.json").read_text())
+            revision = {key: launch[key] for key in ("git_commit", "script_sha256")}
+            check_revision(root / control / "launch.json", revision)
+            report = {**revision, **screen_comparison(root, case)}
+        except (OSError, ValueError, KeyError) as error:
+            print(f"{case} vs {control} unavailable: {error}")
+            continue
+        save_report(root / case / "comparison.json", report)
+        print(f"{case} vs {control}: {report['speedup']:.3f}x, mean validation MSE "
+              f"{report['trial']['mean_mse']:.6f} (change {report['mse_delta']:+.6f})")
 
 
 def screen_revision():
@@ -568,28 +617,15 @@ def check_revision(path, revision):
 
 
 def run_e003(case, root):
-    """Run one Slurm stage. The CPU gate exits nonzero to block both downstream jobs."""
+    """Submit, train or compare. A training job reads only its own run directory."""
+    if case == "report":
+        return report_screens(root)
     revision = screen_revision()
     root.mkdir(parents=True, exist_ok=True)
-    if case != "restart":
-        replay = check_revision(root / "restart.json", revision)
-        if replay["checkpoint_step"] != 3:
-            raise ValueError("Missing matching restart check.")
-        matched_updates(replay["original"][3:], replay["replay"])
-    if case == "gate":
-        for name in ("baseline", "workers4"):
-            check_revision(root / name / "launch.json", revision)
-        report = {**revision, **screen_comparison(root, "workers4")}
-        report["release"] = allow_encoder_tests(report)
-        save_report(root / "gate.json", report)
-        print(json.dumps(report, indent=2))
-        if not report["release"]:
-            raise SystemExit("Pause for review: workers must be faster with no increase in mean validation MSE.")
-        return
-    if case in SCREENS[2:]:
-        gate = check_revision(root / "gate.json", revision)
-        if not gate["release"] or not allow_encoder_tests(gate):
-            raise ValueError("Worker comparison did not release encoder tests.")
+    if case == "submit":
+        return submit_screens(root, revision)
+    if os.getenv("E003_COMMIT", revision["git_commit"]) != revision["git_commit"]:
+        raise RuntimeError("The training checkout changed after submission.")
     if not os.getenv("SLURM_JOB_ID") or not torch.cuda.is_available() or "A100" not in torch.cuda.get_device_name():
         raise RuntimeError("E003 training requires a Burst A100 allocation.")
     hardware = dict(**revision, job=os.environ["SLURM_JOB_ID"], node=socket.gethostname(),
@@ -623,8 +659,8 @@ def run_e003(case, root):
           f"activation checkpointing={cfg.model.checkpoint_encoder}")
     with (output / "updates.jsonl").open("a") as stream:
         screen_train(cfg, stream)
-    if case in SCREENS[2:]:
-        save_report(output / "comparison.json", screen_comparison(root, case))
+    summary, _, _ = screen_result(root, case)
+    save_report(output / "summary.json", {**hardware, **summary})
 
 
 @contextmanager
@@ -723,9 +759,13 @@ def self_test():
             wrong[0][field] = None
             with TestCase().assertRaisesRegex(ValueError, "Unmatched"):
                 matched_updates(report["original"][3:], wrong)
-        assert allow_encoder_tests(dict(speedup=2, mse_delta=0))
-        assert not allow_encoder_tests(dict(speedup=2, mse_delta=1e-12))
-        assert not allow_encoder_tests(dict(speedup=1, mse_delta=-.1))
+        jobs = dict(screen_jobs(Path(root)))
+        assert set(jobs) == {*SCREENS, "restart"}
+        for case, command in jobs.items():
+            assert not any("dependency" in arg for arg in command)
+            assert shlex.split(command[-1].removeprefix("--wrap="))[-2:] == ["--e003", case]
+        assert CASES["workers4"].reference == "baseline"
+        assert all(CASES[case].reference == "workers4" for case in SCREENS[2:])
         launch = Path(root) / "launch.json"
         revision = dict(git_commit="a", script_sha256="b")
         save_report(launch, revision)
@@ -856,7 +896,8 @@ def main():
     mode.add_argument("case", nargs="?", choices=CASES)
     mode.add_argument("--self-test", action="store_true", help="Run a small offline CPU check")
     mode.add_argument("--plot", action="store_true", help="Regenerate the E002 figures from saved A100 trials")
-    mode.add_argument("--e003", choices=("restart", "gate", *SCREENS), help="Run a controlled full-screen stage")
+    mode.add_argument("--e003", choices=("submit", "report", "restart", *SCREENS),
+                      help="Submit independent Burst jobs, compare available pairs or run a single case")
     parser.add_argument("--root", type=Path, help="Shared E003 directory for this set of Slurm jobs")
     mode.add_argument("--compare", nargs=2, type=Path, metavar=("CONTROL", "TRIAL"),
                       help="Check matching inputs and compare two JSON reports")

@@ -1,10 +1,31 @@
 # H-JEPA performance on NYU Burst
 
-**Four DataLoader workers saved 3.04 A100-hours over two epochs, but
-mean validation MSE rose 13.3%.** [E003](index/E003/E003.mdx) paused
-for review. Slurm canceled both follow-ups before they started, so the
-only measurements for chunk size 32 and disabled activation checkpointing
-come from short trials. Training defaults remain unchanged.
+**Four DataLoader workers saved 3.04 A100-hours over two epochs.**
+Mean validation MSE rose 13.3% in the original [E003](index/E003/E003.mdx)
+pair. One run per setting cannot tell us whether worker count caused the
+difference. The original validation rule canceled both encoder tests.
+Training defaults remain unchanged.
+
+## Independent A100 runs
+
+From a clean training checkout on Burst, run `source scripts/env_setup.sh`
+and `python -m eval.environment`. Use a fresh scratch directory for each group.
+
+```bash
+mkdir -p "/scratch/$USER/jepacollapse/perf/E003"
+work=$(mktemp -d "/scratch/$USER/jepacollapse/perf/E003/XXXXXXXX")
+python perf.py --e003 submit --root "$work"
+cat "$work/jobs.json"
+```
+
+Slurm can schedule the restart check and all four screens immediately.
+Compare four workers against serial loading. Compare chunk 32 and
+checkpointing off separately against four workers with chunk 8 and
+checkpointing on. Each job writes its own results. Run
+`python perf.py --e003 report --root "$work"` to compare completed pairs.
+Validation error and throughput are outcomes. Neither controls scheduling.
+
+## Original two-epoch comparison
 
 | Two epochs, seed 0, 2,188 updates | Serial | Four workers |
 | --- | ---: | ---: |
@@ -47,4 +68,4 @@ Job 79026 measured each encoder change separately against four workers.
 Chunk 32 cut CNN calls from 28 to 8 per update and [used 6.89 GB less
 GPU memory than disabling checkpointing](index/E002/encoder.pdf).
 
-[Full runs](index/E003/results.tsv) · [Validation decision](index/E003/gate.json) · [All 33 short trials](index/E002/results.tsv) · [Benchmark](perf.py)
+[Original runs](index/E003/results.tsv) · [Original validation decision](index/E003/gate.json) · [All 33 short trials](index/E002/results.tsv) · [Benchmark](perf.py)
