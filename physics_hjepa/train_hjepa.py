@@ -62,12 +62,12 @@ def training_loader(dataset, settings, *, resume_from=None, start=0):
                       generator=torch.Generator().manual_seed(settings.seed), **options)
 
 
-def train(cfg, *, check_config=False):
+def train(cfg, *, check_config=False, trace=None):
     check_training_environment(cfg)
     data, settings = cfg.dataset, cfg.train
     torch.manual_seed(settings.seed)
     dataset = get_dataset(data.name, data.num_frames, resolution=data.resolution, offset=data.offset)
-    loader = training_loader(dataset, settings)
+    loader = training_loader(dataset if trace is None else trace.index_dataset(dataset), settings)
     print(f"Training loader: workers={loader.num_workers} prefetch={loader.prefetch_factor} "
           f"windows={len(dataset)}")
     if not len(loader) or settings.accumulation < 1:
@@ -118,16 +118,17 @@ def train(cfg, *, check_config=False):
 
     with training_run(cfg) as run:
         harness = EvaluationHarness(cfg, "hjepa", model, run=run, resume=state.get("evaluation"))
-        with harness.training(optimizer, total_steps=updates * settings.num_epochs):
+        with harness.training(optimizer, total_steps=updates * settings.num_epochs,
+                              on_update=trace.update if trace is not None else None):
             if state:
                 torch.set_rng_state(state["cpu_rng"])
                 if state["cuda_rng"] is not None:
                     torch.cuda.set_rng_state(state["cuda_rng"], harness.device)
                 print(f"Resuming {restart} after optimizer update {harness.steps}")
-            _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness)
+            _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness, trace)
 
 
-def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness):
+def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness, trace=None):
     settings = cfg.train
     interval = settings.get("restart_every")
     config = OmegaConf.to_container(cfg, resolve=True)
@@ -151,6 +152,8 @@ def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness):
         remaining = loader
         if start:
             remaining = training_loader(loader.dataset, settings, resume_from=loader, start=start)
+        if trace is not None:
+            remaining = trace.batches(remaining, resumed=bool(start), completed_steps=harness.steps)
         batches = tqdm(remaining, initial=start, total=len(loader), desc=f"Epoch {epoch + 1}/{settings.num_epochs}")
         for i, batch in enumerate(batches, start):
             if i % settings.accumulation == 0:
@@ -159,6 +162,8 @@ def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness):
                 optimizer.zero_grad(set_to_none=True)
             video = torch.cat((batch["context"], batch["target"]), dim=2).to(settings.device)
             _, metrics = model(video)
+            if trace is not None:
+                trace.record_crops(model.last_crop_starts)
             harness.tracker.observe(metrics, len(video))
             (metrics["loss"] / group_size).backward()
             if (i + 1) % settings.accumulation == 0 or i + 1 == len(loader):

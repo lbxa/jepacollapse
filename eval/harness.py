@@ -149,10 +149,10 @@ class EvaluationHarness:
         }
 
     @contextmanager
-    def training(self, optimizer, *, total_steps=None):
+    def training(self, optimizer, *, total_steps=None, on_update=None):
         """Count optimizer updates across epochs, including gradient accumulation."""
         self.total_steps = total_steps
-        self.tracker = TrainingMetrics(self.cfg, self.architecture, optimizer, self.run)
+        self.tracker = TrainingMetrics(self.cfg, self.architecture, optimizer, self.run, on_update=on_update)
         # W&B and the local checkpoint can each be ahead of the other.
         for key, value in self.previous_totals.items():
             self.tracker.previous[key] = max(self.tracker.previous.get(key, 0), value)

@@ -286,6 +286,7 @@ class HierarchicalJEPA(nn.Module):
             raise ValueError(f"Expected {self.video_channels} video channels, got {video.size(1)}.")
         counts = self.state_counts(video.size(2), require_context=require_context or sample_crops)
         crops, keep = self._training_crops(counts) if sample_crops else (None, None)
+        self.last_crop_starts = tuple(crop.start for crop in crops) if crops else ()
         states = video.transpose(1, 2)
         hierarchy = []
         for i, level in enumerate(self.levels):
