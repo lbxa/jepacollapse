@@ -21,7 +21,7 @@ SVReg can prevent low variance without requiring Gaussian embeddings.
 SVReg should improve validation probe MSE and effective rank over prediction alone.
 
 ## Experimental Design
-[Shared run settings](../../configs/train_e007.yaml) use the reference 16-frame CNN JEPA, one GPU, batch size 8, seed 1 and 30 epochs.
+[Shared run settings](../../configs/train_e007.yaml) use the reference 16-frame CNN JEPA, one GPU, batch size 2, seed 1 and 30 epochs.
 Keep prediction weight 2. Compare frozen validation probes and collapse metrics.
 A teammate handles VICReg separately. Check matching budgets before combining results.
 
@@ -42,7 +42,7 @@ have no remote record. Check Slurm accounting for attempts missing an exit code.
 Completed runs copy their row from the root results.tsv here.
 
 ## Observations
-Pending cluster runs.
+[The initial SIGReg attempt](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/E007-sigreg-full-s1-81650-0) exhausted GPU memory during encoding at batch size 8. Retries use 2 windows per forward pass across all variants. The optimizer's target remains 256 windows through accumulation. Regularizer statistics are computed within each microbatch.
 
 ## Interpretation
 Pending validation metrics.
