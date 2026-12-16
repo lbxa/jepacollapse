@@ -2,6 +2,8 @@
 
 The @README.md file contains the repo-level context required to run experiments.
 
+Use [$parse-dont-validate](.agents/skills/parse-dont-validate/SKILL.md) on every task in this repository.
+
 ## Scientific Writing
 
 All and any scientific writing must apply the following skills
