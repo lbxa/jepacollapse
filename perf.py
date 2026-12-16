@@ -14,6 +14,7 @@ import socket
 import sys
 from threading import Event, Thread
 from time import perf_counter
+from typing import NamedTuple
 
 import numpy as np
 from omegaconf import OmegaConf
@@ -31,11 +32,29 @@ from physics_jepa.utils.model_utils import CosineLRScheduler
 
 CONFIGS = Path(__file__).resolve().parent / "configs"
 LONG = "l1-w2s2c11_l2-w1s2c6"
-# Each case has exactly one reference. Worker-only options need a worker control.
-REFERENCE = {
-    "baseline": "baseline", "resident": "baseline", "workers4": "baseline",
-    "prefetch1": "workers4", "pin-loader": "workers4", "pin-cat": "workers4",
-    "no-checkpoint": "baseline", "chunk32": "baseline", "bf16": "baseline",
+
+
+class Case(NamedTuple):
+    reference: str
+    workers: int
+    change: str = ""
+
+
+# Each case has exactly one control. Compute changes never stack.
+CASES = {
+    "baseline": Case("baseline", 0),
+    "resident": Case("baseline", 0, "resident"),
+    "workers4": Case("baseline", 4),
+    "prefetch1": Case("workers4", 4, "prefetch1"),
+    "pin-loader": Case("workers4", 4, "pin-loader"),
+    "pin-cat": Case("workers4", 4, "pin-cat"),
+    **{f"workers{n}": Case("workers4", n) for n in (1, 2, 3, 6)},
+    "no-checkpoint": Case("baseline", 0, "no-checkpoint"),
+    "chunk32": Case("baseline", 0, "chunk32"),
+    "bf16": Case("baseline", 0, "bf16"),
+    "workers4-no-checkpoint": Case("workers4", 4, "no-checkpoint"),
+    "workers4-chunk32": Case("workers4", 4, "chunk32"),
+    "workers4-bf16": Case("workers4", 4, "bf16"),
 }
 
 
@@ -145,14 +164,14 @@ def sample_resources(device):
         thread.join()
 
 
-def benchmark(cfg, case, warmup, steps):
+def benchmark(cfg, name, warmup, steps):
     setup = perf_counter()
     base_config = OmegaConf.to_container(cfg, resolve=True)
     cfg = deepcopy(cfg)
     data, train = cfg.dataset, cfg.train
     device = torch.device(train.device)
     cuda = device.type == "cuda"
-    workers = 4 if case == "workers4" or REFERENCE[case] == "workers4" else 0
+    reference, workers, case = CASES[name]
     if case == "no-checkpoint":
         cfg.model.checkpoint_encoder = False
     if case == "chunk32":
@@ -261,13 +280,13 @@ def benchmark(cfg, case, warmup, steps):
                             p95=float(np.percentile(values, 95)))
     usage = [s["utilization_pct"] for s in samples if s["utilization_pct"] is not None]
     return dict(
-        case=case, reference=REFERENCE[case], experiment=cfg.experiment, base_config=base_config, **log.config,
+        case=name, reference=reference, experiment=cfg.experiment, base_config=base_config, **log.config,
         script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         node=socket.gethostname(), slurm_job=os.getenv("SLURM_JOB_ID"), threads=torch.get_num_threads(),
         gpu_uuid=str(torch.cuda.get_device_properties(device).uuid) if cuda else None,
         torch=torch.__version__, cuda=torch.version.cuda, data_dir=str(dataset.data_dir), source=source,
         windows=len(dataset), offset=data.offset, updates_per_epoch=updates,
-        batch_size=train.batch_size, accumulation=train.accumulation, workers=workers,
+        batch_size=train.batch_size, accumulation=train.accumulation, workers=loader.num_workers,
         prefetch=loader.prefetch_factor, loader_pin=loader.pin_memory, amp=case == "bf16",
         checkpoint_encoder=cfg.model.checkpoint_encoder, chunk=cfg.model.levels[0].encoder_batch_size,
         setup_seconds=setup_seconds, warmup=warmup, warmup_seconds=warmup_seconds, steps=steps,
@@ -279,8 +298,19 @@ def benchmark(cfg, case, warmup, steps):
 
 
 def compare(control, trial):
-    if control["case"] not in (trial["case"], REFERENCE[trial["case"]]):
+    if control["case"] not in (trial["case"], CASES[trial["case"]].reference):
         raise ValueError(f"Use {trial['reference']} as the control for {trial['case']}.")
+    for report in (control, trial):
+        spec = CASES[report["case"]]
+        model = report["base_config"]["model"]
+        expected = dict(workers=spec.workers, loader_pin=spec.change == "pin-loader",
+                        prefetch=1 if spec.change == "prefetch1" else (2 if spec.workers else None),
+                        checkpoint_encoder=spec.change != "no-checkpoint" and model["checkpoint_encoder"],
+                        chunk=32 if spec.change == "chunk32" else model["levels"][0]["encoder_batch_size"],
+                        amp=spec.change == "bf16")
+        for key, value in expected.items():
+            if report[key] != value:
+                raise ValueError(f"Unexpected {key} in {report['case']}.")
     for key in ("git_commit", "script_sha256", "base_config", "node", "gpu_uuid", "threads", "torch",
                 "cuda", "data_dir", "source", "windows", "warmup", "steps"):
         if control[key] != trial[key]:
@@ -330,12 +360,24 @@ def self_test():
         assert baseline["updates_per_epoch"] == 4 and len(baseline["updates"]) == 2
         for row in baseline["updates"]:
             assert row["cnn_calls"] == [7] * 4 and len(row["windows"]) == 8
-        for case in ("no-checkpoint", "chunk32", "workers4"):
+        workers = benchmark(cfg, "workers4", 1, 2)
+        compare(baseline, workers)
+        torch.testing.assert_close(first["metrics"], workers["warmup_updates"][0]["metrics"])
+        for case in ("no-checkpoint", "chunk32"):
             trial = benchmark(cfg, case, 1, 2)
             compare(baseline, trial)
             torch.testing.assert_close(first["metrics"], trial["warmup_updates"][0]["metrics"])
             if case == "chunk32":
                 assert trial["updates"][0]["cnn_calls"] == [2] * 4
+        for case in ("workers2", "workers4-chunk32"):
+            trial = benchmark(cfg, case, 1, 2)
+            compare(workers, trial)
+            if case == "workers4-chunk32":
+                assert trial["updates"][0]["cnn_calls"] == [2] * 4
+            with TestCase().assertRaisesRegex(ValueError, "Use workers4"):
+                compare(baseline, trial)
+        with TestCase().assertRaisesRegex(ValueError, "Unexpected workers"):
+            compare(workers, dict(workers, workers=0))
         replay = benchmark(cfg, "resident", 1, 2)
         assert compare(baseline, replay)["max_abs_metric_delta"] is None
         for row in replay["updates"]:
@@ -351,7 +393,7 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("case", nargs="?", choices=REFERENCE)
+    mode.add_argument("case", nargs="?", choices=CASES)
     mode.add_argument("--self-test", action="store_true", help="Run a small offline CPU check")
     mode.add_argument("--compare", nargs=2, type=Path, metavar=("CONTROL", "TRIAL"),
                       help="Check matching inputs and compare two JSON reports")
@@ -373,7 +415,7 @@ def main():
         parser.error("Require --warmup >= 0 and --steps >= 1 (optimizer updates).")
     if not torch.cuda.is_available():
         parser.error("Use a CUDA allocation on Burst for timing.")
-    if args.case == "bf16" and not torch.cuda.is_bf16_supported(including_emulation=False):
+    if CASES[args.case].change == "bf16" and not torch.cuda.is_bf16_supported(including_emulation=False):
         parser.error("This GPU lacks native BF16 support.")
     cfg = compose(str(CONFIGS / f"train_hjepa_{args.schedule}.yaml"), [f"screen={args.screen}"])
     report = benchmark(cfg, args.case, args.warmup, args.steps)
