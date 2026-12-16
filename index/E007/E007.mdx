@@ -58,7 +58,7 @@ From the repository root with the locked environment, credentials and Active Mat
 
 ```bash
 export WANDB_ENTITY=noga-nyu WANDB_PROJECT=JEPA-anti-collapse WANDB_RUN_GROUP=E007
-export WANDB_MODE=online HF_HUB_OFFLINE=1 PYTHONHASHSEED=1
+export WANDB_MODE=online HF_HUB_OFFLINE=0 PYTHONHASHSEED=1
 python -m scripts.active_matter.train_e007 no_reg
 python -m scripts.active_matter.train_e007 sigreg
 python -m scripts.active_matter.train_e007 svreg

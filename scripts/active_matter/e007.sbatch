@@ -10,9 +10,12 @@
 #SBATCH --output=logs/E007-%A-%a.log
 set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
-source .venv/bin/activate
+python_bin="${JEPA_PYTHON:-${VIRTUAL_ENV:-$PWD/.venv}/bin/python}"
+if [[ ! -x "$python_bin" ]]; then
+  python_bin="/scratch/$USER/fall26/jepa-env/bin/python"
+fi
 export THE_WELL_DATA_DIR="${THE_WELL_DATA_DIR:-/scratch/$USER/well}"
-export HF_HUB_OFFLINE=1 WANDB_MODE=online WANDB_ENTITY=noga-nyu
+export HF_HUB_OFFLINE=0 WANDB_MODE=online WANDB_ENTITY=noga-nyu
 export WANDB_PROJECT=JEPA-anti-collapse WANDB_RUN_GROUP=E007
 export WANDB_BASE_URL=https://api.wandb.ai
 export PYTHONHASHSEED=1
@@ -31,8 +34,8 @@ record="index/E007/$id.md"
 } > "$record"
 trap 'echo "Exit code $? at $(date -u)" >> "$record"' EXIT
 cat "$record"
-python -m eval.environment
-python -u -m scripts.active_matter.train_e007 "$variant" \
+"$python_bin" -m eval.environment
+"$python_bin" -u -m scripts.active_matter.train_e007 "$variant" \
   "train.run_name=$id" "out_path=$WANDB_DIR" \
   "cache_path=$WANDB_DIR/cache" results_path=results.tsv
 results=results.tsv
