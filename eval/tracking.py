@@ -5,7 +5,8 @@ import os
 import subprocess
 from time import monotonic
 
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
+from pydantic import BaseModel
 import torch
 import torch.distributed as dist
 import wandb
@@ -13,6 +14,13 @@ import wandb
 
 def project():
     return os.environ.get("WANDB_PROJECT") or "JEPA-anti-collapse"
+
+
+def config_snapshot(cfg: BaseModel | DictConfig) -> dict:
+    """Serialize the settings for checkpoints, traces and W&B, including older presets."""
+    if isinstance(cfg, BaseModel):
+        return cfg.model_dump(mode="json")
+    return OmegaConf.to_container(cfg, resolve=True)
 
 
 def _enabled(cfg):
@@ -26,11 +34,10 @@ def training_run(cfg, *, name=None):
     if not _enabled(cfg) or (dist.is_initialized() and dist.get_rank() != 0):
         yield None
     elif wandb.run is not None:
-        wandb.run.config.update(OmegaConf.to_container(cfg, resolve=True))
+        wandb.run.config.update(config_snapshot(cfg))
         yield wandb.run
     else:
-        with wandb.init(project=project(), name=name, job_type="train",
-                        config=OmegaConf.to_container(cfg, resolve=True)) as run:
+        with wandb.init(project=project(), name=name, job_type="train", config=config_snapshot(cfg)) as run:
             yield run
 
 

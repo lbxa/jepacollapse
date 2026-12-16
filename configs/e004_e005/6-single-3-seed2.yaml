@@ -1,0 +1,49 @@
+# E005, seed 2. Repeat the single-level control with three context states (six frames).
+# The experiment name labels the output. The model reads the settings under levels.
+experiment: l1-w2s2c3
+experiment_ids: [E005]
+
+dataset:
+  name: active_matter
+  num_frames: 16  # Frames per clip. Training joins the observed and target clips.
+  num_frames_per_patch: 2  # Dataset metadata. H-JEPA uses each level's window.
+  num_chans: 11
+  resolution: 224
+  offset: 1
+
+model:
+  dims: [16, 32, 64, 128, 128]
+  num_res_blocks: [3, 3, 3, 9, 3]
+  prediction_mode: teacher_forced
+  checkpoint_encoder: false
+  loss: vicreg
+  levels:
+    - encoder: frame_cnn
+      window: 2
+      stride: 2
+      context: 3
+      encoder_batch_size: 8
+      compression: [64, 8]
+
+train:
+  seed: 2
+  device: cuda
+  required_gpu: A100
+  num_epochs: 2
+  warmup_epochs: 1
+  batch_size: 2
+  accumulation: 4
+  num_workers: 4
+  prefetch_factor: 2
+  expected_windows: 8750
+  lr: 0.001
+  min_lr: 0.000001
+  weight_decay: 0.05
+  sim_coeff: 2
+  std_coeff: 40
+  cov_coeff: 2
+  probe_every: null  # Run both probes at the final update only.
+  collapse_every: 547  # Check at step zero and then at this interval in optimizer updates.
+  restart_every: 50
+  trace: true
+  wandb: true

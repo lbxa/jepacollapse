@@ -1,7 +1,0 @@
-# @package _global_
-# Wider lower window at the longer horizon
-experiment: l1-w6s2c3_l2-w1s4c3
-model:
-  levels:
-    - {encoder: frame_cnn, window: 6, stride: 2, context: 3, encoder_batch_size: 8, compression: [64, 8]}
-    - {encoder: latent_mlp, window: 1, stride: 4, context: 3, channels: 8, hidden: 384, input_norm: true, dense_readout: true}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Submit E003 screens and the restart check as independent Burst jobs.
+# Submit the E003 training runs and the restart check as independent Burst jobs.
 set -euo pipefail
 
 action=${1:-}
@@ -45,10 +45,8 @@ if [[ $action == --worker ]]; then
     fi
     label=$1
     case "$label" in
-        baseline) set -- train.num_workers=0 train.prefetch_factor=null ;;
-        workers4|restart) set -- ;;
-        workers4-chunk32) set -- model.levels.0.encoder_batch_size=32 ;;
-        workers4-no-checkpoint) set -- model.checkpoint_encoder=false ;;
+        baseline|workers4|workers4-chunk32|workers4-no-checkpoint) config="configs/e003/$label.yaml" ;;
+        restart) config=configs/e003/workers4.yaml ;;
         *) echo "Unknown E003 case $label" >&2; exit 2 ;;
     esac
     source scripts/env_setup.sh
@@ -59,7 +57,6 @@ if [[ $action == --worker ]]; then
         echo "Skipping finished E003 job $label."
         exit 0
     fi
-    config=configs/train_hjepa_e003.yaml
     if [[ $label == restart ]]; then
         exec .venv/bin/python -u -m index.E003.check_restart "$config" "$root"
     fi
@@ -71,7 +68,7 @@ if [[ $action == --worker ]]; then
     export WANDB_RUN_ID="$WANDB_RUN_GROUP-$label"
     export WANDB_NAME="$WANDB_RUN_ID"
     exec .venv/bin/python -u -m physics_hjepa.train_hjepa "$config" \
-        "out_path=$output" "results_path=$output/results.tsv" "+run_id=$WANDB_RUN_ID" "$@"
+        "out_path=$output" "results_path=$output/results.tsv" "+run_id=$WANDB_RUN_ID"
 fi
 
 (( $# )) || set -- baseline workers4 workers4-chunk32 workers4-no-checkpoint restart

@@ -8,11 +8,10 @@ from pathlib import Path
 import socket
 from time import perf_counter
 
-from omegaconf import OmegaConf
 import torch
 from torch.utils.data import get_worker_info
 
-from eval.tracking import git_commit
+from eval.tracking import config_snapshot, git_commit
 
 
 # First observed drift was at update 14. Avoid hashing a full epoch of resized video.
@@ -47,7 +46,7 @@ def record_training(cfg):
     output = Path(cfg.out_path)
     output.mkdir(parents=True, exist_ok=True)
     launch = output / "launch.json"
-    config = OmegaConf.to_container(cfg, resolve=True)
+    config = config_snapshot(cfg)
     if launch.exists():
         previous = json.loads(launch.read_text())
         if previous["git_commit"] != info["git_commit"] or previous["config"] != config:

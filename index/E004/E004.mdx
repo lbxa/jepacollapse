@@ -3,7 +3,7 @@ id: E004
 name: Temporal context and collapse across H-JEPA levels
 status: proposed
 outcome: pending
-description: Screen whether preserving a 22-frame history at both levels protects embedding variation without raising validation error.
+description: Test whether preserving a 22-frame history at both levels protects embedding variation without raising validation error.
 seeds: [1]
 relations:
   - type: extends
@@ -39,10 +39,11 @@ point cloud with lower rank or worse probes would fail this prediction.
 
 ## Experimental Design
 
-Run the [standard screen](../../configs/train_hjepa_screen.yaml) on Active
-Matter with seed 1, teacher forcing, VICReg and 2,188 updates over two
-epochs. Keep the training window order, validation set of 1,200 windows
-and evaluation schedule fixed. Reserve the test split.
+Run six Active Matter models with seed 1, teacher forcing, VICReg and
+2,188 updates over two epochs. Each row links to a complete YAML file
+with the [E003 production settings](../E003/E003.mdx#decision). Keep
+the training window order, validation set of 1,200 windows and evaluation
+schedule fixed. Reserve the test split for final scoring.
 
 ### Experiment matrix
 
@@ -54,12 +55,12 @@ context c, L1 covers 2c frames and L2 covers 2 + 4(c − 1) frames.
 
 | Configuration | Comparison | Levels | L1 context | L2 context | L1 history (frames) | L2 history (frames) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `l1-w2s2c3` | Short single-level control | 1 | 3 | — | 6 | — |
-| `l1-w2s2c11` | Extend L1 alone | 1 | 11 | — | 22 | — |
-| `l1-w2s2c3_l2-w1s2c3` | Add L2 to short L1 | 2 | 3 | 3 | 6 | 10 |
-| `l1-w2s2c3_l2-w1s2c6` | Extend L2 at short L1 | 2 | 3 | 6 | 6 | 22 |
-| `l1-w2s2c11_l2-w1s2c3` | Add L2 to long L1 | 2 | 11 | 3 | 22 | 10 |
-| `l1-w2s2c11_l2-w1s2c6` | Preserve long history at both levels | 2 | 11 | 6 | 22 | 22 |
+| [`l1-w2s2c3`](../../configs/e004_e005/0-single-3-seed1.yaml) | Short single-level control | 1 | 3 | — | 6 | — |
+| [`l1-w2s2c3_l2-w1s2c3`](../../configs/e004_e005/1-3-3-seed1.yaml) | Add L2 to short L1 | 2 | 3 | 3 | 6 | 10 |
+| [`l1-w2s2c3_l2-w1s2c6`](../../configs/e004_e005/2-3-6-seed1.yaml) | Extend L2 at short L1 | 2 | 3 | 6 | 6 | 22 |
+| [`l1-w2s2c11`](../../configs/e004_e005/3-single-11-seed1.yaml) | Extend L1 alone | 1 | 11 | — | 22 | — |
+| [`l1-w2s2c11_l2-w1s2c3`](../../configs/e004_e005/4-11-3-seed1.yaml) | Add L2 to long L1 | 2 | 11 | 3 | 22 | 10 |
+| [`l1-w2s2c11_l2-w1s2c6`](../../configs/e004_e005/5-11-6-seed1.yaml) | Preserve long history at both levels | 2 | 11 | 6 | 22 | 22 |
 
 **Primary comparison.** Compare 11/6 with 11/3, where the pair denotes
 L1/L2 context. Repeat the same contrast at 3/6 versus 3/3. Compare those
@@ -71,9 +72,11 @@ level while keeping 22 frames of history. Compare L1 against L1 first,
 then compare the final readouts. This separates changes already present
 in L1 from those visible only at the new readout.
 
-**Budget.** Six seed-1 runs cost about 24.1 GPU-hours at E001 timings,
-plus extra diagnostic passes. Share the single-level context-3 run and
-3/3 with [E005](../E005/E005.mdx). Only four runs are unique to E004.
+**Budget.** Share the single-level context-3 run and 3/3 with
+[E005](../E005/E005.mdx). Only four of the six seed-1 runs are unique to
+E004. [E003](../E003/E003.mdx#december-16-results) measured 70.04 minutes
+for 11/6 on one A100 with final evaluation only. These runs add four
+diagnostic passes. Their duration has yet to be measured.
 
 ### Measurements
 
@@ -149,7 +152,7 @@ No seed-1 runs have been launched for this proposal.
 
 ## Interpretation
 
-One fresh seed can screen for signs of partial collapse. To estimate
+One fresh seed can reveal signs of partial collapse. To estimate
 collapse frequency, repeat 11/3 and 11/6 on the same set of fresh seeds.
 For each setting, count all runs that reached update 2,188, including
 those marked `collapsed`. Report the fraction with zero spread or rank
@@ -166,7 +169,7 @@ diverge.
 
 ## Related Experiments
 
-[E001](../E001/E001.mdx) supplied the initial screen.
+[E001](../E001/E001.mdx) supplied the initial comparison.
 [E005](../E005/E005.mdx) repeats the short-context depth comparison.
 
 # Reproduction instructions
@@ -190,17 +193,75 @@ artifacts, place each `collapse-<run_id>:v0` archive at
 `<directory>/<run_id>/collapse_2188.npz` and pass `--archives <directory>`.
 The script checks each projection against its archived covariance matrix.
 
-### Run the proposed screen
+### Run the shared E004 and E005 array
 
-Follow the [project setup](../../README.md#setup). Run each row once with
-the same seed and a separate output path. For example, the long-history
-model uses the following command.
+Follow the [Burst setup](../../README.md#submit-jobs-on-nyu-burst).
+The [launcher](../../scripts/active_matter/run_hjepa_e004_e005.sh)
+submits one [Slurm array](../../scripts/active_matter/hjepa_e004_e005.slurm).
+Tasks 0–5 run the six E004 configurations on seed 1. Tasks 0 and 1 also
+serve as the seed-1 pair for E005. Tasks 6 and 7 repeat that pair on seed 2.
+Each task has one A100, eight CPUs, 32 GB of host memory and an eight-hour
+limit. The launcher sets no task dependencies or concurrency limit. Each
+worker locks only its own output directory, even when two runs share a seed.
+
+Run the offline checks from the repository root. The plan reads the
+[standalone files](../../configs/e004_e005) and prints each seed,
+experiment ID, context and diagnostic interval. The CPU smoke test trains
+all eight variants on synthetic shards with a smaller encoder. Four updates
+exercise the five diagnostic passes. The launcher tests also check each
+task with the other seven files absent.
 
 ```bash
-python -m physics_hjepa.train_hjepa configs/train_hjepa_screen.yaml \
-  screen=l1-w2s2c11_l2-w1s2c6 train.seed=1 train.collapse_every=547 train.probe_every=null \
-  out_path=checkpoints/E004/seed1/l1-w2s2c11_l2-w1s2c6 results_path=checkpoints/E004/results.tsv
+bash scripts/active_matter/run_hjepa_e004_e005.sh --plan
+.venv/bin/python -m unittest discover -s tests -k e004_e005
 ```
 
-Reuse the two shared seed-1 runs if E005 has already produced them. Match
-the training revision and evaluation settings before combining records.
+On Burst, inspect the plan and check scheduling before submitting.
+
+```bash
+launcher=scripts/active_matter/run_hjepa_e004_e005.sh
+bash "$launcher" --plan
+bash "$launcher" --test-only
+bash "$launcher" --submit
+```
+
+Append task numbers to select a subset. For example, `bash "$launcher" --test-only 5`
+checks the 11/6 run alone. The launcher skips missing, ambiguous, uncommitted
+or invalid run files. If two files target the same seed and experiment,
+it skips both. The remaining tasks keep their original indices. A partial
+scheduling check or submission returns status 3 and lists the skipped tasks.
+After a partial submission, record the job ID and retry only the skipped
+indices. Changes to shared training code or missing environment settings
+stop the whole submission.
+
+Keep the checkout at the submitted revision. Record the array ID and
+check `/scratch/$USER/slurm-hjepa-e004-e005-<array>_<task>.out` for each
+task. The default output directory is
+`/scratch/$USER/jepacollapse/E004-E005/<array>/seed<seed>/<experiment>/`.
+Each directory holds its own `launch.json`, `updates.jsonl`, `results.tsv`,
+restart state and [evaluation artifacts](../../README.md#saved-files).
+Use the run IDs from `launch.json` in both records for tasks 0 and 1.
+
+A Slurm requeue uses the same directory and resumes from the latest restart
+checkpoint. For a fresh attempt, check the previous job and its log first.
+Pass only the needed indices, for example `bash "$launcher" --submit 4 5`
+for 11/3 and 11/6. This creates new run IDs and preserves earlier attempts.
+
+### Check the paired runs
+
+After training, set `ARRAY_ID` to the submitted array ID. The
+[offline audit](./audit.py) checks the revision, window order and
+learning rates within each seed. It matches all five checkpoints to
+the 1,200 E001 validation IDs and labels. The full array yields 65
+rows across 13 levels and five checkpoints.
+
+```bash
+root="/scratch/$USER/jepacollapse/E004-E005/${ARRAY_ID:?}"
+.venv/bin/python -m index.E004.audit "$root"/seed*/* > "$root/diagnostics.tsv"
+```
+
+For partial results or retries, pass the individual run directories, one
+attempt per seed and configuration. Record failed or stopped attempts
+separately. A blank ratio means its denominator was zero or undefined.
+Only the final readout at step 2,188 has probe scores. The audit keeps
+raw errors for collapsed runs and marks their status.

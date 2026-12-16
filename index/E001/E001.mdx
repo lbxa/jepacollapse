@@ -56,24 +56,25 @@ probes would count against it.
 
 ### Experiment matrix
 
-Each [experiment name](../../configs/screen) records window (`w`), stride (`s`) and
+Each experiment name records window (`w`), stride (`s`) and
 context (`c`) for each level. For example, `l1-w2s2c3_l2-w1s2c6` uses 2/2/3
-at Level 1 and 1/2/6 at Level 2. Use the same name for the trainer's
-`screen=` override. History is the longest predictor input span in raw frames,
-including any gaps.
+at Level 1 and 1/2/6 at Level 2. History is the longest predictor input
+span in raw frames, including any gaps. Each row links to the current
+standard configuration. The [rapid files](../../configs/e001/rapid) use
+the same names. See [Evidence](#evidence) for the original training revision.
 
 | Run | Question | L1 | L2 | L1 history | L2 history |
 |---|---|---|---|---:|---:|
-| `l1-w2s2c3_l2-w1s2c3` | Two-level baseline | 2/2/3 | 1/2/3 | 6 | 10 |
-| `l1-w2s2c3_l2-w1s2c6` | Long upper context | 2/2/3 | 1/2/6 | 6 | 22 |
-| `l1-w2s2c11_l2-w1s2c3` | Long lower context | 2/2/11 | 1/2/3 | 22 | 10 |
-| `l1-w2s2c11_l2-w1s2c6` | Both contexts long | 2/2/11 | 1/2/6 | 22 | 22 |
-| `l1-w2s2c3` | Single level | 2/2/3 | — | 6 | — |
-| `l1-w2s2c11` | Single level, long context | 2/2/11 | — | 22 | — |
-| `l1-w2s2c3_l2-w1s2c2` | Minimal upper context | 2/2/3 | 1/2/2 | 6 | 6 |
-| `l1-w2s2c3_l2-w1s2c5` | Intermediate upper context | 2/2/3 | 1/2/5 | 6 | 18 |
-| `l1-w2s2c3_l2-w1s4c3` | Longer prediction horizon | 2/2/3 | 1/4/3 | 6 | 18 |
-| `l1-w6s2c3_l2-w1s4c3` | Wider lower window | 6/2/3 | 1/4/3 | 10 | 22 |
+| [`l1-w2s2c3_l2-w1s2c3`](../../configs/e001/standard/l1-w2s2c3_l2-w1s2c3.yaml) | Two-level baseline | 2/2/3 | 1/2/3 | 6 | 10 |
+| [`l1-w2s2c3_l2-w1s2c6`](../../configs/e001/standard/l1-w2s2c3_l2-w1s2c6.yaml) | Long upper context | 2/2/3 | 1/2/6 | 6 | 22 |
+| [`l1-w2s2c11_l2-w1s2c3`](../../configs/e001/standard/l1-w2s2c11_l2-w1s2c3.yaml) | Long lower context | 2/2/11 | 1/2/3 | 22 | 10 |
+| [`l1-w2s2c11_l2-w1s2c6`](../../configs/e001/standard/l1-w2s2c11_l2-w1s2c6.yaml) | Both contexts long | 2/2/11 | 1/2/6 | 22 | 22 |
+| [`l1-w2s2c3`](../../configs/e001/standard/l1-w2s2c3.yaml) | Single level | 2/2/3 | — | 6 | — |
+| [`l1-w2s2c11`](../../configs/e001/standard/l1-w2s2c11.yaml) | Single level, long context | 2/2/11 | — | 22 | — |
+| [`l1-w2s2c3_l2-w1s2c2`](../../configs/e001/standard/l1-w2s2c3_l2-w1s2c2.yaml) | Minimal upper context | 2/2/3 | 1/2/2 | 6 | 6 |
+| [`l1-w2s2c3_l2-w1s2c5`](../../configs/e001/standard/l1-w2s2c3_l2-w1s2c5.yaml) | Intermediate upper context | 2/2/3 | 1/2/5 | 6 | 18 |
+| [`l1-w2s2c3_l2-w1s4c3`](../../configs/e001/standard/l1-w2s2c3_l2-w1s4c3.yaml) | Longer prediction horizon | 2/2/3 | 1/4/3 | 6 | 18 |
+| [`l1-w6s2c3_l2-w1s4c3`](../../configs/e001/standard/l1-w6s2c3_l2-w1s4c3.yaml) | Wider lower window | 6/2/3 | 1/4/3 | 10 | 22 |
 
 - **Context.** The first four runs vary upper and lower contexts independently.
   At lower context 3, upper contexts 2, 3, 5 and 6 span increasing histories.
@@ -258,11 +259,12 @@ Append `--explore final` or `--explore l1` to the second command to rotate
 the six panels together. The [archive instructions](../E004/E004.mdx#inspect-the-e001-projections)
 describe how to recover the coordinates from the original runs.
 
-## Repeat the training screen
+## Repeat the original E001 runs
 
 Use the [Burst setup at the training revision](https://github.com/lbxa/jepacollapse/blob/2010df0bd1363b8f0ddedd90e431f4caf57ae111/README.md#h-jepa-screening-on-nyu-burst)
-with the full Active Matter dataset. From that checkout's root, the following
-command submits a fresh array with new run IDs.
+with the full Active Matter dataset. That revision called the standard
+schedule `screen`. From its root, the following command submits a fresh
+array with new run IDs.
 
 ```bash
 bash scripts/active_matter/run_hjepa.sh --submit screen --all

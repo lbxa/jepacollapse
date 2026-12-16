@@ -57,8 +57,7 @@ A100-SXM4 40 GB, eight CPUs and 32 GB host memory. PyTorch reported six
 CPU threads except in the excluded pinning trial. Each trial started in a
 fresh process and ran 10 warmup updates followed by 30 timed updates.
 
-- **Workload.** [Standard screen](../../configs/train_hjepa_screen.yaml),
-  [contexts 11 / 6](../../configs/screen/l1-w2s2c11_l2-w1s2c6.yaml), seed 0.
+- **Workload.** [Standard run with contexts 11 / 6](../../configs/e001/standard/l1-w2s2c11_l2-w1s2c6.yaml), seed 0.
   The train index contained 45 shards, 175 trajectories and 8,750 windows.
   Each full update accumulated four two-window microbatches. The probe kept
   teacher forcing, per-microbatch VICReg, AdamW and the original two-epoch
@@ -280,7 +279,7 @@ updates. It excludes evaluation, saves, online logging and startup. The
 historical run's storage load is unknown. [E003](../E003/E003.mdx) later
 measured the full two-epoch screen including validation.
 
-The [rapid schedule](../../configs/train_hjepa_rapid.yaml) takes 306 updates
+The [rapid schedule](../../configs/e001/rapid/l1-w2s2c11_l2-w1s2c6.yaml) takes 306 updates
 by sampling every eighth start. Switching to it changes training exposure.
 The [30-epoch preset](../../configs/train_activematter_hjepa.yaml) takes
 32,820 updates at full density. The earlier 72.6-hour estimate assumes
