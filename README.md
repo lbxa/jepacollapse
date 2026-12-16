@@ -9,6 +9,20 @@ predicts the physical parameters α and ζ.
 
 [Methodology](#experiment-methodology) · [Setup](#setup) · [Run experiments](#run-experiments) · [Evaluation](#evaluation) · [Metrics and artifacts](#metrics-and-artifacts) · [Model](#active-matter-model) · [Baselines](#baselines)
 
+## Research Workflow
+
+1. Design and register. Follow the experiment methodology below. Reserve an experiment ID and document the investigation in `index/EXYZ/EXYZ.mdx`.
+2. Branch. Create a research branch from an up-to-date main using `git checkout -b research/EXYZ main`.
+3. Implement.
+   - Place implementation changes in their respective source modules.
+   - Name the Hydra configuration after the experiment.
+   - Place reproducible Slurm launch scripts under scripts/.
+4. Validate. Run a fast smoke test covering configuration, data loading, training, checkpointing and evaluation.
+5. Submit and monitor. Push the tested revision, verify it on the cluster and launch independent configurations in parallel. 
+    a. Record commit hashes, seeds, Slurm job IDs and W&B run IDs.
+6. Evaluate and document. Record run summaries in `results.tsv`. Store analyses, diagnostics, figures and conclusions in `index/EXYZ/` so it becomes self-contained.
+7. Decide. Record whether to reject, repeat, scale up or adopt the change. Repeat promising findings across seeds before drawing conclusions. Reserve the test split for final selection
+
 ## Experiment methodology
 
 We screen many hypotheses at low cost, then spend more compute on effects
@@ -182,7 +196,7 @@ Use the original training revision to resume an older run because the
 trainer checks the saved configuration before restoring it.
 
 Start with the two-epoch [rapid preset](configs/train_hjepa_rapid.yaml).
-Choose a configuration from the [screen presets](configs/screen).
+Choose a configuration from the [E001 experiment matrix](index/E001/E001.mdx#experiment-matrix).
 Pass its name with `screen=` and put any other `key=value` overrides after
 the configuration path.
 

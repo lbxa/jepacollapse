@@ -1,0 +1,134 @@
+---
+id: E005
+name: One versus two H-JEPA levels across three seeds
+status: proposed
+outcome: pending
+description: Test whether adding a second level at context 3 and stride 2 lowers mean validation error on two fresh seeds.
+seeds: [0, 1, 2]
+relations:
+  - type: replicates
+    experiment: E001
+    reason: Adding L2 lowered mean probe error by 11.0% on seed 0 despite a higher linear error.
+  - type: related_to
+    experiment: E004
+    reason: Both investigations use the same short-context pair on seed 1.
+---
+
+# E005 · One versus two H-JEPA levels across three seeds
+
+## Motivation
+
+In [E001](../E001/E001.mdx#stride-and-number-of-levels), adding a second
+level at context 3 lowered kNN MSE by 19.7% and raised linear MSE by 13.4%.
+The mean fell from 0.869 to 0.774. We selected this comparison after seeing
+seed 0, so the two fresh seeds provide the replication test.
+
+## Hypothesis
+
+At stride 2 and context 3, adding L2 improves kNN recovery of the physical
+parameters enough to outweigh the loss in linear recovery.
+
+## Prediction
+
+On seeds 1 and 2, the two-level model will have lower kNN MSE and lower
+mean probe MSE than the single-level model trained with the same seed.
+If the mean falls but the kNN gain disappears, the proposed explanation
+fails even if the selection score improves.
+
+## Experimental Design
+
+Use the [standard screen](../../configs/train_hjepa_screen.yaml) on Active
+Matter with teacher forcing, VICReg, two epochs and 2,188 updates. Keep
+the training window order paired within each seed. Evaluate the same
+1,200 validation windows at the final update. Reserve the test split.
+
+### Experiment matrix
+
+In each configuration name, `w` counts input states per window, `s` is the
+stride in input states and `c` counts context states. L1 receives frames.
+L2 receives L1 states. A dash means the level is absent.
+
+| Configuration | Role | Levels | L1 context (states) | L1 stride (frames) | L2 context (states) | L2 stride (L1 states) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `l1-w2s2c3` | Control | 1 | 3 | 2 | — | — |
+| `l1-w2s2c3_l2-w1s2c3` | Add L2 | 2 | 3 | 2 | 3 | 2 |
+
+L1 uses a two-frame window in both runs. L2 uses a one-state window.
+Adding L2 changes the final readout from L1 to L2. Report L1 diagnostics
+in both models so that a change at L1 is visible separately.
+
+| Seed | Source | New runs |
+| ---: | --- | ---: |
+| 0 | Original E001 pair, final update only | 0 |
+| 1 | One pair shared with [E004](../E004/E004.mdx) | 2 |
+| 2 | Independent pair for E005 | 2 |
+
+Six runs in total, four new. The original pair took 6.91 GPU-hours.
+Allow roughly 13.8 GPU-hours for the new pairs plus the extra diagnostics.
+Count seed 1 once across both investigations.
+
+### Paired analysis
+
+Compute the mean of linear and kNN validation MSE for each run. Both
+probes average the standardized α and ζ errors. For each seed, subtract
+the single-level score from the two-level score. Negative differences
+favor two levels. Show every paired difference for both probes and their
+mean. Report the average and range across all three seeds alongside the
+two fresh results. The seed is the replicate.
+
+For new runs, measure each level at steps 0, 547, 1,094, 1,641 and 2,188.
+Track RMS spread, effective covariance rank, temporal rank and next-state
+MSE against copying. Flag zero spread or rank one at any level. Keep failed
+and collapsed attempts visible. Use final-update probe scores throughout.
+
+## Evidence
+
+The two seed-0 runs are [one level](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3-78036)
+and [two levels](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c3-78036).
+Their [measurements](../E001/results.tsv) and [per-level diagnostics](../E001/collapse.tsv)
+come from array 78036 at training revision `2010df0`.
+
+For each new attempt, record the training commit, resolved configuration,
+seed, run ID, W&B link, status and evaluation artifacts. Use the same IDs
+in both records for the shared runs. Keep the three paired differences
+and the plot beside this entry.
+
+## Observations
+
+The two fresh pairs have not run.
+
+## Interpretation
+
+The original pair has no intermediate diagnostics. Compare all three
+seeds at the final update and use seeds 1 and 2 to study when spread
+changes. A better mean can hide worse linear recovery.
+
+## Decision
+
+Advance the two-level model if both fresh pairs remain eligible and both
+favor it on mean MSE. Report whether each probe reproduced its original
+direction. If seeds disagree, retain both controls and investigate the
+variance across seeds before scaling. Review any loss of spread or rank
+and any persistent forecast deficit before a longer run.
+
+## Related Experiments
+
+[E001](../E001/E001.mdx) selected the comparison.
+[E004](../E004/E004.mdx) tests whether longer context changes it.
+
+# Reproduction instructions
+
+Follow the [project setup](../../README.md#setup). Run each configuration
+once for each fresh seed, reusing any completed seed-1 pair from E004.
+For example, the seed-2 control uses the following command from the
+repository root. Give each fresh attempt its own output directory.
+
+```bash
+python -m physics_hjepa.train_hjepa configs/train_hjepa_screen.yaml \
+  screen=l1-w2s2c3 train.seed=2 train.collapse_every=547 train.probe_every=null \
+  out_path=checkpoints/E005/seed2/l1-w2s2c3 results_path=checkpoints/E005/results.tsv
+```
+
+Change the configuration name in both `screen` and `out_path` for the
+second row. Use the same training revision and evaluation schedule for
+all four new runs.
