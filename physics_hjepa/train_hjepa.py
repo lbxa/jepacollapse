@@ -3,6 +3,7 @@
 import argparse
 from itertools import islice
 from math import ceil, prod
+import os
 from pathlib import Path
 
 from omegaconf import OmegaConf
@@ -39,14 +40,36 @@ def _save(path, state):
     temporary.replace(path)
 
 
+def _worker_started(worker_id):
+    print(f"Training worker {worker_id} started (pid={os.getpid()})", flush=True)
+
+
+def training_loader(dataset, settings, *, resume_from=None, start=0):
+    """Use the same worker settings for a fresh epoch and a mid-epoch restart."""
+    workers = settings.get("num_workers", 0)
+    prefetch = settings.get("prefetch_factor")
+    if type(workers) is not int or workers < 0:
+        raise ValueError("train.num_workers must be a nonnegative integer.")
+    if prefetch is not None and (not workers or type(prefetch) is not int or prefetch < 1):
+        raise ValueError("train.prefetch_factor needs a positive integer and nonzero workers.")
+    options = dict(num_workers=workers, prefetch_factor=prefetch, worker_init_fn=_worker_started)
+    if resume_from is not None:
+        # Iterate the original permutation, skipping completed batches before any reads.
+        return DataLoader(dataset, batch_sampler=islice(resume_from.batch_sampler, start, None),
+                          generator=resume_from.generator, **options)
+    # Keep shuffling independent of crop draws and model initialization.
+    return DataLoader(dataset, batch_size=settings.batch_size, shuffle=True, drop_last=True,
+                      generator=torch.Generator().manual_seed(settings.seed), **options)
+
+
 def train(cfg, *, check_config=False):
     check_training_environment(cfg)
     data, settings = cfg.dataset, cfg.train
     torch.manual_seed(settings.seed)
     dataset = get_dataset(data.name, data.num_frames, resolution=data.resolution, offset=data.offset)
-    # Crop draws and model initialization must not change the shuffle across variants.
-    loader = DataLoader(dataset, batch_size=settings.batch_size, shuffle=True, drop_last=True,
-                        generator=torch.Generator().manual_seed(settings.seed))
+    loader = training_loader(dataset, settings)
+    print(f"Training loader: workers={loader.num_workers} prefetch={loader.prefetch_factor} "
+          f"windows={len(dataset)}")
     if not len(loader) or settings.accumulation < 1:
         raise ValueError("Need at least one full batch and a positive accumulation count.")
 
@@ -127,8 +150,7 @@ def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness):
         start = completed * settings.accumulation if epoch == first_epoch else 0
         remaining = loader
         if start:
-            remaining = DataLoader(loader.dataset, batch_sampler=islice(loader.batch_sampler, start, None),
-                                   generator=loader.generator)
+            remaining = training_loader(loader.dataset, settings, resume_from=loader, start=start)
         batches = tqdm(remaining, initial=start, total=len(loader), desc=f"Epoch {epoch + 1}/{settings.num_epochs}")
         for i, batch in enumerate(batches, start):
             if i % settings.accumulation == 0:
