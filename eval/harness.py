@@ -3,7 +3,7 @@
 import argparse
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import getpass
 import os
 from pathlib import Path
@@ -29,7 +29,7 @@ __all__ = ["COLUMNS", "EvaluationHarness", "EvaluationSchedule", "ProbeResult", 
 
 
 MODEL_FORMATS = {
-    "jepa": (encode_jepa, CheckpointFormat("ConvEncoder.pth", "config.yaml")),
+    "jepa": (encode_jepa, CheckpointFormat("ConvEncoder.pth", "config.yaml", "ConvPredictor.pth")),
     "hjepa": (encode_hjepa, CheckpointFormat("model.pt")),
 }
 
@@ -125,6 +125,8 @@ class EvaluationHarness:
             raise ValueError("The checkpoint belongs to a different run.")
 
         self.encode, checkpoint = MODEL_FORMATS[architecture]
+        if predictor is None and checkpoint.predictor:
+            checkpoint = replace(checkpoint, predictor=None)
         self.artifacts = RunArtifacts(cfg, self.run_id, run, checkpoint)
         self.output = self.artifacts.output
         self.schedule = EvaluationSchedule(cfg.train.get("probe_every"), cfg.train.get("collapse_every"))
@@ -147,10 +149,10 @@ class EvaluationHarness:
         }
 
     @contextmanager
-    def training(self, optimizer, *, total_steps=None):
+    def training(self, optimizer, *, total_steps=None, on_update=None):
         """Count optimizer updates across epochs, including gradient accumulation."""
         self.total_steps = total_steps
-        self.tracker = TrainingMetrics(self.cfg, self.architecture, optimizer, self.run)
+        self.tracker = TrainingMetrics(self.cfg, self.architecture, optimizer, self.run, on_update=on_update)
         # W&B and the local checkpoint can each be ahead of the other.
         for key, value in self.previous_totals.items():
             self.tracker.previous[key] = max(self.tracker.previous.get(key, 0), value)
@@ -221,7 +223,8 @@ class EvaluationHarness:
     def _measure(self, directory: Path, event: EvaluationPass):
         """Share a single frozen model and encoding pass across both measurements."""
         model = _snapshot(self.model)
-        predictor = _snapshot(self.predictor) if event.diagnostics and self.predictor is not None else None
+        predictor = _snapshot(self.predictor) if self.predictor is not None else None
+        snapshot = self.artifacts.save_step(self.steps, directory, model, predictor)
         check = collapse.CollapseCheck(self.cfg, self.steps) if event.diagnostics else None
         path = directory / "embeddings.npz" if event.probes else None
         levels = {} if event.probes else None
@@ -235,15 +238,15 @@ class EvaluationHarness:
             metrics.update(scalars)
         if event.probes:
             result = ProbeResult(validation_scores(path), levels)
-            self._consider_checkpoint(model, directory, result)
+            self._consider_checkpoint(snapshot, directory, result)
             metrics.update(result.metrics())
         return metrics
 
-    def _consider_checkpoint(self, model, directory, result: ProbeResult):
+    def _consider_checkpoint(self, snapshot, directory, result: ProbeResult):
         if result.rejected_levels:
             print(f"Step {self.steps} rejected for collapse at levels {result.rejected_levels}")
         if result.improves(self.best_mean_mse):
-            self.artifacts.save_best(self.steps, model, directory)
+            self.artifacts.save_best(self.steps, snapshot, directory)
             self.best = result.summary()
             self.best_mean_mse = result.mean_mse
 

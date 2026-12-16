@@ -34,7 +34,7 @@ def training_run(cfg, *, name=None):
             yield run
 
 
-def _commit():
+def git_commit():
     try:
         return subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=os.path.dirname(__file__),
@@ -82,10 +82,11 @@ def _loss_names(cfg):
 class TrainingMetrics:
     """Reduce detached microbatch losses exactly once per optimizer update."""
 
-    def __init__(self, cfg, architecture, optimizer, run):
+    def __init__(self, cfg, architecture, optimizer, run, *, on_update=None):
         self.run = run
+        self.on_update = on_update
         self.world_size = dist.get_world_size() if dist.is_initialized() else 1
-        self.enabled = run is not None or (self.world_size > 1 and _enabled(cfg))
+        self.enabled = run is not None or on_update is not None or (self.world_size > 1 and _enabled(cfg))
         self.names = _loss_names(cfg)
         self.params = [p for group in optimizer.param_groups for p in group["params"]]
         self.device = self.params[0].device
@@ -101,7 +102,7 @@ class TrainingMetrics:
                 self.previous = {name: run.summary.get(f"compute/{name}", 0)
                                  for name in ("wall_minutes", "gpu_hours", "peak_vram_gb")}
             run.config.update({
-                "git_commit": _commit(), "architecture": architecture,
+                "git_commit": git_commit(), "architecture": architecture,
                 "parameter_count": sum(p.numel() for p in self.params),
                 "precision": str(self.params[0].dtype).removeprefix("torch."),
                 "gpu_model": torch.cuda.get_device_name(self.device) if self.cuda else None,
@@ -136,7 +137,7 @@ class TrainingMetrics:
         totals = torch.stack([*self.sums.values(), self.params[0].new_tensor(self.count)])
         if self.world_size > 1:
             dist.all_reduce(totals)
-        if self.run is not None:
+        if self.run is not None or self.on_update is not None:
             gradients = [p.grad.detach().norm() for p in self.params if p.grad is not None]
             norm = torch.stack(gradients).norm().item() if gradients else 0.
             losses = dict(zip(self.sums, (totals[:-1] / totals[-1]).tolist(), strict=True))
@@ -145,11 +146,15 @@ class TrainingMetrics:
                     components = [v for k, v in losses.items() if k.endswith(f"_{term}")]
                     if components:
                         losses[term] = sum(components)
-            self.run.log({
+            fields = {
                 "train/step": step, "train/epoch": self.epoch,
                 "train/lr": optimizer.param_groups[0]["lr"], "train/grad_norm": norm,
                 **{f"train/{name}": value for name, value in losses.items()},
-            })
+            }
+            if self.run is not None:
+                self.run.log(fields)
+            if self.on_update is not None:
+                self.on_update(fields)
         self.sums.clear()
         self.count = 0
 

@@ -9,11 +9,14 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from eval.harness import _append_result
+from physics_jepa.utils.hydra import compose
 
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = "scripts/active_matter/run_hjepa.sh"
 BATCH = "scripts/active_matter/hjepa_screen.slurm"
+E003 = "scripts/active_matter/run_hjepa_e003.sh"
+E003_BATCH = "scripts/active_matter/hjepa_e003.slurm"
 
 
 class BurstScreenTests(unittest.TestCase):
@@ -26,6 +29,10 @@ class BurstScreenTests(unittest.TestCase):
         # Print the actual sbatch and trainer arguments. macOS lacks Linux flock.
         for name in ("sbatch", "python"):
             (binaries / name).symlink_to("/bin/echo")
+        # Dispatch "git rev-parse HEAD" and "git status" without a checkout.
+        (binaries / "git").symlink_to("/usr/bin/env")
+        (binaries / "rev-parse").symlink_to("/bin/echo")
+        (binaries / "status").symlink_to("/usr/bin/true")
         if not shutil.which("flock"):
             (binaries / "flock").symlink_to("/usr/bin/true")
         for split in ("train", "valid", "test"):
@@ -88,6 +95,72 @@ class BurstScreenTests(unittest.TestCase):
         self.launch("--submit", "rapid", "l1-w2s2c3", "l1-w2s2c3", success=False)
         self.launch("screen", "l1-w2s2c3", "l1-w2s2c11", script=BATCH, success=False)
         self.launch("screen", "l1-w2s2c3", script=BATCH, SLURM_ARRAY_TASK_ID="1", success=False)
+
+    def test_e003_independent_submissions_and_retry(self):
+        out = self.root / "batch42"
+        labels = ["baseline", "workers4", "workers4-chunk32", "workers4-no-checkpoint", "restart"]
+        plan = self.launch("--test-only", str(out), script=E003)
+        self.assertEqual(plan.count("--test-only"), 5)
+        self.assertEqual(plan.count("--time=08:00:00"), 4)
+        self.assertEqual(plan.count("--time=00:15:00"), 1)
+        for label in labels:
+            self.assertIn(f"{E003_BATCH} {out} {label} HEAD", plan)
+        for option in ("--wrap", "--dependency", "--array", "perf.py"):
+            self.assertNotIn(option, plan)
+        self.assertFalse(out.exists())
+        for invalid in (["workers4", "unknown"], ["restart", "restart"]):
+            self.launch("--submit", str(out), *invalid, script=E003, success=False)
+        self.assertFalse(out.exists())
+
+        failing = self.root / "failing"
+        failing.mkdir()
+        (failing / "sbatch").symlink_to("/usr/bin/false")
+        errors = self.launch("--submit", str(out), script=E003, success=False,
+                             PATH=f"{failing}:{self.env['PATH']}")
+        self.assertEqual(errors.count("Submission failed"), 5)
+        jobs = out / "jobs.tsv"
+        self.assertEqual(jobs.read_text().splitlines()[1:], [f"{label}\tFAILED\tHEAD" for label in labels])
+        _append_result(out / "baseline/results.tsv", {"run_id": "hjepa-e003-batch42-baseline",
+                                                      "status": "completed"})
+        retry = self.launch("--submit", str(out), "baseline", "workers4", script=E003)
+        self.assertIn("Skipping finished E003 job baseline", retry)
+        self.assertEqual(retry.count(E003_BATCH), 1)
+        self.assertIn("--job-name=e003-workers4", retry)
+        self.assertEqual(len(jobs.read_text().splitlines()), 7)
+
+    def test_e003_workers_run_the_production_entry_points(self):
+        out = self.root / "batch42"
+        out.mkdir()
+        overrides = {
+            "baseline": ["train.num_workers=0", "train.prefetch_factor=null"],
+            "workers4": [],
+            "workers4-chunk32": ["model.levels.0.encoder_batch_size=32"],
+            "workers4-no-checkpoint": ["model.checkpoint_encoder=false"],
+        }
+        config = "configs/train_hjepa_e003.yaml"
+        for label, args in overrides.items():
+            command = self.launch(str(out), label, "HEAD", script=E003_BATCH)
+            self.assertEqual(command.split(), [
+                "-u", "-m", "physics_hjepa.train_hjepa", config, f"out_path={out / label}",
+                f"results_path={out / label}/results.tsv", f"+run_id=hjepa-e003-batch42-{label}", *args,
+            ])
+            cfg = compose(str(ROOT / config), command.split()[4:])
+            self.assertEqual(cfg.experiment, "l1-w2s2c11_l2-w1s2c6")
+            self.assertEqual((cfg.train.seed, cfg.train.num_epochs, cfg.train.restart_every), (0, 2, 50))
+            self.assertEqual((cfg.train.batch_size, cfg.train.accumulation), (2, 4))
+            self.assertTrue(cfg.train.trace)
+            self.assertEqual(cfg.train.required_gpu, "A100")
+            self.assertEqual(cfg.train.num_workers, 0 if label == "baseline" else 4)
+            self.assertEqual(cfg.train.prefetch_factor, None if label == "baseline" else 2)
+            self.assertEqual(cfg.model.checkpoint_encoder, label != "workers4-no-checkpoint")
+            self.assertEqual(cfg.model.levels[0].encoder_batch_size, 32 if label == "workers4-chunk32" else 8)
+        restart = self.launch(str(out), "restart", "HEAD", script=E003_BATCH)
+        self.assertEqual(restart.split(), ["-u", "-m", "index.E003.check_restart", config, str(out)])
+        changed = self.launch(str(out), "restart", "old-sha", script=E003_BATCH, success=False)
+        self.assertIn("checkout changed", changed)
+        _append_result(out / "workers4/results.tsv", {"run_id": "hjepa-e003-batch42-workers4",
+                                                      "status": "collapsed"})
+        self.assertIn("Skipping finished", self.launch(str(out), "workers4", "HEAD", script=E003_BATCH))
 
     def test_serial_resume_budgets_only_unfinished_runs(self):
         labels = ("l1-w2s2c3", "l1-w2s2c11")

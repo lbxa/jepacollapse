@@ -1,0 +1,3 @@
+interface:
+  display_name: "Log experiment"
+  short_description: "Record a run or screen in the jepacollapse index"

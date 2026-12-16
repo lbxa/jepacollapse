@@ -9,6 +9,20 @@ predicts the physical parameters α and ζ.
 
 [Methodology](#experiment-methodology) · [Setup](#setup) · [Run experiments](#run-experiments) · [Evaluation](#evaluation) · [Metrics and artifacts](#metrics-and-artifacts) · [Model](#active-matter-model) · [Baselines](#baselines)
 
+## Research Workflow
+
+1. Design and register. Follow the experiment methodology below. Reserve an experiment ID and document the investigation in `index/EXYZ/EXYZ.mdx`.
+2. Branch. Create a research branch from an up-to-date main using `git checkout -b research/EXYZ main`.
+3. Implement.
+   - Place implementation changes in their respective source modules.
+   - Name the Hydra configuration after the experiment.
+   - Place reproducible Slurm launch scripts under scripts/.
+4. Validate. Run a fast smoke test covering configuration, data loading, training, checkpointing and evaluation.
+5. Submit and monitor. Push the tested revision, verify it on the cluster and launch independent configurations in parallel. 
+    a. Record commit hashes, seeds, Slurm job IDs and W&B run IDs.
+6. Evaluate and document. Record run summaries in `results.tsv`. Store analyses, diagnostics, figures and conclusions in `index/EXYZ/` so it becomes self-contained.
+7. Decide. Record whether to reject, repeat, scale up or adopt the change. Repeat promising findings across seeds before drawing conclusions. Reserve the test split for final selection
+
 ## Experiment methodology
 
 We screen many hypotheses at low cost, then spend more compute on effects
@@ -49,6 +63,14 @@ experiments to repeat or scale up.
 These are planning targets. The [Burst schedules](#burst-schedules) have their
 own training budgets and time limits. In particular, the Burst smoke job
 exercises the entire training and evaluation pipeline on a subset.
+
+### Experiment index
+
+> Untracked experiments might as well not exist.
+
+The experiment index found at `index/` tracks all of our experiments and decision making process around them.
+
+This is essential information to colocate with the experimental code.
 
 ## Setup
 
@@ -118,6 +140,11 @@ evaluation and the TSV summary. The Burst smoke job uses these overrides.
 
 ### Store checkpoints and embeddings
 
+At every probe or collapse check, the harness saves the model weights and
+configuration in `<out_path>/probes/<run_id>/checkpoints/<step>/`. These
+local snapshots include rejected checkpoints and fully collapsed runs.
+H-JEPA stores its predictors in `model.pt`. JEPA saves them separately.
+
 After a successful run, the primary worker uploads the [selected checkpoint](#checkpoint-selection)
 and its matching embeddings to `hf://buckets/<HF_BUCKET>/<run_id>/`.
 Reusing a run ID replaces files with the same name.
@@ -127,6 +154,7 @@ Reusing a run ID replaces files with the same name.
 | Both | `embeddings.npz` | Frozen embeddings for all three splits | `val/embeddings_uri` |
 | H-JEPA | `model.pt` | Selected weights and configuration | `val/checkpoint_uri` |
 | JEPA | `ConvEncoder.pth` | Selected encoder weights | `val/checkpoint_uri` |
+| JEPA | `ConvPredictor.pth` | Matching predictor weights | `val/predictor_uri` |
 | JEPA | `config.yaml` | Configuration required beside the encoder weights | `val/config_uri` |
 
 To [reproduce the embeddings](#manual-export-and-validation), download the
@@ -156,9 +184,21 @@ JEPA_TEST_HF_UPLOAD=1 python -m unittest discover -s tests -p test_embeddings.py
 
 ### Run one configuration
 
+The [H-JEPA production preset](configs/train_activematter_hjepa.yaml),
+standard screens and rapid runs use four training workers, two prefetched
+batches per worker and an L1 chunk of eight frames. Encoder activation
+checkpointing is off. The optimizer still accumulates four microbatches
+of two windows, and the Burst launcher still saves restart checkpoints.
+
+For a smaller GPU, pass `model.checkpoint_encoder=true` to the trainer.
+For serial loading, pass `train.num_workers=0 train.prefetch_factor=null`.
+Use the original training revision to resume an older run because the
+trainer checks the saved configuration before restoring it.
+
 Start with the two-epoch [rapid preset](configs/train_hjepa_rapid.yaml).
-Choose an [experiment](#experiment-matrix) with `screen=` and pass
-`key=value` overrides after the configuration path.
+Choose a configuration from the [E001 experiment matrix](index/E001/E001.mdx#experiment-matrix).
+Pass its name with `screen=` and put any other `key=value` overrides after
+the configuration path.
 
 ```bash
 python -m physics_hjepa.train_hjepa configs/train_hjepa_rapid.yaml \
@@ -222,6 +262,23 @@ bash scripts/active_matter/run_hjepa.sh --submit screen \
   l1-w2s2c3_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
 ```
 
+#### Measure H-JEPA throughput
+
+In [E003](index/E003/E003.mdx), the long-context screen took 70.04 minutes
+including validation on a 40 GB A100, down 72.3% from 253.09 minutes with
+serial loading and checkpointing on. Peak GPU allocation rose from 2.63 to
+16.46 GB. Mean validation MSE was 4.5% higher in this single-seed comparison.
+
+The [E003 launcher](scripts/active_matter/run_hjepa_e003.sh) submits
+independent jobs for serial loading, four workers, chunk size 32,
+checkpointing off and restart replay. The [Slurm job](scripts/active_matter/hjepa_e003.slurm)
+uses a [checkpointed control](configs/train_hjepa_e003.yaml) to reproduce
+the original comparisons. The `workers4-no-checkpoint` case matches the
+production loader and encoder settings. See the [reproduction instructions](index/E003/E003.mdx#reproduction-instructions)
+for submission and comparison commands.
+Use `--test-only` to check scheduling, or append case names to submit a subset.
+Keep the checkout at the submitted revision for queued jobs and requeues.
+
 ### Burst schedules
 
 Both schedules use seed 0, two epochs, one warmup epoch, teacher forcing
@@ -232,50 +289,21 @@ changes the number of optimizer updates on the 175-trajectory training set.
 
 | Schedule | Training starts | Updates | A100 time per run | Slurm limit |
 | --- | --- | ---: | ---: | ---: |
-| [Rapid](configs/train_hjepa_rapid.yaml) | Every 8 frames | 306 | 38–44 min measured | 1 h 15 min |
-| [Standard screen](configs/train_hjepa_screen.yaml) | Every frame | 2,188 | ~4 h 35 min estimated | 8 h |
+| [Rapid](configs/train_hjepa_rapid.yaml) | Every 8 frames | 306 | 38–44 min with the old settings | 1 h 15 min |
+| [Standard screen](configs/train_hjepa_screen.yaml) | Every frame | 2,188 | 70.04 min for E003 contexts 11/6 | 8 h |
 
 <details>
-<summary>How we estimate the A100 time budget</summary>
+<summary>Scope of the A100 timings</summary>
 
 In [rapid job 77881](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-rapid-l1-w2s2c11_l2-w1s2c6-77881),
-the slowest run spent 37.5 minutes training and 6.7 minutes evaluating.
-The standard estimate scales training by 2,188 / 306 and adds one evaluation.
-For the time limit, we budget eight times the training cost, one evaluation,
-and a 50% slowdown for both, leaving about 20 minutes for startup, checkpoints
-and W&B sync. The standard schedule and concurrent I/O are still unmeasured.
-These limits cover the two-epoch presets only.
+the slowest run spent 37.5 minutes training and 6.7 minutes evaluating
+before the production settings changed. We have no updated rapid timing.
+The standard timing comes from [job 80591](index/E003/LQpiOzIC/workers4-no-checkpoint/summary.json)
+with seed 0, four workers, chunk 8 and activation checkpointing off.
+Other context lengths and the 30-epoch preset may have different runtimes
+and memory requirements. The limits above cover the two-epoch presets only.
 
 </details>
-
-### Experiment matrix
-
-Each [experiment name](configs/screen) records window (`w`), stride (`s`) and
-context (`c`) for each level. For example, `l1-w2s2c3_l2-w1s2c6` uses 2/2/3
-at Level 1 and 1/2/6 at Level 2. Use the same name for the trainer's
-`screen=` override. History is the longest predictor input span in raw frames,
-including any gaps.
-
-| Run | Question | L1 | L2 | L1 history | L2 history |
-|---|---|---|---|---:|---:|
-| `l1-w2s2c3_l2-w1s2c3` | Two-level baseline | 2/2/3 | 1/2/3 | 6 | 10 |
-| `l1-w2s2c3_l2-w1s2c6` | Long upper context | 2/2/3 | 1/2/6 | 6 | 22 |
-| `l1-w2s2c11_l2-w1s2c3` | Long lower context | 2/2/11 | 1/2/3 | 22 | 10 |
-| `l1-w2s2c11_l2-w1s2c6` | Both contexts long | 2/2/11 | 1/2/6 | 22 | 22 |
-| `l1-w2s2c3` | Single level | 2/2/3 | — | 6 | — |
-| `l1-w2s2c11` | Single level, long context | 2/2/11 | — | 22 | — |
-| `l1-w2s2c3_l2-w1s2c2` | Minimal upper context | 2/2/3 | 1/2/2 | 6 | 6 |
-| `l1-w2s2c3_l2-w1s2c5` | Intermediate upper context | 2/2/3 | 1/2/5 | 6 | 18 |
-| `l1-w2s2c3_l2-w1s4c3` | Longer prediction horizon | 2/2/3 | 1/4/3 | 6 | 18 |
-| `l1-w6s2c3_l2-w1s4c3` | Wider lower window | 6/2/3 | 1/4/3 | 10 | 22 |
-
-- **Context.** The first four runs vary upper and lower contexts independently.
-  At lower context 3, upper contexts 2, 3, 5 and 6 span increasing histories.
-- **Depth.** Compare each single-level run with its two-level counterpart at
-  upper context 3.
-- **Horizon.** Increasing upper stride from 2 to 4 doubles the forecast step.
-- **Overlap.** The wider lower window adds four frames of overlap and changes
-  the export width from 1,024 to 768 features. Treat this comparison as exploratory.
 
 ### Find job outputs
 
@@ -559,7 +587,8 @@ including when `train.wandb=false`.
 | --- | --- |
 | `evaluations.jsonl` | One record per evaluation with optimizer step, timing and the scalars measured in that pass |
 | `collapse_<step>.npz` | Arrays from one full collapse check, also logged as one W&B artifact when enabled |
-| `model.pt` (H-JEPA) or `ConvEncoder.pth` and `config.yaml` (JEPA) | Selected weights and configuration |
+| `checkpoints/<step>/` | [Weights and configuration](#store-checkpoints-and-embeddings) for each evaluation, retained locally |
+| `model.pt` (H-JEPA) or `ConvEncoder.pth`, `ConvPredictor.pth` and `config.yaml` (JEPA) | Selected weights and configuration |
 | [`embeddings.npz`](#store-checkpoints-and-embeddings) | Selected checkpoint's `num_frames` and, for each of `train`, `val` and `test`, embeddings `X_<split>`, raw labels `y_<split>` and window IDs `ids_<split>` |
 
 #### Diagnostic arrays

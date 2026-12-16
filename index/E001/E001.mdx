@@ -1,0 +1,272 @@
+---
+id: E001
+name: Active Matter H-JEPA architecture screen
+status: completed
+outcome: mixed
+link: https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c3-78036
+description: Screen 78036 compared depth, context, stride and window size across ten H-JEPA configurations.
+seeds: [0]
+relations:
+  - type: motivates
+    experiment: E002
+    reason: The 11/6 run took nearly five GPU-hours, prompting short throughput trials.
+  - type: motivates
+    experiment: E003
+    reason: The 11/6 run provides a two-epoch baseline for timing and validation.
+  - type: extended_by
+    experiment: E004
+    reason: The 11/6 model had more spread and lower rank than 11/3 at both levels.
+  - type: replicated_by
+    experiment: E005
+    reason: The proposed repeat tests whether the kNN gain at context 3 outweighs the linear loss across seeds.
+---
+
+# E001 · Active Matter H-JEPA architecture screen
+
+## Motivation
+
+Which temporal design should we repeat across seeds? The first standard
+screen tested how well frozen representations recover the physical parameters
+α and ζ and how much variation remains in the embeddings.
+
+## Hypothesis
+
+Retrospective hypothesis reconstructed from the experiment matrix. Adding a
+second level or extending temporal context improves parameter recovery while
+preserving the diversity of the representation.
+
+## Prediction
+
+If longer history captures useful dynamics, matched variants should lower
+both validation errors without reducing effective covariance rank. A gain
+confined to one probe would qualify that prediction. Higher errors on both
+probes would count against it.
+
+## Experimental Design
+
+- **Baseline** — L1 window/stride/context 2/2/3 and L2 1/2/3.
+- **Comparisons** — Remove L2, vary L1 context from 3 to 11, vary L2 context
+  among 2, 3, 5 and 6, double L2 stride to 4, or widen L1 to 6 at L2 stride 4.
+- **Controls** — Active Matter, seed 0, teacher forcing, VICReg, two epochs,
+  2,188 updates per run and a final validation pass on the original windows.
+- **Measures** — Ridge and kNN MSE each average the standardized α and ζ
+  errors. Rank eligible runs by the mean of the two probe errors. Check every
+  level for zero spread or rank one. The run summary reports the final level only.
+- **Compute** — Ten completed runs consumed 40.47 GPU-hours in total.
+
+### Experiment matrix
+
+Each [experiment name](../../configs/screen) records window (`w`), stride (`s`) and
+context (`c`) for each level. For example, `l1-w2s2c3_l2-w1s2c6` uses 2/2/3
+at Level 1 and 1/2/6 at Level 2. Use the same name for the trainer's
+`screen=` override. History is the longest predictor input span in raw frames,
+including any gaps.
+
+| Run | Question | L1 | L2 | L1 history | L2 history |
+|---|---|---|---|---:|---:|
+| `l1-w2s2c3_l2-w1s2c3` | Two-level baseline | 2/2/3 | 1/2/3 | 6 | 10 |
+| `l1-w2s2c3_l2-w1s2c6` | Long upper context | 2/2/3 | 1/2/6 | 6 | 22 |
+| `l1-w2s2c11_l2-w1s2c3` | Long lower context | 2/2/11 | 1/2/3 | 22 | 10 |
+| `l1-w2s2c11_l2-w1s2c6` | Both contexts long | 2/2/11 | 1/2/6 | 22 | 22 |
+| `l1-w2s2c3` | Single level | 2/2/3 | — | 6 | — |
+| `l1-w2s2c11` | Single level, long context | 2/2/11 | — | 22 | — |
+| `l1-w2s2c3_l2-w1s2c2` | Minimal upper context | 2/2/3 | 1/2/2 | 6 | 6 |
+| `l1-w2s2c3_l2-w1s2c5` | Intermediate upper context | 2/2/3 | 1/2/5 | 6 | 18 |
+| `l1-w2s2c3_l2-w1s4c3` | Longer prediction horizon | 2/2/3 | 1/4/3 | 6 | 18 |
+| `l1-w6s2c3_l2-w1s4c3` | Wider lower window | 6/2/3 | 1/4/3 | 10 | 22 |
+
+- **Context.** The first four runs vary upper and lower contexts independently.
+  At lower context 3, upper contexts 2, 3, 5 and 6 span increasing histories.
+- **Depth.** Compare each single-level run with its two-level counterpart at
+  upper context 3.
+- **Horizon.** Increasing upper stride from 2 to 4 doubles the forecast step.
+- **Overlap.** The wider lower window adds four frames of overlap and changes
+  the export width from 1,024 to 768 features. Treat this comparison as exploratory.
+
+## Evidence
+
+- [All ten original run IDs and measurements](./results.tsv) from Slurm array
+  `78036`, run by `lc6424` on December 14, 2026.
+- [Per-level diagnostics](./collapse.tsv) from the same W&B runs at update
+  2,188. Each row contains the selected `collapse/level_N_*` fields for one
+  level on 1,200 validation windows. The two single-level runs and eight
+  two-level runs contribute 18 rows.
+- [3D PCA figures](#3d-pca-and-collapse) and [variance by level](./e001_pca.tsv)
+  for six context and depth configurations. The [saved coordinates](../E004/e001_scores.tsv)
+  come from each run's `collapse-<run_id>:v0` artifact at update 2,188.
+- W&B group `hjepa-screen-78036` in `noga-nyu/JEPA-anti-collapse`.
+  Each variant in the [results table](#run-measurements) links to its W&B run.
+- [Training revision 2010df0](https://github.com/lbxa/jepacollapse/tree/2010df0bd1363b8f0ddedd90e431f4caf57ae111),
+  [standard preset](https://github.com/lbxa/jepacollapse/blob/2010df0bd1363b8f0ddedd90e431f4caf57ae111/configs/train_hjepa_screen.yaml)
+  and [ten configurations](https://github.com/lbxa/jepacollapse/tree/2010df0bd1363b8f0ddedd90e431f4caf57ae111/configs/screen).
+- [Results commit 2d513a2](https://github.com/lbxa/jepacollapse/blob/2d513a269717e971eac12f245a8ab2ddb606a378/results.tsv).
+
+## Observations
+
+![Linear versus kNN validation MSE for ten models and the changes for eight matched comparisons. Single 3 had the lowest linear error. The 3/3 model had the lowest kNN error.](./probes.png)
+
+**Figure 1. The two probes favored different models.** [PDF](./probes.pdf)
+
+**A** shows validation MSE averaged over standardized α and ζ. Labels give
+L1/L2 context in states. Both stride variants use 3/3. At seed 0, adding
+L2 to Single 3 (open circle) reduced kNN MSE by 19.7% and increased linear
+MSE by 13.4%. The 3/3 model (diamond) had the lowest mean MSE of the ten
+runs, 0.774 versus 0.869 for Single 3.
+
+**B** shows changes in MSE. Negative values indicate improvement. Every
+context change from 3/3 raised both errors. The window comparison holds
+L2 stride at 4. Widening the L1 window also reduced the feature count
+from 1,024 to 768.
+
+![Final embedding spread versus effective covariance rank, followed by predictor MSE divided by copy MSE for each level. The 3/5 model had the most spread and the lowest rank. All 18 error ratios exceeded one.](./collapse.png)
+
+**Figure 2. Copying the previous state beat the predictor at every level.**
+[PDF](./collapse.pdf)
+
+**A** shows each model's final embedding across 1,200 validation windows
+at seed 0. The 3/5 model had 6.6 times the RMS spread of 3/3 and 58% lower
+effective covariance rank. All ten models passed the automatic collapse check.
+The [3D PCA views](#3d-pca-and-collapse) show how variation was distributed
+within L1 and in the embeddings used by the probes.
+
+**B** compares both predictions against the same next state. Across 18
+measurements, the learned predictor's MSE was about 1,800 to 139,000 times
+the error from copying. At L2 in 3/3, the predictor scored 1.46 × 10⁻³
+and copying scored 2.47 × 10⁻⁸. The small changes between successive
+states make copying a strong baseline.
+
+Within 3/3, embedding rank rose from 119.0 at L1 to 132.2 at L2, while
+the effective rank of temporal changes fell from 60.7 to 49.7. Temporal
+rank was lower at L2 in all eight two-level models. L2 compares states
+four or eight frames apart, versus two at L1, so the comparison also
+changes the time interval.
+
+### Stride and number of levels
+
+![At seed 0, doubling L2 stride raised mean probe MSE by 26.1%. Adding a second level lowered mean MSE by 11.0% at L1 context 3 and raised it by 2.8% at context 11.](./stride_depth.png)
+
+**Figure 3. Adding L2 lowered mean probe error only at L1 context 3.**
+[Combined PDF](./stride_depth.pdf) · [Stride](./stride.pdf) · [Depth](./depth.pdf)
+
+Bars show percentage changes from the first setting in each panel at seed 0.
+Lower MSE means better recovery. Rank and RMS spread describe the final
+embedding, L1 for one level and L2 for two levels.
+
+**A. Stride.** With contexts fixed at 3/3 and the L1 window at 2, doubling
+L2 stride extended the prediction interval from four to eight frames.
+Linear MSE fell 3.5%, but kNN MSE rose 41.1%. Mean MSE rose from 0.774
+to 0.976. Effective rank rose 21.9% while RMS spread fell 21.2%.
+
+**B–C. Depth.** Both comparisons add L2 with context 3 and stride 2.
+At L1 context 3, the kNN gain outweighed the linear loss, although final
+rank fell 19.4%. At L1 context 11, both probes worsened and final rank
+rose 7.2%. RMS spread fell in both comparisons.
+
+### 3D PCA and collapse
+
+Each panel shows the same 1,200 validation windows at seed 0, update 2,188.
+Open circles mark the means of 24 trajectories. We fit principal component
+analysis (PCA) separately on the training embeddings of each model and
+level. The panels share a scale, but their axes can rotate or flip.
+Percentages give the share of validation variance captured by the three
+plotted components.
+
+![Final embeddings for six models. In the bottom row, the cloud narrows from Single 11 to 11/3 and widens from 11/3 to 11/6.](./e001_pca.png)
+
+**Figure 4. At L1 context 11, longer L2 context increased spread and lowered rank.**
+[Final embeddings PDF](./e001_pca.pdf)
+
+With L1 context fixed at 11, increasing L2 context from 3 to 6 raised
+RMS spread by 29.5%. The three plotted components captured 17.6% of
+variance, up from 13.8%. The share of that projected variance within
+trajectories fell from 70.5% to 60.2%. Despite the wider cloud, effective
+covariance rank fell from 119.4 to 84.5 and both probe errors rose.
+
+![L1 embeddings for the same six models. At L1 context 11, the three plotted components captured 10.6% of variance in 11/3 and 18.1% in 11/6.](./e001_l1.png)
+
+**Figure 5. Variance was already more concentrated at L1 in the 11/6 model.**
+[L1 embeddings PDF](./e001_l1.pdf)
+
+Here every panel shows L1. From 11/3 to 11/6, the three components
+captured a larger share of L1 variance (10.6% to 18.1%) and L1 effective
+rank fell from 133.7 to 82.4. The difference extended to both levels.
+
+Across the six final embeddings in Figure 4, the projections capture
+only 11.1% to 19.7% of total variance. Assess collapse alongside the
+[full embedding diagnostics](./collapse.tsv). This single checkpoint
+cannot show when the difference emerged.
+
+### Run measurements
+
+Rows give L1 / L2 context. A dash means one level. The two stride-4 rows
+change L2 stride, and the wide window also changes L1 window size.
+RMS spread is shown in millionths of an embedding unit.
+
+| Contexts | Variant (W&B run) | Linear MSE | kNN MSE | Mean MSE | Rank | RMS × 10⁶ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 3 / 3 | [Baseline](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c3-78036) | 0.5202 | 1.0276 | 0.7739 | 132.2 | 145.6 |
+| 3 / — | [Single level](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3-78036) | 0.4587 | 1.2798 | 0.8692 | 164.1 | 173.2 |
+| 3 / 6 | [Long L2](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c6-78036) | 0.5393 | 1.2179 | 0.8786 | 127.5 | 126.0 |
+| 11 / — | [Single level](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c11-78036) | 0.5187 | 1.3133 | 0.9160 | 111.3 | 398.2 |
+| 11 / 3 | [Long L1](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c11_l2-w1s2c3-78036) | 0.5554 | 1.3283 | 0.9418 | 119.4 | 274.9 |
+| 3 / 3 | [Stride 4, window 6](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w6s2c3_l2-w1s4c3-78036) | 0.5591 | 1.3600 | 0.9595 | 68.0 | 374.6 |
+| 3 / 3 | [Stride 4](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s4c3-78036) | 0.5020 | 1.4502 | 0.9761 | 161.1 | 114.7 |
+| 11 / 6 | [Both long](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c11_l2-w1s2c6-78036) | 0.5800 | 1.4087 | 0.9943 | 84.5 | 356.1 |
+| 3 / 2 | [Short L2](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c2-78036) | 0.6832 | 1.4506 | 1.0669 | 65.5 | 330.1 |
+| 3 / 5 | [Intermediate L2](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c5-78036) | 0.8930 | 1.3830 | 1.1380 | 55.3 | 965.2 |
+
+## Interpretation
+
+Across the 18 levels, RMS distance from the mean embedding ranged from
+0.011% to 0.102% of RMS embedding length. Standardization lets probes use
+these small differences across windows. The wider window has fewer features,
+which complicates raw rank comparisons. One seed and a final evaluation
+cannot establish when low variation emerged or whether it repeats.
+
+## Decision
+
+Keep L2 stride at 2. Repeat 3/3 and Single 3 on seeds 1 and 2 at 2,188 updates.
+Check whether the kNN gain still outweighs the linear loss on each seed.
+Measure spread, rank and forecast error against copying from step 0 through
+training. If forecasts still lose to copying, investigate the low temporal
+variation before scaling. Keep the test split reserved for final selection.
+
+## Related Experiments
+
+- [E004](../E004/E004.mdx) will track spread and rank at both levels
+  throughout training. [E005](../E005/E005.mdx) will repeat the depth
+  comparison at context 3 across three seeds.
+- [E002](../E002/E002.mdx) and [E003](../E003/E003.mdx) investigate the
+  training time of the 11/6 configuration.
+
+# Reproduction instructions
+
+## Regenerate the figures
+
+From the repository root, run [plot.py](./plot.py) for Figures 1–3 and
+[pca.py](../E004/pca.py) for Figures 4–5. Both use local TSVs and write
+vector PDFs with embedded fonts and 600 dpi PNGs beside this entry.
+All five figures are 180 mm wide. The separate stride and depth exports
+use the same scale as Figure 3. No training data or W&B access is needed.
+
+```bash
+uv run --locked --isolated --only-group pca python index/E001/plot.py
+uv run --locked --isolated --only-group pca python index/E004/pca.py --output-dir index/E001
+```
+
+Append `--explore final` or `--explore l1` to the second command to rotate
+the six panels together. The [archive instructions](../E004/E004.mdx#inspect-the-e001-projections)
+describe how to recover the coordinates from the original runs.
+
+## Repeat the training screen
+
+Use the [Burst setup at the training revision](https://github.com/lbxa/jepacollapse/blob/2010df0bd1363b8f0ddedd90e431f4caf57ae111/README.md#h-jepa-screening-on-nyu-burst)
+with the full Active Matter dataset. From that checkout's root, the following
+command submits a fresh array with new run IDs.
+
+```bash
+bash scripts/active_matter/run_hjepa.sh --submit screen --all
+```
+
+Keep the new array's results separate from this snapshot. The rapid schedule
+uses only 306 updates and would change the comparison.

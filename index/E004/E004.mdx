@@ -1,0 +1,206 @@
+---
+id: E004
+name: Temporal context and collapse across H-JEPA levels
+status: proposed
+outcome: pending
+description: Screen whether preserving a 22-frame history at both levels protects embedding variation without raising validation error.
+seeds: [1]
+relations:
+  - type: extends
+    experiment: E001
+    reason: The final embedding lost spread when a second level was added, even where effective rank rose.
+  - type: related_to
+    experiment: E005
+    reason: The seed-1 control and short two-level model also contribute to the three-seed replication.
+---
+
+# E004 · Temporal context and collapse across H-JEPA levels
+
+## Motivation
+
+At L1 context 11 in [E001](../E001/E001.mdx#stride-and-number-of-levels),
+adding L2 with context 3 reduced final RMS spread by 31.0% while effective
+covariance rank rose 7.2%. L1 saw 22 frames of history, but L2 saw only
+10. Does keeping 22 frames at both levels preserve variation and the ability
+to recover α and ζ?
+
+## Hypothesis
+
+Giving L2 the same long history as L1 preserves more variation across
+windows without concentrating it in fewer directions or increasing
+validation error.
+
+## Prediction
+
+At L1 context 11, extending L2 from 3 to 6 states should retain more
+relative spread from initialization to the final update. Effective rank
+should hold up, and neither linear nor kNN MSE should rise. A wider
+point cloud with lower rank or worse probes would fail this prediction.
+
+## Experimental Design
+
+Run the [standard screen](../../configs/train_hjepa_screen.yaml) on Active
+Matter with seed 1, teacher forcing, VICReg and 2,188 updates over two
+epochs. Keep the training window order, validation set of 1,200 windows
+and evaluation schedule fixed. Reserve the test split.
+
+### Experiment matrix
+
+Configuration names encode window (`w`), stride (`s`) and context (`c`).
+L1 uses a two-frame window and stride 2. L2, when present, uses a one-state
+window and stride 2 in L1 states. Context counts states. History spans
+the raw frames covered by the predictor input, including gaps. For
+context c, L1 covers 2c frames and L2 covers 2 + 4(c − 1) frames.
+
+| Configuration | Comparison | Levels | L1 context | L2 context | L1 history (frames) | L2 history (frames) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `l1-w2s2c3` | Short single-level control | 1 | 3 | — | 6 | — |
+| `l1-w2s2c11` | Extend L1 alone | 1 | 11 | — | 22 | — |
+| `l1-w2s2c3_l2-w1s2c3` | Add L2 to short L1 | 2 | 3 | 3 | 6 | 10 |
+| `l1-w2s2c3_l2-w1s2c6` | Extend L2 at short L1 | 2 | 3 | 6 | 6 | 22 |
+| `l1-w2s2c11_l2-w1s2c3` | Add L2 to long L1 | 2 | 11 | 3 | 22 | 10 |
+| `l1-w2s2c11_l2-w1s2c6` | Preserve long history at both levels | 2 | 11 | 6 | 22 | 22 |
+
+**Primary comparison.** Compare 11/6 with 11/3, where the pair denotes
+L1/L2 context. Repeat the same contrast at 3/6 versus 3/3. Compare those
+two changes to see whether the benefit of a longer L2 depends on L1.
+
+**Depth controls.** At each L1 context, compare both two-level models
+with their single-level control. Single 11 versus 11/6 tests adding a
+level while keeping 22 frames of history. Compare L1 against L1 first,
+then compare the final readouts. This separates changes already present
+in L1 from those visible only at the new readout.
+
+**Budget.** Six seed-1 runs cost about 24.1 GPU-hours at E001 timings,
+plus extra diagnostic passes. Share the single-level context-3 run and
+3/3 with [E005](../E005/E005.mdx). Only four runs are unique to E004.
+
+### Measurements
+
+- Save full diagnostics at steps 0, 547, 1,094, 1,641 and 2,188. At each
+  level record RMS spread, effective covariance rank, temporal rank and
+  prediction MSE against copying. Flag zero spread or rank one at any level.
+- Compute relative spread as RMS distance to the mean embedding divided
+  by RMS embedding length. Compare final relative spread divided by its
+  initial value within each level. Report undefined ratios explicitly.
+- For 3D principal component analysis (PCA), center unscaled training
+  embeddings and fit three axes separately per run, level and checkpoint.
+  Project validation windows matched by ID. Use identical axis units and
+  camera angles. Compare spread and variance shares across fits because
+  principal axes can rotate or change sign.
+- Report how much validation variance the three training axes capture
+  and how much of that projected variance lies within trajectories.
+  Check the full spectrum alongside each projection. At update 2,188,
+  report validation linear and kNN MSE on standardized α and ζ separately
+  and their mean for model selection.
+
+## Evidence
+
+### Prior evidence from E001, seed 0
+
+![Three-dimensional projections of the final embeddings for six E001 models. At L1 context 11 the final embedding narrows after adding L2 at context 3 and widens when L2 context increases to 6.](./e001_pca.png)
+
+**E001 at update 2,188.** [Final embeddings](./e001_pca.pdf) ·
+[L1 in every model](./e001_l1.pdf) · [All ten readouts](./e001_pca.tsv)
+
+Each point represents one validation window. Circles mark the 24
+trajectory means. Percentages show the fraction of total validation
+variance captured by the three training PCs. All panels use the same
+scale. The table links the source runs and compares the final readouts.
+
+| E001 run | Linear MSE | kNN MSE | Effective rank | RMS × 10⁶ | Within-trajectory share of projected variance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Single 3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3-78036) | 0.459 | 1.280 | 164.1 | 173.2 | 64.9% |
+| [3/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c3-78036) | 0.520 | 1.028 | 132.2 | 145.6 | 58.9% |
+| [3/6](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c6-78036) | 0.539 | 1.218 | 127.5 | 126.0 | 64.1% |
+| [Single 11](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c11-78036) | 0.519 | 1.313 | 111.3 | 398.2 | 76.5% |
+| [11/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c11_l2-w1s2c3-78036) | 0.555 | 1.328 | 119.4 | 274.9 | 70.5% |
+| [11/6](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c11_l2-w1s2c6-78036) | 0.580 | 1.409 | 84.5 | 356.1 | 60.2% |
+
+At L1 context 11, adding L2 with context 3 reduced raw RMS spread from
+398.2 to 274.9 millionths. Relative spread rose from 0.0226% to 0.0236%.
+The embedding length also shrank. Inside the two-level model, L1 spread
+was already down to 316.0 millionths before the L2 readout. Raw spread
+alone cannot tell us whether the representation lost useful information.
+
+At L1 context 11, extending L2 from 3 to 6 raised final RMS spread from
+274.9 to 356.1 millionths. The three training axes captured 13.8% and
+17.6% of validation variance, respectively. More of the projected
+variation lay between trajectories. Effective rank fell at both levels,
+from 133.7 to 82.4 at L1 and from 119.4 to 84.5 at L2. Mean probe MSE
+rose from 0.942 to 0.994. In this seed, the larger spread came with
+worse parameter recovery.
+
+The [original run table](../E001/E001.mdx#run-measurements) links every
+source run from array 78036, training revision `2010df0`. The analysis
+uses version `v0` of each run's W&B collapse artifact. Only the final
+checkpoint was available.
+
+### Planned evidence
+
+For each attempt, including failures and retries, record its W&B run
+link, seed, training commit, configuration, status, evaluation history
+and collapse artifacts. Keep the new results and figures separate from
+the E001 projections.
+
+## Observations
+
+No seed-1 runs have been launched for this proposal.
+
+## Interpretation
+
+One fresh seed can screen for signs of partial collapse. To estimate
+collapse frequency, repeat 11/3 and 11/6 on the same set of fresh seeds.
+For each setting, count all runs that reached update 2,188, including
+those marked `collapsed`. Report the fraction with zero spread or rank
+one at either level at that update. Count each seed once, report
+incomplete runs separately and flag any earlier collapse that recovered.
+
+## Decision
+
+Advance 11/6 to replication if it retains more relative spread than 11/3
+at L2, preserves final rank, passes the collapse checks at both levels
+and matches or improves both probe errors. Otherwise keep 11/3 as the
+long-L1 reference and identify the first checkpoint where the measures
+diverge.
+
+## Related Experiments
+
+[E001](../E001/E001.mdx) supplied the initial screen.
+[E005](../E005/E005.mdx) repeats the short-context depth comparison.
+
+# Reproduction instructions
+
+### Inspect the E001 projections
+
+From the repository root, run the [analysis script](./pca.py) against
+the [saved coordinates](./e001_scores.tsv) and [E001 diagnostics](../E001/collapse.tsv).
+It divides the sum of the three score variances by total variance
+(embedding dimension times squared RMS spread). For the within-trajectory
+share, subtract each trajectory's mean score vector and divide the residual
+sum of squares by the sum of squares around the overall mean.
+
+```bash
+uv run --locked --isolated --only-group pca python index/E004/pca.py
+```
+
+Append `--explore final` or `--explore l1` on a desktop to rotate all six
+panels together. To rebuild the coordinate table from the original W&B
+artifacts, place each `collapse-<run_id>:v0` archive at
+`<directory>/<run_id>/collapse_2188.npz` and pass `--archives <directory>`.
+The script checks each projection against its archived covariance matrix.
+
+### Run the proposed screen
+
+Follow the [project setup](../../README.md#setup). Run each row once with
+the same seed and a separate output path. For example, the long-history
+model uses the following command.
+
+```bash
+python -m physics_hjepa.train_hjepa configs/train_hjepa_screen.yaml \
+  screen=l1-w2s2c11_l2-w1s2c6 train.seed=1 train.collapse_every=547 train.probe_every=null \
+  out_path=checkpoints/E004/seed1/l1-w2s2c11_l2-w1s2c6 results_path=checkpoints/E004/results.tsv
+```
+
+Reuse the two shared seed-1 runs if E005 has already produced them. Match
+the training revision and evaluation settings before combining records.

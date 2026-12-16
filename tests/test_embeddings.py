@@ -170,6 +170,26 @@ class EmbeddingTests(unittest.TestCase):
                 train(cfg)
         torch.testing.assert_close(orders["teacher_forced"], orders["sliding"], rtol=0, atol=0)
 
+    def test_hjepa_config_enables_trace_in_the_normal_trainer(self):
+        cfg = self.config("train_hjepa_e003.yaml", "train.device=cpu", "train.required_gpu=null",
+                          "train.num_workers=0", "train.prefetch_factor=null", "train.expected_windows=8",
+                          "train.batch_size=2", "train.num_epochs=1", "train.warmup_epochs=0",
+                          "results_path=null", "+run_id=trace-test", frames=16)
+        train(cfg)
+        launch = json.loads((self.run_dir / "launch.json").read_text())
+        self.assertEqual(launch["config"]["run_id"], "trace-test")
+        self.assertEqual(launch["config"]["train"]["num_workers"], 0)
+        updates = self.run_dir / "updates.jsonl"
+        row = json.loads(updates.read_text())
+        self.assertEqual(row["step"], 1)
+        self.assertEqual(row["readers"], [[-1, os.getpid()]] * 4)
+        self.assertEqual(len(row["input_sha256"]), 4)
+        self.assertTrue(np.isfinite(row["train/loss"]))
+        cfg.train.seed += 1
+        with self.assertRaisesRegex(ValueError, "configuration changed"):
+            train(cfg)
+        self.assertEqual(json.loads(updates.read_text()), row)
+
     def test_hjepa_restart_replays_partial_accumulation_and_preserves_training(self):
         cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "dataset.offset=1",
                           "train.accumulation=5", "+train.restart_every=1", "+run_id=reference", frames=16)
@@ -241,6 +261,14 @@ class EmbeddingTests(unittest.TestCase):
         self.assertEqual(sum(k.startswith("collapse/") for k in row), 52)
         self.assertTrue((output / "collapse_1.npz").is_file())
 
+    def test_selected_checkpoint_on_storage_without_hard_links(self):
+        cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
+                          "train.warmup_epochs=0")
+        with patch.object(Path, "hardlink_to", side_effect=OSError("unsupported")):
+            train(cfg)
+        output = self.check_result("hjepa", steps=1)
+        self.assertEqual((output / "model.pt").read_bytes(), (output / "checkpoints/1/model.pt").read_bytes())
+
     def test_upload_failure_keeps_completed_run_and_local_archive(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
                           "train.warmup_epochs=0", "+run_id=local-run")
@@ -265,7 +293,8 @@ class EmbeddingTests(unittest.TestCase):
     def test_live_upload_jepa(self):
         cfg = self.config("train_activematter_small.yaml", "train.num_epochs=1", "+dry_run=false",
                           f"+run_id=cpu-test-{uuid4().hex}")
-        self.check_live_upload(cfg, "jepa", self.run_jepa, export_jepa, "ConvEncoder.pth", "config.yaml")
+        self.check_live_upload(cfg, "jepa", self.run_jepa, export_jepa,
+                               "ConvEncoder.pth", "config.yaml", "ConvPredictor.pth")
 
     def check_live_upload(self, cfg, architecture, train_model, export, checkpoint, *extra_files):
         self.offline.close()
@@ -480,6 +509,12 @@ class EmbeddingTests(unittest.TestCase):
         self.run_jepa(cfg)
         output = self.check_result("jepa", steps=1)
         self.check_diagnostics(output, levels=1)
+        for step in ("0", "1"):
+            files = output / "checkpoints" / step
+            self.assertCountEqual([p.name for p in files.iterdir()],
+                                  ["ConvEncoder.pth", "ConvPredictor.pth", "config.yaml"])
+        self.assertEqual((output / "ConvPredictor.pth").read_bytes(),
+                         (output / "checkpoints/1/ConvPredictor.pth").read_bytes())
         with np.load(output / "embeddings.npz") as arrays:
             saved = arrays["X_val"]
         replay = export_jepa(output / "ConvEncoder.pth", "cpu", output=self.run_dir / "replay.npz")
@@ -498,11 +533,12 @@ class EmbeddingTests(unittest.TestCase):
         init.assert_called_once()
         legacy_logger.assert_not_called()
         output = self.run_dir / "probes" / run.id
-        names = ("embeddings.npz", "ConvEncoder.pth", "config.yaml")
+        names = ("embeddings.npz", "ConvEncoder.pth", "config.yaml", "ConvPredictor.pth")
         upload.assert_called_once_with("tests/archives", token="test-token",
                                        add=[(output / name, f"{run.id}/{name}") for name in names])
         prefix = f"hf://buckets/tests/archives/{run.id}"
         self.assertEqual(run.summary["val/checkpoint_uri"], f"{prefix}/ConvEncoder.pth")
+        self.assertEqual(run.summary["val/predictor_uri"], f"{prefix}/ConvPredictor.pth")
         self.assertEqual(run.summary["val/config_uri"], f"{prefix}/config.yaml")
         history = [call.args[0] for call in run.log.call_args_list]
         updates = [row for row in history if "train/loss" in row]
@@ -579,6 +615,11 @@ class EmbeddingTests(unittest.TestCase):
         self.assertEqual([e["train/step"] for e in events if "val/linear_mse" in e], [3, 5])
         self.assertEqual([e["selection/mean_mse"] for e in events if "val/linear_mse" in e], [0.5, 0.3])
         self.assertEqual([e["train/step"] for e in events if "collapse/level_1_num_windows" in e], [0, 2, 4])
+        archive = best / "checkpoints"
+        self.assertCountEqual([p.name for p in archive.iterdir()], ["0", "2", "3", "4", "5"])
+        replay = export_hjepa(archive / "3/model.pt", "cpu", output=self.run_dir / "earlier.npz")
+        with np.load(replay) as arrays:
+            np.testing.assert_array_equal(arrays["X_val"], snapshots[0])
         with np.load(best / "embeddings.npz") as arrays:
             np.testing.assert_array_equal(arrays["X_val"], snapshots[1])
         replay = export_hjepa(best / "model.pt", "cpu", output=self.run_dir / "replay.npz")
@@ -629,23 +670,39 @@ class EmbeddingTests(unittest.TestCase):
         self.assertEqual(events[2]["val/linear_mse"], 0.)
         self.assertNotIn("selection/mean_mse", events[2])
         self.assertFalse(list(harness.output.glob("collapse_*.npz")))
+        rejected = torch.load(harness.output / "checkpoints/3/model.pt", weights_only=True)
+        torch.testing.assert_close(rejected["model"], model.state_dict(), rtol=0, atol=0)
+        self.assertEqual((harness.output / "model.pt").read_bytes(),
+                         (harness.output / "checkpoints/1/model.pt").read_bytes())
 
     def test_all_collapsed_run_has_no_selected_checkpoint(self):
-        cfg = self.config("train_activematter_small.yaml")
-        encoder = ConvEncoder(dims=cfg.model.dims, num_res_blocks=cfg.model.num_res_blocks,
-                              num_frames=4, in_chans=1)
+        cfg = self.config("train_activematter_small.yaml", "train.probe_every=1", "train.collapse_every=2")
+        encoder, predictor, _ = get_model_and_loss_cnn(cfg.model.dims, cfg.model.num_res_blocks,
+                                                       num_frames=4, in_chans=1)
         with torch.no_grad():
             for param in encoder.parameters():
                 param.zero_()
         optimizer = torch.optim.SGD(encoder.parameters(), lr=0.01)
-        harness = EvaluationHarness(cfg, "jepa", encoder)
+        harness = EvaluationHarness(cfg, "jepa", encoder, predictor=predictor)
         with (patch("eval.environment.HF_HUB_OFFLINE", False),
               patch("eval.artifacts.batch_bucket_files") as upload, harness.training(optimizer)):
+            optimizer.step()
+            with torch.no_grad():
+                for param in predictor.parameters():
+                    param.zero_()
             optimizer.step()
         upload.assert_not_called()
         self.assertFalse((harness.output / "embeddings.npz").exists())
         self.assertFalse((harness.output / "ConvEncoder.pth").exists())
-        self.assertTrue((harness.output / "collapse_1.npz").exists())
+        self.assertFalse((harness.output / "ConvPredictor.pth").exists())
+        self.assertTrue((harness.output / "collapse_2.npz").exists())
+        archive = harness.output / "checkpoints"
+        first = torch.load(archive / "1/ConvPredictor.pth", weights_only=True)
+        last = torch.load(archive / "2/ConvPredictor.pth", weights_only=True)
+        torch.testing.assert_close(last, predictor.state_dict(), rtol=0, atol=0)
+        self.assertTrue(any(not torch.equal(first[key], last[key]) for key in first))
+        encoder.load_state_dict(torch.load(archive / "1/ConvEncoder.pth", weights_only=True))
+        predictor.load_state_dict(first)
         with (self.run_dir / "results.tsv").open() as file:
             row, = csv.DictReader(file, delimiter="\t")
         self.assertEqual(row["status"], "collapsed")

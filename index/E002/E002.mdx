@@ -1,0 +1,381 @@
+---
+id: E002
+name: H-JEPA training throughput on A100
+status: completed
+outcome: supported
+link: ./results.tsv
+description: Four DataLoader workers cut training time per update by 68% in long-context Active Matter trials. Separate trials measured encoder and memory costs.
+seeds: [0]
+relations:
+  - type: motivated_by
+    experiment: E001
+    reason: The longest standard screen took nearly five hours on one A100.
+---
+
+# E002 · H-JEPA training throughput on A100
+
+Four DataLoader workers reduced a training update from **7.12 to 2.28 seconds**
+on the same shuffled windows. That is 3.13 times the throughput at the same
+2.63 GB peak GPU allocation. The main process spent 64 milliseconds per
+update waiting for batches, down from 5.01 seconds.
+
+## Motivation
+
+The ten [E001 screens](../../results.tsv) averaged 242.82 minutes. The
+[longest run](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c11_l2-w1s2c6-78036) took 297.52 minutes for 2,188 updates. Its `evaluations.jsonl` recorded
+423.84 seconds for final evaluation, about 2.4% of elapsed time. Cutting
+validation coverage would save little.
+
+In E001, raising single-level context from 3 to 11 tripled the number of frames
+encoded per example, yet elapsed time rose only 22%. Both runs read the same
+32 frames per window. That suggested a substantial cost outside the CNN.
+
+The original runs used only a fraction of the A100's 40 GB. This left
+room to test whether keeping encoder activations could save training time.
+
+## Hypothesis
+
+The original trainer asked the main process to load every microbatch.
+The [dataset](../../physics_jepa/data.py#L174)
+reads HDF5 fields, assembles 11 channels, makes contiguous tensors and resizes
+both halves of the window from 256 to 224 pixels per side. If this work
+delays GPU execution, preparing batches concurrently should cut update time
+even when the model, input order and learning objective stay fixed.
+
+## Prediction
+
+Replaying one microbatch already on the GPU should be substantially faster
+than either serial control around it. If replay barely helps, focus on the
+encoder. If replay helps but workers do not, investigate which part of input
+preparation still blocks training. Once workers keep up, further increases
+should mostly consume host memory.
+
+## Experimental Design
+
+Both jobs ran on NYU Burst on December 15, 2026. Each requested one
+A100-SXM4 40 GB, eight CPUs and 32 GB host memory. PyTorch reported six
+CPU threads except in the excluded pinning trial. Each trial started in a
+fresh process and ran 10 warmup updates followed by 30 timed updates.
+
+- **Workload.** [Standard screen](../../configs/train_hjepa_screen.yaml),
+  [contexts 11 / 6](../../configs/screen/l1-w2s2c11_l2-w1s2c6.yaml), seed 0.
+  The train index contained 45 shards, 175 trajectories and 8,750 windows.
+  Each full update accumulated four two-window microbatches. The probe kept
+  teacher forcing, per-microbatch VICReg, AdamW and the original two-epoch
+  learning rate schedule. It measured the beginning of the first epoch.
+- **First A100, job 78958.** Repeat the serial loader, bypass input with GPU
+  replay, then change only the worker count to four. Compare prefetch and
+  pinning separately with four workers. Compare each encoder or precision
+  change with the unchanged serial loader.
+- **Second A100, job 79026.** Use fresh four-worker controls. Vary worker
+  count with prefetch fixed at two batches per worker. Separately change
+  activation checkpointing, encoder chunk size or precision, one at a time.
+  Repeat each compute change three times, varying their order.
+- **Measurement.** For each trial, divide synchronized elapsed time by 30.
+  Report the median of these means and the median of each trial's p95.
+  Time saved is `100 × (1 − trial / control)` using unrounded times from the
+  same job. For one-off changes in job 78958 we show the range against the
+  two controls bracketing each group. Host timers and CUDA events can overlap,
+  so phase times should not be added together.
+
+The timed loop includes loss reduction and gradient norms. Setup, warmup,
+progress rendering, online logging, restart writes and final evaluation are
+outside the timing. Each trial uses the same seed, so repeats measure timing
+variability on that input sequence.
+
+## Evidence
+
+[Trial ledger](./results.tsv) lists the Slurm job, original report filename,
+UTC start time, settings and measurements for every attempt. The two JSONL
+files keep the full reports in launch order, including all per-update
+measurements, sampled utilization, GPU UUID and resolved configuration.
+Each line adds the source filename and launch time from the Slurm log.
+
+| Slurm job | Node | Reports | Elapsed | Local evidence |
+| --- | --- | ---: | ---: | --- |
+| [78958](https://ood.burst.hpc.nyu.edu/pun/sys/dashboard/files/fs//scratch/lc6424/jepacollapse/perf/78958) | b-19-12 | 15 | 52m 18s | [Original trials](./78958.jsonl) |
+| [79026](https://ood.burst.hpc.nyu.edu/pun/sys/dashboard/files/fs//scratch/lc6424/jepacollapse/perf/79026) | b-19-33 | 18 | 36m 21s | [Follow-up trials](./79026.jsonl) |
+
+The probe records metrics locally and never opens a W&B run. The job ID
+and report filename identify each trial. Both jobs exited successfully.
+Their completed allocations used 1.48 GPU-hours, including setup and warmup.
+Slurm also recorded four requeues of 78958 before training, on b-19-12,
+b-19-26, b-19-69 and b-19-6. They shared the same job ID, produced no
+trial files and are excluded from that total.
+
+Both jobs reported [checkout 18560d3](https://github.com/lbxa/jepacollapse/tree/18560d32e6aa1eacdf96da5775ef225b7d605d18)
+and PyTorch 2.15.0+cu132. Job 78958 used the committed probe. Job 79026
+used a working copy of [perf.py](./perf.py) with additional cases and
+comparison checks. The script SHA-256 in each report distinguishes them.
+We added `--plot` after both jobs finished, so the current file has a
+different hash. E001 trained at
+`2010df0b` and recorded its results at `2d513a2`. The update loop, dataset,
+encoder and VICReg code were unchanged between that training revision and
+the benchmark checkout.
+
+## Observations
+
+![With four workers, batch wait fell from 5.01 s to 0.064 s per update. Forward and backward times changed by less than 0.04 s each. Four and six workers both took 2.27 s per update on the second A100.](./throughput.png)
+
+**Figure 1. Four workers cut update time by 68%.**
+[PDF](./throughput.pdf) · [SVG](./throughput.svg)
+
+**A** compares serial loading with four workers on A100 job 78958. Phase
+times can overlap. **B** shows five trials with four workers (hatched)
+and one per other worker count on job 79026. Six workers matched the
+four-worker median within 1 ms but used 2.17 GB more host memory.
+Points and bars show medians of trial means. Whiskers span the range
+across repeats. Some ranges are narrower than the symbols. Each trial
+timed 30 updates after 10 warmups, all at seed 0.
+
+### What changed when loading ran concurrently
+
+| Job 78958 | Serial, 5 trials | Four workers, 3 trials | GPU replay, 1 trial |
+| --- | ---: | ---: | ---: |
+| Seconds per update | 7.122 | 2.276 | 2.022 |
+| Windows per second | 1.12 | 3.51 | Same two repeated |
+| Update p95, seconds | 7.56 | 2.41 | 2.15 |
+| Batch wait, ms per update | 5,011 | 64 | Bypassed |
+| Forward / backward, ms per update | 605 / 1,415 | 625 / 1,448 | 621 / 1,390 |
+| Sampled GPU utilization | 28% | 82% | 89% |
+| Peak summed host RSS, GB | 3.18 | 7.46 | 2.40 |
+| Peak allocated GPU memory, GB | 2.63 | 2.63 | 2.63 |
+
+Every four-worker run (2.269–2.278 s) beat the fastest serial run (6.732 s).
+The slowest serial run took 7.290 s. GPU replay kept forward, backward,
+crop draws and optimizer updates but reused the first two windows. It measures
+the benefit of bypassing the entire input path. Its loss is unsuitable for
+comparing training quality.
+
+The probe samples GPU utilization about once per second. The production
+[tracker](../../eval/tracking.py#L166) samples at epoch end, so the historical
+87% reading cannot estimate utilization through the epoch. Summed resident
+memory can count pages shared by multiple processes more than once.
+
+### How many workers did the A100 need?
+
+| Job 79026 | Trials | s/update | Batch wait, ms | GPU utilization | Peak summed host RSS, GB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 worker | 1 | 6.475 | 4,314 | 28% | 3.97 |
+| 2 workers | 1 | 3.819 | 1,641 | 46% | 5.24 |
+| 3 workers | 1 | 2.429 | 231 | 73% | 6.32 |
+| 4 workers | 5 | 2.271 | 66 | 82% | 7.45 |
+| 6 workers | 1 | 2.270 | 65 | 82% | 9.62 |
+
+Three workers saved 1.14 GB of host RSS but took 7% longer per update than
+four. Six workers used another 2.17 GB and improved time by less than 1 ms.
+The five four-worker controls spanned 2.259–2.282 s, a 23 ms spread.
+Four was the smallest tested count that kept up with this workload.
+
+### What was left to optimize?
+
+On the first A100 the serial loader made compute savings hard to distinguish
+from variation in batch wait. Against `baseline.3` and `baseline.4`, disabling
+checkpointing took 6.303 s (6.4–9.1% saved), chunk size 32 took 6.531 s
+(3.0–5.8% saved), and BF16 took 6.774 s (0.6% slower to 2.3% faster).
+Each ran once. We repeated these comparisons with four workers on the
+second A100.
+
+![Disabling activation checkpointing gave the shortest mean update time at 1.95 s and the highest peak GPU allocation at 16.46 GB. Chunk 32 had the lowest p95 at 2.03 s and used 9.57 GB.](./encoder.png)
+
+**Figure 2. Chunk 32 used 6.89 GB less GPU memory than disabling checkpointing.**
+[PDF](./encoder.pdf) · [SVG](./encoder.svg)
+
+The five control trials used four workers, FP32, chunk size 8 and activation
+checkpointing. We tested each change separately in three trials.
+BF16 kept VICReg in FP32.
+**A** shows the median of each trial's mean (circles) and 95th percentile
+(squares) over 30 timed updates. Whiskers span the trial range. **B** shows
+peak allocated GPU memory, which was constant across repeats for each setting.
+Disabling checkpointing saved another 60 ms on the mean compared with
+chunk 32, while chunk 32 had the lower p95. All trials used seed 0.
+
+| Job 79026, four workers | Trials | s/update (range) | Time saved | p95, s | Peak allocated GPU memory, GB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unchanged encoder | 5 | 2.271 (2.259–2.282) | Reference | 2.41 | 2.63 |
+| Disable activation checkpointing | 3 | 1.945 (1.912–1.969) | 14.3% | 2.14 | 16.46 |
+| Increase L1 chunk from 8 to 32 | 3 | 2.006 (2.002–2.009) | 11.7% | 2.03 | 9.57 |
+| BF16 with FP32 VICReg | 3 | 2.237 (2.233–2.301) | 1.5% | 2.45 | 1.67 |
+
+Comparing each repeat with its two surrounding controls gave 12.8–16.2%
+savings without checkpointing and 11.2–12.0% with chunk 32. The BF16
+comparisons ranged from 1.9% slower to 2.0% faster. These ranges describe
+observed timing variation, with some controls shared between comparisons.
+
+**Activation checkpointing.** The [encoder](../../physics_hjepa/hjepa.py#L144)
+normally recomputes intermediate activations during backward. Keeping them
+reduced backward time from 1,441 to 883 ms. Batch wait rose from 66 to 324 ms
+as the GPU consumed batches faster. The net saving was 326 ms per update,
+at a cost of 13.83 GB more peak GPU allocation. Disk restart checkpoints
+were outside the benchmark.
+
+**Chunk size.** Each microbatch contained 52–56 selected frames. Chunk 32
+let the frame CNN process them in two calls instead of seven. Across four
+microbatches, forward calls fell from 28 to 8 before recomputation. Forward
+time fell from 625 to 579 ms and backward from 1,441 to 1,251 ms. Batch
+wait stayed near 66 ms. Chunk 32 had the lowest p95 and used 6.89 GB less
+GPU memory than disabling checkpointing. These changes were tested separately.
+
+**BF16.** Autocast reduced peak GPU allocation by 36%. Parameters and VICReg
+statistics stayed in FP32. The ledger's `amp` flag records autocast. One trial was slower
+than every control and the other two were faster. The 1.5% median saving
+fell below the [planned 5% threshold](https://github.com/lbxa/jepacollapse/blob/18560d32e6aa1eacdf96da5775ef225b7d605d18/PERFORMANCE.md#reading-the-results).
+The short run gives little reason to change precision for speed.
+
+### Prefetch and pinning
+
+Each variant below ran once on the first A100 between `workers4.2` and
+`workers4.3`, which took 2.269 and 2.278 s.
+
+| Change | s/update | What happened |
+| --- | ---: | --- |
+| Prefetch one batch per worker | 2.270 | Within 0.4% of both controls. |
+| Pin the DataLoader output | 2.320 | Excluded. The concatenated transfer tensor was unpinned and reported CPU threads changed from six to one. |
+| Pin after concatenation | 2.216 | Transfer fell from about 127 to 47 ms. Concatenating and pinning took 97 ms versus 61 ms. Net gain was 2.3–2.7%. |
+
+### Checks on the training signal
+
+All 33 reports contained 10 warmup and 30 timed updates with finite metrics.
+Within each job we checked learning rates, crops and selected frame counts
+on every update. All 32 trials that loaded new batches matched shuffled
+window IDs. GPU replay deliberately repeated the first two windows.
+
+For job 79026, the largest absolute loss difference across pairs of unchanged
+controls was 0.000092. Comparing each variant with every control gave maxima
+of 0.000084 without checkpointing, 0.000145 with chunk 32 and 0.00394 with
+BF16. The corresponding maximum gradient-norm differences were 0.00105,
+0.00212 and 0.05413. Matching inputs and finite gradients leave open whether
+validation quality and collapse behavior hold through two epochs.
+
+## Interpretation
+
+### The loader was holding up the GPU
+
+Each full update on fresh data moved 539 MiB of resized FP32 video to the device. Four workers
+still read and resized all 32 frames per window. They could do that work
+while the GPU processed earlier batches. This explains why host waiting
+dropped by 4.95 seconds while forward and backward times barely moved.
+It also explains the extra 4.28 GB of sampled host RSS. Workers keep their
+own buffers and file handles, and the loader can queue eight microbatches.
+
+Four workers recovered 95% of the difference between serial loading and
+GPU replay. The remaining 0.25 seconds includes concatenation and transfer.
+Replay bypasses all input stages together, so this experiment cannot say
+how much time went to disk, HDF5 decoding or CPU resizing individually.
+
+Adjacent windows share 31 of 32 frames. Two dense epochs request 560,000
+frames from 14,175 unique frames, or 39.5 accesses per frame on average.
+That amounts to 1.61 TB of logical FP32 reads before resizing. The physical
+volume depends on HDF5 layout and filesystem caching. Caching all unique
+resized frames on the GPU would occupy 31.3 GB in FP32 before activations,
+allocator overhead or cache fill. We did not allocate this cache.
+
+### How much time could a screen save?
+
+At the two median training rates from job 78958, 2,188 updates project to
+4.33 GPU-hours with the serial loader and 1.38 with four workers. The
+difference is **2.95 GPU-hours per screen** if these rates hold. This
+extrapolation treats the two partial updates at epoch boundaries as full
+updates. It excludes evaluation, saves, online logging and startup. The
+historical run's storage load is unknown. [E003](../E003/E003.mdx) later
+measured the full two-epoch screen including validation.
+
+The [rapid schedule](../../configs/train_hjepa_rapid.yaml) takes 306 updates
+by sampling every eighth start. Switching to it changes training exposure.
+The [30-epoch preset](../../configs/train_activematter_hjepa.yaml) takes
+32,820 updates at full density. The earlier 72.6-hour estimate assumes
+7.96 seconds per update from E001's longest run, whose contexts differ from
+that preset's defaults. E002 measured neither schedule.
+
+## Decision
+
+Test four workers alone in the trainer on both fresh starts and
+[mid-epoch resumes](../../physics_hjepa/train_hjepa.py#L49). Keep
+two prefetched batches per worker, FP32, chunk size 8 and activation
+checkpointing. Check that a mid-epoch restart produces the same next
+windows and crops. Compare complete 2,188-update runs using the same seed,
+loss curves, per-level collapse diagnostics and validation probe scores.
+Leave test scoring for final selection.
+
+If the worker change passes, test chunk 32 next. Its median update took
+60 ms longer than disabling checkpointing, but it used less memory and had
+a lower p95.
+Keep the two alternatives separate until their training behavior is known.
+Do not add the savings together.
+
+Defer the GPU cache. Revisit input staging if a full screen shows sustained
+waits or if a faster encoder starts exhausting the queue. No production
+training setting changed in E002.
+
+## Related Experiments
+
+[E001](../../results.tsv) motivated this investigation and supplied the
+long-context workload. Its validation scores apply only to the original
+training runs.
+
+# Reproduction instructions
+
+### Regenerate the figures
+
+From the repository root, use the locked Matplotlib environment to read
+[results.tsv](./results.tsv) and render both figures in this directory.
+The command writes vector PDF and SVG files and 600 dpi PNGs. It needs
+neither the training data nor a GPU.
+
+```bash
+uv run --locked --isolated --group pca python -m index.E002.perf --plot
+```
+
+### Check a comparison offline
+
+From the repository root with the project environment active, extract
+the two source reports from the local archive and run the comparator.
+
+```bash
+out=$(mktemp -d)
+jq -c 'select(.report == "baseline.2.json")' index/E002/78958.jsonl > "$out/control.json"
+jq -c 'select(.report == "workers4.1.json")' index/E002/78958.jsonl > "$out/trial.json"
+python -m index.E002.perf --compare "$out/control.json" "$out/trial.json"
+```
+
+These happen to be the median-time trials in each group. The comparator
+checks the hardware, software, effective settings and input sequence.
+The two jobs have different GPU UUIDs and script hashes. Compare each
+variant with its own job's control.
+
+### Repeat on Burst
+
+The [benchmark](./perf.py) preserves E002's serial, checkpointed
+baseline independently of the current production defaults.
+
+Use the [repository setup](../../README.md#setup) with the full Active Matter
+train split. From the repository root, request one A100. Substitute your
+allocation if needed.
+
+```bash
+unset SLURM_EXPORT_ENV SLURM_GET_USER_ENV
+srun --account=ds_ga_1008_002-2026fa --partition=c12m85-a100-1 \
+  --nodes=1 --ntasks=1 --cpus-per-task=8 --gres=gpu:1 --mem=32G \
+  --time=00:30:00 --export=ALL --pty bash -i
+```
+
+Inside the allocation, verify the GPU model and run each trial in its own
+process. The following sequence tests the largest gain.
+
+```bash
+nvidia-smi -L
+source scripts/env_setup.sh
+export OMP_NUM_THREADS=8
+out=/scratch/$USER/jepacollapse/perf/$SLURM_JOB_ID
+mkdir -p "$out"
+python -m index.E002.perf baseline > "$out/baseline.1.json"
+python -m index.E002.perf workers4 > "$out/workers4.1.json"
+python -m index.E002.perf baseline > "$out/baseline.2.json"
+python -m index.E002.perf --compare "$out/baseline.1.json" "$out/workers4.1.json"
+python -m index.E002.perf --compare "$out/baseline.2.json" "$out/workers4.1.json"
+```
+
+For the complete series, follow the case order in the ledger, with a longer
+allocation per job. Use the committed probe at `18560d3` for 78958 and the
+extended probe for 79026. Compare `workers4-no-checkpoint`,
+`workers4-chunk32` and `workers4-bf16` separately with `workers4`.

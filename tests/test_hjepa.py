@@ -11,7 +11,7 @@ import torch
 from eval.score import MAX_DIM
 from physics_hjepa.export_embeddings import encode
 from physics_hjepa.hjepa import HierarchicalJEPA
-from physics_hjepa.train_hjepa import probe_shape
+from physics_hjepa.train_hjepa import probe_shape, training_loader
 from physics_jepa.model import vicreg_loss_3d
 from physics_jepa.utils.hydra import compose
 from regularizers import VICReg
@@ -49,6 +49,15 @@ class HierarchyTests(unittest.TestCase):
         config = Path(__file__).resolve().parents[1] / "configs/train_activematter_hjepa.yaml"
         return compose(str(config), overrides)
 
+    def test_production_loader_and_encoder_defaults(self):
+        cfg = self.compressed_config()
+        loader = training_loader(range(16), cfg.train)
+        self.assertEqual((loader.num_workers, loader.prefetch_factor), (4, 2))
+        self.assertEqual((loader.batch_size, cfg.train.accumulation), (2, 4))
+        first = HierarchicalJEPA(cfg).levels[0]
+        self.assertFalse(first.checkpoint_encoder)
+        self.assertEqual(first.encoder_batch_size, 8)
+
     def test_screen_matrix_and_rapid_schedule(self):
         # Lower window, lower context, upper stride, upper context, history in frames.
         cases = [
@@ -71,6 +80,7 @@ class HierarchyTests(unittest.TestCase):
                 self.assertEqual((Path(cfg.out_path).name, Path(rapid.out_path).name), (label, label))
                 self.assertEqual((cfg.dataset.offset, rapid.dataset.offset), (1, 8))
                 self.assertEqual(cfg.train, rapid.train)
+                self.assertEqual((cfg.train.num_workers, cfg.train.prefetch_factor), (4, 2))
                 self.assertEqual((cfg.train.num_epochs, cfg.train.warmup_epochs), (2, 1))
                 self.assertEqual((cfg.train.probe_every, cfg.train.collapse_every), (None, "probes"))
                 self.assertNotEqual(rapid.results_path, cfg.results_path)

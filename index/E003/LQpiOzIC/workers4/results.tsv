@@ -1,0 +1,2 @@
+run_id	author	model	regularizer	seed	status	linear_mse	knn_mse	covariance_rank	rms_std	steps	wall_minutes	gpu_hours	peak_vram_gb
+hjepa-e003-LQpiOzIC-workers4	lc6424	hjepa	vicreg	0	completed	0.5465480883968867	1.4493096738012017	100.54821936771629	0.0003921469510144901	2188	90.56919771511666	1.5094866285852777	2.632973824
