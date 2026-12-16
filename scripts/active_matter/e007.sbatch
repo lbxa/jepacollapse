@@ -2,7 +2,7 @@
 #SBATCH --job-name=E007
 #SBATCH --account=ds_ga_1008_002-2026fa
 #SBATCH --partition=c12m85-a100-1
-#SBATCH --array=0-2
+#SBATCH --array=0-2%2
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=6
 #SBATCH --mem=32G
