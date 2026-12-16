@@ -9,7 +9,7 @@ model:
   dims: [16, 32, 64, 128, 128]
   num_res_blocks: [3, 3, 3, 9, 3]
   prediction_mode: teacher_forced
-  checkpoint_encoder: true
+  checkpoint_encoder: false
   loss: vicreg
   levels:
     - {encoder: frame_cnn, window: 2, stride: 2, context: 3, encoder_batch_size: 8, compression: [64, 8]}
@@ -28,6 +28,8 @@ train:
   num_epochs: 30
   batch_size: 2
   accumulation: 4
+  num_workers: 4
+  prefetch_factor: 2
   probe_every: null  # Always probe at the end. Set an optimizer-step interval for earlier probes.
   collapse_every: probes  # Share every probe pass. An integer checks at step 0 and every N updates.
   wandb: true

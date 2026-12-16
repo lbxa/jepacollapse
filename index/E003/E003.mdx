@@ -1,0 +1,372 @@
+---
+id: E003
+name: Early-stage H-JEPA performance on NYU Burst
+status: completed
+outcome: mixed
+link: ./LQpiOzIC/results.tsv
+description: Four DataLoader workers cut training time by 65.8%. With activation checkpointing off, two epochs plus validation took 70.04 minutes on a 40 GB A100.
+seeds: [0]
+relations:
+  - type: extends
+    experiment: E002
+    reason: Short A100 trials measured faster updates but ended before validation.
+  - type: motivated_by
+    experiment: E001
+    reason: The long-context architecture screen took nearly five hours.
+  - type: motivates
+    experiment: E006
+    reason: Chunk 32 cut training time by 12.0% while linear validation MSE rose 35.1% and kNN MSE fell 3.0%.
+---
+
+# E003 · Early-stage H-JEPA performance on NYU Burst
+
+**Four DataLoader workers cut the time for two epochs and validation
+from 253.09 to 90.57 minutes.** Keeping the encoder chunk at 8 and
+turning off activation checkpointing brought the total to **70.04 minutes**.
+That saved **3.05 A100-hours (72.3%)** per screen relative to serial loading.
+
+Serial loading gave the lowest mean validation MSE. The fastest run
+scored 4.5% higher. These early measurements cover one long-context
+Active Matter configuration at seed 0. We adopted the fastest run's loader
+and encoder settings for production.
+
+[Results](./LQpiOzIC/results.tsv) · [Slurm exits](./LQpiOzIC/accounting.tsv) · [Reproduction](#reproduction-instructions) · [Short A100 trials](../E002/E002.mdx)
+
+## December 16 results
+
+All four screens ran in parallel on separate 40 GB A100s. Each completed
+2,188 updates and exited successfully without a restart. Training time
+includes logging and restart saves. Total time adds final validation and
+excludes queue time and job setup. Throughput divides 17,500 training
+windows by training seconds. Peak GPU memory is the maximum allocation
+reported by PyTorch. Lower validation MSE is better.
+
+| Configuration | Training (min) | Total (min) | Windows/s | Peak GPU (GB) | Mean validation MSE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Serial, chunk 8, checkpointing on](./LQpiOzIC/baseline/summary.json) | 246.61 | 253.09 | 1.18 | 2.63 | **0.877601** |
+| [Four workers, chunk 8, checkpointing on](./LQpiOzIC/workers4/summary.json) | 84.29 | 90.57 | 3.46 | 2.63 | 0.997929 |
+| [Four workers, chunk 32, checkpointing on](./LQpiOzIC/workers4-chunk32/summary.json) | 74.14 | 80.13 | 3.93 | 9.57 | 1.072560 |
+| [Four workers, chunk 8, checkpointing off](./LQpiOzIC/workers4-no-checkpoint/summary.json) | **63.94** | **70.04** | **4.56** | 16.46 | 0.916934 |
+
+### Where the time went
+
+| Run | Training (s/update) | Batch wait (s/update) | Final validation (min) |
+| --- | ---: | ---: | ---: |
+| Serial | 6.763 | 4.645 | 6.48 |
+| Four workers | 2.312 | 0.017 | 6.28 |
+| Four workers, chunk 32 | 2.033 | 0.017 | 5.99 |
+| Four workers, checkpointing off | 1.753 | 0.035 | 6.10 |
+
+**[Four workers vs. serial](./LQpiOzIC/workers4/comparison.json).** Workers
+read and resized upcoming batches while the A100 trained. Batch wait
+measures how long the main process spent fetching microbatches from the
+loader, including iterator startup. It fell from 4.645 to 0.017 seconds
+per update (99.6%). That time can overlap
+GPU work, so we use elapsed training time to measure the gain. Four workers
+saved 162.32 minutes of training (65.8%, 2.93× throughput) with the same
+peak GPU allocation.
+
+**[Checkpointing off vs. four workers](./LQpiOzIC/workers4-no-checkpoint/comparison.json).**
+Keeping the encoder activations in GPU memory avoided recomputing them
+during backpropagation. Training took 20.35 fewer minutes (24.1%, 1.32×
+throughput) and peak allocation rose 13.83 GB. The trainer still wrote
+restart files.
+
+**[Chunk 32 vs. four workers](./LQpiOzIC/workers4-chunk32/comparison.json).**
+A larger chunk let the CNN process more frames per call. For a full
+update, the four microbatches needed eight forward calls instead of 28
+before checkpoint recomputation. Training took 10.15 fewer minutes
+(12.0%, 1.14× throughput) and peak allocation rose 6.93 GB. We tested
+the two encoder changes separately. Their combined effect is unknown.
+
+### Validation and training traces
+
+All four collapse archives contained the same [1,200 unique validation
+windows](./LQpiOzIC/validation_ids.tsv) in the same order.
+Mean MSE gives equal weight to the linear and kNN probes. Lower is better.
+The last two columns show effective covariance rank and RMS spread at
+levels 1 and 2. Neither level triggered the collapse check in any completed run.
+
+| Run | Linear MSE | kNN MSE | Mean MSE | L1 / L2 rank | L1 / L2 RMS spread |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Serial](./LQpiOzIC/baseline/probes/hjepa-e003-LQpiOzIC-baseline/evaluations.jsonl) | 0.506490 | 1.248712 | 0.877601 | 59.24 / 56.65 | 0.000488 / 0.000385 |
+| [Four workers](./LQpiOzIC/workers4/probes/hjepa-e003-LQpiOzIC-workers4/evaluations.jsonl) | 0.546548 | 1.449310 | 0.997929 | 104.76 / 100.55 | 0.000498 / 0.000392 |
+| [Chunk 32](./LQpiOzIC/workers4-chunk32/probes/hjepa-e003-LQpiOzIC-workers4-chunk32/evaluations.jsonl) | 0.738631 | 1.406489 | 1.072560 | 87.40 / 87.28 | 0.000388 / 0.000301 |
+| [Checkpointing off](./LQpiOzIC/workers4-no-checkpoint/probes/hjepa-e003-LQpiOzIC-workers4-no-checkpoint/evaluations.jsonl) | 0.585091 | 1.248777 | 0.916934 | 86.59 / 90.51 | 0.000465 / 0.000334 |
+
+**The four-worker run again exceeded the original MSE threshold.** Mean
+MSE rose by 0.120328 (+13.7%) relative to serial, close to the 13.3%
+increase in the [December 15 pair](./gate.json). Linear error rose 7.9%
+and kNN error rose 16.1%.
+Mean training loss over the last 100 updates was slightly lower with four
+workers (1.2757 vs. 1.2817). The increase was in validation error.
+
+Compared with four workers alone, mean MSE rose 7.5% with chunk 32 and
+fell 8.1% with checkpointing off. Both changes raised linear error and
+lowered kNN error. The scorer selected 10 neighbors for the four-worker
+control and chunk 32, and five for serial and checkpointing off.
+
+All four traces matched on 17,500 ordered windows, 8,750 crop pairs and
+2,188 learning rates. Each epoch contained 8,750 distinct windows. All
+logged training metrics were finite. The serial trace shows one reader
+in the training process. Each parallel trace shows four distinct worker
+processes per epoch, with IDs 0 through 3. In the separate
+[restart check](./LQpiOzIC/restart.json), both loaders reproduced the
+inputs and losses exactly when replaying updates 4 and 5.
+
+| Trace | Reference | First different loss (update) | Largest absolute loss difference |
+| --- | --- | ---: | ---: |
+| [Four workers](./LQpiOzIC/workers4/updates.jsonl) | [Serial](./LQpiOzIC/baseline/updates.jsonl) | 19 | 0.94381 |
+| [Chunk 32](./LQpiOzIC/workers4-chunk32/updates.jsonl) | Four workers | 2 | 0.36902 |
+| [Checkpointing off](./LQpiOzIC/workers4-no-checkpoint/updates.jsonl) | Four workers | 14 | 0.76883 |
+
+The resized context and target tensors had identical hashes for the first
+16 updates (128 windows). Hashing ended before the first serial vs.
+four-worker loss difference of 0.0000153 at update 19. We can rule out
+a different shuffle or crop sequence. We cannot verify tensor equality
+at update 19 or separate a worker effect from run-to-run variation on
+different nodes. Both days used seed 0.
+
+## Motivation
+
+[E002](../E002/E002.mdx) measured a drop from 7.12 to 2.28 seconds per
+update with four loader workers. Each trial covered only the first 40
+updates. A complete run also crosses an epoch boundary, saves restart
+checkpoints, logs training losses and evaluates both levels.
+
+## Hypothesis
+
+Four workers can keep the A100 supplied with batches for two epochs
+without changing the windows or temporal crops seen by the model.
+
+## Prediction
+
+The four-worker run should spend less time waiting for batches and finish
+training sooner than the serial run. A restart should reproduce the next
+inputs. We record validation error and collapse for every completed run.
+
+## Experimental Design
+
+We ran the [standard screen](../../configs/train_hjepa_screen.yaml) with
+[contexts 11 and 6](../../configs/screen/l1-w2s2c11_l2-w1s2c6.yaml).
+Each run uses seed 0, FP32, teacher forcing, per-microbatch VICReg and
+AdamW. Each epoch covers 8,750 windows in 4,375 microbatches of two.
+Four microbatches make one update, except the last update of each epoch,
+which uses three. The total is 2,188 updates.
+
+| Case | Workers | Activation checkpointing | L1 chunk | Compare with |
+| --- | ---: | --- | ---: | --- |
+| `baseline` | 0 | On | 8 | Fresh serial control |
+| `workers4` | 4 | On | 8 | `baseline` |
+| `workers4-chunk32` | 4 | On | 32 | `workers4` |
+| `workers4-no-checkpoint` | 4 | Off | 8 | `workers4` |
+
+The four-worker loader prefetched two batches per worker. Each planned
+screen requested one A100, eight CPUs and 32 GB of host memory for up to
+eight hours. Slurm allocated 12 CPUs per job on December 16. The trainer
+saved restart files every 50 updates and at
+epoch boundaries. Activation checkpointing separately controls which
+encoder activations the backward pass recomputes.
+
+**Restart check.** We saved after update 3, continued to update 5, then
+rebuilt the trainer from the saved state. We compared the next 16 window
+identities in order, eight pairs of crop starts, both learning rates and
+the largest loss difference. This used the usual save and resume paths
+with a shorter save interval.
+
+**Original release rule.** Both screens had to complete all 2,188 updates with
+matching windows, crops and learning rates, finite losses and no collapse
+at either level. After a matching restart, four workers had to train
+faster and have a mean validation MSE **no higher than the serial control**.
+We compared the unrounded arithmetic means of linear and kNN MSE on the
+same 1,200 validation windows. We did not score the test set.
+
+## Evidence
+
+### December 15 submission
+
+The December 15 submission used [trainer revision 18560d3](https://github.com/lbxa/jepacollapse/tree/18560d32e6aa1eacdf96da5775ef225b7d605d18).
+A separate copy of `perf.py` replaced the loader, model and metrics classes at runtime.
+That runner had SHA-256
+`048c5bed33ac117a2886e9fe8c4ab5163e67ac2b14afc1209e82e70c1c66473a`.
+Only the training loaders received the worker settings.
+
+The [Burst run directory](https://ood.burst.hpc.nyu.edu/pun/sys/dashboard/files/fs//scratch/lc6424/jepacollapse/perf/E003/79547)
+contains the December 15, 2026 submission. The [two completed screens](./results.tsv)
+used W&B group `hjepa-e003-79547`. The restart and CPU comparison ran
+without W&B. Neither encoder job started a W&B run.
+
+| Slurm job | Stage | [Final state](./accounting.tsv) | Evidence |
+| --- | --- | --- | --- |
+| 79557 | A100 mid-epoch restart | Completed | [Replay trace](./restart.json) |
+| 79559 | Serial control | Completed | [W&B](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e003-79547-baseline) · [Launch](./baseline.json) · [Result](./baseline/results.tsv) |
+| 79560 | Four workers | Completed | [W&B](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e003-79547-workers4) · [Launch](./workers4.json) · [Result](./workers4/results.tsv) |
+| 79562 | CPU comparison | Failed | [Mean MSE increased](./gate.json) |
+| 79564 | Four workers, chunk 32 | Canceled | Dependency 79562 failed, no GPU assigned |
+| 79565 | Four workers, activation checkpointing off | Canceled | Dependency 79562 failed, no GPU assigned |
+
+### December 16 independent runs
+
+All four training jobs in [Burst group LQpiOzIC](https://ood.burst.hpc.nyu.edu/pun/sys/dashboard/files/fs//scratch/lc6424/jepacollapse/perf/E003/LQpiOzIC)
+started from [760ce51](https://github.com/lbxa/jepacollapse/tree/760ce515957b0b6c36c66c57a05aaa4adce89c09).
+At that revision the committed launcher lived in `perf.py` and called the
+production trainer directly. Each job received a separate A100-SXM4-40GB
+with no Slurm dependency. All four used PyTorch 2.15.0+cu132. The
+[submission manifest](./LQpiOzIC/jobs.json) records the training commit,
+launcher hash and job IDs. After the jobs finished, we ran the
+[offline evaluator](../../eval/e003.py) at `4ab265b` on Burst. It checked
+the saved configurations, update traces, validation IDs and the presence
+of nonempty model and embedding files for all three comparisons.
+
+| Job | Case | Training record |
+| --- | --- | --- |
+| 80588 | Serial | [W&B](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e003-LQpiOzIC-baseline) |
+| 80589 | Four workers | [W&B](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e003-LQpiOzIC-workers4) |
+| 80590 | Four workers, chunk 32 | [W&B](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e003-LQpiOzIC-workers4-chunk32) |
+| 80591 | Four workers, checkpointing off | [W&B](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e003-LQpiOzIC-workers4-no-checkpoint) |
+| 80592 | Restart diagnostic | W&B disabled. [Inputs and losses matched](./LQpiOzIC/restart.json) across loaders and both replays. |
+
+**Verification of the tracked Slurm scripts.** [Job 80610](https://ood.burst.hpc.nyu.edu/pun/sys/dashboard/files/fs//scratch/lc6424/jepacollapse/perf/E003/verify-22704VgV)
+used [4ab265b](https://github.com/lbxa/jepacollapse/tree/4ab265b28336c9940a9df27774281e3b8bf82ad1)
+on an A100-SXM4-40GB. It ran the restart diagnostic with W&B disabled.
+The [saved trace](./restart-80610.json) shows identical inputs and zero
+loss difference across loaders for five updates and on both replays of
+updates 4 and 5. This check does not measure final validation error.
+
+## December 15 observations
+
+**The A100 restart passed.** Job 79557 on `b-19-6` restored update 3.
+Updates 4 and 5 reproduced all 16 windows, eight crop pairs and both
+learning rates. The maximum absolute difference in loss was zero. The
+fresh and resumed loaders both used four workers and prefetch factor 2.
+Neither full training job needed a restart.
+
+**Window order and crop choices matched throughout.** The [serial](./baseline/updates.jsonl)
+and [four-worker](./workers4/updates.jsonl) traces agree on all 17,500
+ordered windows, 8,750 crop pairs and 2,188 learning rates. Each epoch
+covered 8,750 distinct windows. All logged training metrics were finite.
+The first loss difference appeared at update 14. The largest absolute
+difference was 0.53123 at update 327. Mean loss over the last 100 updates
+was 1.2772 with serial loading and 1.2678 with four workers.
+
+### Training time and memory
+
+Both runs used NVIDIA A100-SXM4-40GB GPUs and PyTorch 2.15.0+cu132.
+Training time is the trainer's wall time minus final evaluation. It
+includes logging and restart saves. Times per update average all steps,
+including both shorter end-of-epoch updates.
+
+| Measurement | Serial · `b-19-65` | Four workers · `b-19-27` |
+| --- | ---: | ---: |
+| Training | 265.42 min | 83.39 min |
+| Final evaluation | 6.54 min | 6.20 min |
+| Total wall time | 271.96 min | 89.59 min |
+| Training time per update | 7.278 s | 2.287 s |
+| Training windows per second | 1.10 | 3.50 |
+| Mean batch wait per update | 5.163 s | 0.014 s |
+| Peak GPU allocation | 2.63 GB | 2.63 GB |
+
+### Validation
+
+Both runs used the same [1,200 unique windows](./validation_ids.tsv) in
+the same order. The validation ID arrays in the two collapse archives
+were byte-for-byte identical. Lower MSE is better.
+
+| Validation MSE | Serial | Four workers | Change |
+| --- | ---: | ---: | ---: |
+| Linear | 0.542740 | 0.607034 | +11.8% |
+| kNN | 1.160815 | 1.323849 | +14.0% |
+| **Mean** | **0.851778** | **0.965441** | **+13.3%** |
+
+kNN accounted for 72% of the increase in mean MSE. Its error on ζ rose
+from 0.7490 to 1.1677, outweighing a smaller improvement on α. The
+linear probe showed the reverse pattern. Its error on α rose from
+0.1424 to 0.3114 while its error on ζ fell slightly. The [scorer](../../eval/embeddings.py)
+reported 20 neighbors for serial and 5 for four workers, with a linear
+penalty of 100 for both.
+
+The [collapse check](../../eval/collapse.py) rejects zero spread or an
+effective covariance rank close to one. Neither level triggered it in
+the [serial](./baseline/evaluations.jsonl) or [four-worker](./workers4/evaluations.jsonl)
+evaluation.
+
+| Level | Serial rank | Four-worker rank | Serial RMS spread | Four-worker RMS spread |
+| --- | ---: | ---: | ---: | ---: |
+| L1 | 90.94 | 99.10 | 0.000397 | 0.000583 |
+| L2 | 96.84 | 100.22 | 0.000287 | 0.000449 |
+
+## Interpretation of the December 15 pair
+
+Serial loading left the trainer waiting for the next batch for about
+five seconds per update. Four workers prepared batches during GPU
+computation. Time spent waiting fell 99.7%, and training time fell
+68.6%. Batch wait measures the time the main process spends obtaining
+batches, including iterator startup. It can overlap GPU work, so the
+3.04 GPU-hours saved come from the difference in total wall times.
+
+The four-worker run had slightly lower late training loss and higher
+rank and spread at both levels, yet both probes recovered the physical
+parameters less accurately. Matching input order rules out a different
+shuffle or crop sequence. With one seed and one A100 node per setting,
+we cannot isolate the cause of the score difference or estimate how
+often it recurs.
+
+## Decision
+
+**December 15.** Mean validation MSE rose by 0.113664, the only
+failed check. Job 79562 recorded `release: false` and exited with code 1
+as designed. Slurm canceled both dependent jobs before allocating a GPU.
+
+**December 16.** All four jobs ran independently. Four workers with chunk
+8 and checkpointing off gave the highest throughput and the lowest mean
+MSE among the parallel runs.
+
+**Production decision.** The [H-JEPA preset](../../configs/train_activematter_hjepa.yaml)
+now uses four workers, two prefetched batches per worker, chunk 8 and
+activation checkpointing off. Standard and rapid screens inherit these
+settings. The [E003 control](../../configs/train_hjepa_e003.yaml) keeps
+checkpointing on so the original comparisons remain reproducible.
+The speed gain justified the change. The cause of the validation gap
+remains open. Paired seeds and duplicate serial runs could distinguish
+the gap from variation with the same loader.
+
+## Related Experiments
+
+The [E001 results](../../results.tsv) identify the long-context workload.
+[E002](../E002/E002.mdx#decision) measured the speedup in short trials.
+The two-epoch runs confirm that both encoder changes save time, with a
+larger saving for disabled checkpointing than the short trials suggested.
+[E006](../E006/E006.mdx) proposes a separate sweep of L1 chunk sizes to
+test whether the speedup and the split between linear and kNN error repeat
+across seeds with four workers and activation checkpointing on.
+
+## Reproduction instructions
+
+Use the [Burst setup](../../README.md#setup) and the
+[Slurm launcher](../../scripts/active_matter/run_hjepa_e003.sh) added
+in [4ab265b](https://github.com/lbxa/jepacollapse/tree/4ab265b28336c9940a9df27774281e3b8bf82ad1).
+The [trainer](../../physics_hjepa/train_hjepa.py) constructs its own
+loader on fresh starts and restarts using the [E003 preset](../../configs/train_hjepa_e003.yaml).
+The following commands launch four independent two-epoch screens and
+one separate restart check. Each requests one A100.
+
+```bash
+source scripts/env_setup.sh
+python -m eval.environment
+mkdir -p "/scratch/$USER/jepacollapse/perf/E003"
+work=$(mktemp -d "/scratch/$USER/jepacollapse/perf/E003/XXXXXXXX")
+bash scripts/active_matter/run_hjepa_e003.sh --submit "$work"
+cat "$work/jobs.tsv"
+```
+
+Keep the checkout at the submitted revision for queued jobs and requeues.
+Each screen records its revision, GPU and configuration in `launch.json`.
+The update log records worker IDs and process IDs for consumed batches
+and hashes of the resized context and target tensors for the first 16
+updates. The restart check compares both loaders for five updates and
+replays updates 4 and 5 from each checkpoint.
+
+Run `python -m eval.e003 "$work"` to summarize completed screens and
+compare available pairs. The report writes `summary.json` for each
+eligible screen and `comparison.json` for each matched trial. A missing
+control leaves only the affected comparisons open.

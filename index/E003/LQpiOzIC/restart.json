@@ -1,0 +1,1648 @@
+{
+  "git_commit": "760ce515957b0b6c36c66c57a05aaa4adce89c09",
+  "script_sha256": "7e18b0f629754109ea858ac61c9abccffee0fb40042e83831635566767e9568e",
+  "job": "80592",
+  "node": "b-19-61",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "uuid": "95549a63-ef75-58d7-8193-8faae8c113d6",
+  "torch": "2.15.0+cu132",
+  "checkpoint_step": 3,
+  "original": [
+    {
+      "step": 1,
+      "windows": [
+        [
+          "active_matter_L_10.0_zeta_11.0_alpha_-2.0.hdf5",
+          0,
+          33
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+          0,
+          19
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+          2,
+          37
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-4.0.hdf5",
+          2,
+          39
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+          1,
+          1
+        ],
+        [
+          "active_matter_L_10.0_zeta_11.0_alpha_-5.0.hdf5",
+          1,
+          28
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+          2,
+          23
+        ],
+        [
+          "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+          0,
+          1
+        ]
+      ],
+      "crops": [
+        [
+          2,
+          0
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "wait_s": 3.277163881000007,
+      "readers": [
+        [
+          0,
+          6752
+        ],
+        [
+          1,
+          6753
+        ],
+        [
+          2,
+          6754
+        ],
+        [
+          3,
+          6755
+        ]
+      ],
+      "input_sha256": [
+        {
+          "context": "72fe83c537c6d21712406c33b2d79903e7f0eb5c7335acfa9cdb991888c630c1",
+          "target": "dce1306431813e7eb9e429d33abd2cb673176803848d48b51c8f382136deb61a"
+        },
+        {
+          "context": "680b721e7491963f99dbb0ad7693f88b673c1ee33af7fc452d2d725674df55c0",
+          "target": "caedb96c594af2b42d40d19938670631c50688d860a1ad8230286e58593bc8e5"
+        },
+        {
+          "context": "4828400f64877753482a172571d117ed518ab91af38797ac94b7dd633ffa231e",
+          "target": "34d8821d9b8bcde8702b12ff4c9520062a66e8307a143d02aeb3ae9ce0d386c4"
+        },
+        {
+          "context": "03905e039666003bccafe1a500dba751a0b6883ad51221a764aeb4b41b8c6b1f",
+          "target": "85949e0fae11aebea35318669447fad50bef2cf44aa87146c80f0f6a403749e1"
+        }
+      ],
+      "train/step": 1,
+      "train/epoch": 1,
+      "train/lr": 9.999999974752427e-07,
+      "train/grad_norm": 35.51853942871094,
+      "train/level_1_loss": 38.01552963256836,
+      "train/level_1_repr_loss": 0.01654927432537079,
+      "train/level_1_std_loss": 0.9495593309402466,
+      "train/level_1_cov_loss": 2.862918518076185e-05,
+      "train/level_2_loss": 36.92914581298828,
+      "train/level_2_repr_loss": 0.04022999852895737,
+      "train/level_2_std_loss": 0.9211983680725098,
+      "train/level_2_cov_loss": 0.0003759356332011521,
+      "train/loss": 74.9446792602539,
+      "train/repr_loss": 0.056779272854328156,
+      "train/std_loss": 1.8707576990127563,
+      "train/cov_loss": 0.00040456481838191394
+    },
+    {
+      "step": 2,
+      "windows": [
+        [
+          "active_matter_L_10.0_zeta_17.0_alpha_-2.0.hdf5",
+          0,
+          41
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+          3,
+          46
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-3.0.hdf5",
+          0,
+          26
+        ],
+        [
+          "active_matter_L_10.0_zeta_5.0_alpha_-3.0.hdf5",
+          0,
+          29
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-4.0.hdf5",
+          1,
+          0
+        ],
+        [
+          "active_matter_L_10.0_zeta_11.0_alpha_-5.0.hdf5",
+          1,
+          16
+        ],
+        [
+          "active_matter_L_10.0_zeta_11.0_alpha_-5.0.hdf5",
+          3,
+          20
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+          2,
+          43
+        ]
+      ],
+      "crops": [
+        [
+          1,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "wait_s": 0.015913691000037034,
+      "readers": [
+        [
+          0,
+          6752
+        ],
+        [
+          1,
+          6753
+        ],
+        [
+          2,
+          6754
+        ],
+        [
+          3,
+          6755
+        ]
+      ],
+      "input_sha256": [
+        {
+          "context": "b0154995be4482264f04217ac706a7282d686b703b5d50329369852bf6364709",
+          "target": "db3822aa9c9cdb113ff28eb4398f46d1d04f35eee80e84f0dd2f529ca1be0948"
+        },
+        {
+          "context": "7be8ecc9f37edc17da857db7ffa078e5cde15c7623b88b45b7a8b7761280562f",
+          "target": "ccba0d27ce8601ba0fd9860f6cdbe11847de0f2b4150fdea244f3cd7f9b0e9c3"
+        },
+        {
+          "context": "bc7f93f2bc89f6d7203b9e88225a8e02f8604ea9611b4edd31c1e5c4aaf9cb61",
+          "target": "89fe197860ed84f29988dc2b0e445e273950b949c445304b1c0454451bd3e7cd"
+        },
+        {
+          "context": "23dcd0fd55a590ff6170b4e709d3d4fb04e0a086d0349872d8a4708309af4be2",
+          "target": "5d105554c71ae4a6cda54e0fffa26ba8c69c787a985fd33019fbb5982f84b27b"
+        }
+      ],
+      "train/step": 2,
+      "train/epoch": 1,
+      "train/lr": 1.9139981759508373e-06,
+      "train/grad_norm": 36.23689651489258,
+      "train/level_1_loss": 38.05926513671875,
+      "train/level_1_repr_loss": 0.01623554341495037,
+      "train/level_1_std_loss": 0.9506686925888062,
+      "train/level_1_cov_loss": 2.381234480708372e-05,
+      "train/level_2_loss": 36.91511154174805,
+      "train/level_2_repr_loss": 0.04092298820614815,
+      "train/level_2_std_loss": 0.9208115935325623,
+      "train/level_2_cov_loss": 0.00039922058931551874,
+      "train/loss": 74.97438049316406,
+      "train/repr_loss": 0.05715853162109852,
+      "train/std_loss": 1.8714802861213684,
+      "train/cov_loss": 0.00042303293412260246
+    },
+    {
+      "step": 3,
+      "windows": [
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-3.0.hdf5",
+          1,
+          38
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-4.0.hdf5",
+          2,
+          23
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-2.0.hdf5",
+          1,
+          40
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+          1,
+          25
+        ],
+        [
+          "active_matter_L_10.0_zeta_3.0_alpha_-4.0.hdf5",
+          2,
+          41
+        ],
+        [
+          "active_matter_L_10.0_zeta_13.0_alpha_-2.0.hdf5",
+          0,
+          40
+        ],
+        [
+          "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+          0,
+          34
+        ],
+        [
+          "active_matter_L_10.0_zeta_7.0_alpha_-5.0.hdf5",
+          3,
+          25
+        ]
+      ],
+      "crops": [
+        [
+          1,
+          1
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "wait_s": 0.012562318000021833,
+      "readers": [
+        [
+          0,
+          6752
+        ],
+        [
+          1,
+          6753
+        ],
+        [
+          2,
+          6754
+        ],
+        [
+          3,
+          6755
+        ]
+      ],
+      "input_sha256": [
+        {
+          "context": "9b94a8e944b6f58c334ccaedde9b21b5f5001aa933d35bbb96582aaf0a54fad2",
+          "target": "4bd1c0a1d1ec7af299f6ea3e778524ea6db0f11c97b7000b2dc07972f7955566"
+        },
+        {
+          "context": "9563f97557c32b2c0e6a5a908db926e170a1f5831645bf9ed326ebf269689d19",
+          "target": "fcb2ebec4ea4686d2794fef6ca7031f9e37417fa0eb77b111953ed9e1992dc45"
+        },
+        {
+          "context": "617d0effd3a8b1881dff7166f7089bead47613376d156e9a15719d8d2168867f",
+          "target": "03d7f2cf916744c2c5a438a9ab8c56869af51685d9a9608701a40f8b02269bc1"
+        },
+        {
+          "context": "dc771c95c0d3d2a156a55b59b6400f8b2e8ecb876336559443f056a3c3337fc1",
+          "target": "066c88a4f0e5b78b5ba5b13e4d08cdd80146cd021f7ed6f0ab75dc1743f0abcf"
+        }
+      ],
+      "train/step": 3,
+      "train/epoch": 1,
+      "train/lr": 2.8279962407395942e-06,
+      "train/grad_norm": 37.74654769897461,
+      "train/level_1_loss": 38.08347702026367,
+      "train/level_1_repr_loss": 0.016605470329523087,
+      "train/level_1_std_loss": 0.9512553215026855,
+      "train/level_1_cov_loss": 2.43158865487203e-05,
+      "train/level_2_loss": 36.969749450683594,
+      "train/level_2_repr_loss": 0.040630001574754715,
+      "train/level_2_std_loss": 0.9221911430358887,
+      "train/level_2_cov_loss": 0.0004217106616124511,
+      "train/loss": 75.05322265625,
+      "train/repr_loss": 0.0572354719042778,
+      "train/std_loss": 1.8734464645385742,
+      "train/cov_loss": 0.0004460265481611714
+    },
+    {
+      "step": 4,
+      "windows": [
+        [
+          "active_matter_L_10.0_zeta_7.0_alpha_-4.0.hdf5",
+          4,
+          37
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-2.0.hdf5",
+          0,
+          44
+        ],
+        [
+          "active_matter_L_10.0_zeta_13.0_alpha_-1.0.hdf5",
+          1,
+          47
+        ],
+        [
+          "active_matter_L_10.0_zeta_5.0_alpha_-1.0.hdf5",
+          1,
+          5
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-1.0.hdf5",
+          1,
+          49
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-2.0.hdf5",
+          1,
+          26
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-5.0.hdf5",
+          0,
+          33
+        ],
+        [
+          "active_matter_L_10.0_zeta_13.0_alpha_-4.0.hdf5",
+          1,
+          36
+        ]
+      ],
+      "crops": [
+        [
+          4,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "wait_s": 0.01495248899999524,
+      "readers": [
+        [
+          0,
+          6752
+        ],
+        [
+          1,
+          6753
+        ],
+        [
+          2,
+          6754
+        ],
+        [
+          3,
+          6755
+        ]
+      ],
+      "input_sha256": [
+        {
+          "context": "7ec719ef07464822b9b4936641f24c7864102bdbb8520f4cddad2d1f2e1778a4",
+          "target": "41cded9cd282d86243488a76d873f14551fcf6e18c7cd29fa68fb753059525bd"
+        },
+        {
+          "context": "3651091be367260bc945929401bdf69fe0a47aa7910282450621e03d65f45b22",
+          "target": "bca3f783421fa106dd9367ab1fe48a2865678b042501f0a5c8c66857dd494ca7"
+        },
+        {
+          "context": "1e59a380e381ad304772bafd8c404d66c233de5555a305369eab7eb3c29631b3",
+          "target": "9196ae5a1befb7958db69fe53d5b6794263f19061fb5a3965c9f2d892c30001c"
+        },
+        {
+          "context": "4e2d5deadffd8a17315ae7b212c60e8d129eb684f7b0aa8f2197ecd4f87ea095",
+          "target": "0cfeb9e309d2cff715779189af0198d26360f5bf363f3a5f28c9e7e75128ecc6"
+        }
+      ],
+      "train/step": 4,
+      "train/epoch": 1,
+      "train/lr": 3.7419945329020265e-06,
+      "train/grad_norm": 38.33159637451172,
+      "train/level_1_loss": 38.07569122314453,
+      "train/level_1_repr_loss": 0.016757966950535774,
+      "train/level_1_std_loss": 0.9510531425476074,
+      "train/level_1_cov_loss": 2.4423654394922778e-05,
+      "train/level_2_loss": 37.07848358154297,
+      "train/level_2_repr_loss": 0.0392279326915741,
+      "train/level_2_std_loss": 0.9249839782714844,
+      "train/level_2_cov_loss": 0.00033440592233091593,
+      "train/loss": 75.1541748046875,
+      "train/repr_loss": 0.05598589964210987,
+      "train/std_loss": 1.8760371208190918,
+      "train/cov_loss": 0.0003588295767258387
+    },
+    {
+      "step": 5,
+      "windows": [
+        [
+          "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+          0,
+          35
+        ],
+        [
+          "active_matter_L_10.0_zeta_17.0_alpha_-3.0.hdf5",
+          0,
+          1
+        ],
+        [
+          "active_matter_L_10.0_zeta_7.0_alpha_-5.0.hdf5",
+          3,
+          6
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+          3,
+          14
+        ],
+        [
+          "active_matter_L_10.0_zeta_5.0_alpha_-2.0.hdf5",
+          0,
+          29
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+          4,
+          1
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-3.0.hdf5",
+          2,
+          30
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+          4,
+          0
+        ]
+      ],
+      "crops": [
+        [
+          2,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "wait_s": 0.014892177999996647,
+      "readers": [
+        [
+          0,
+          6752
+        ],
+        [
+          1,
+          6753
+        ],
+        [
+          2,
+          6754
+        ],
+        [
+          3,
+          6755
+        ]
+      ],
+      "input_sha256": [
+        {
+          "context": "bb8f46a291a2d9c838e86d8d1fb764bb38379c68e0c98da99e9efce05975d948",
+          "target": "0dcb3cbeadf55005e8e46b3418828cf15613c96e3772cfea31d49a49a598850a"
+        },
+        {
+          "context": "de5ac7eefda79fdffe9ff8ce0f60bb8acd649a3197d0ebcc3fb6f2547a2c2ae7",
+          "target": "7a2208157c2a2eb8f63027fae7c2e1e02a53dd88d0379126860fa18fdb032a40"
+        },
+        {
+          "context": "c4e8fc0652afdadb40eac79ded2d0b8171a019e9c08b32bf043c0a8013fed9a2",
+          "target": "6dd1f1e8b0201fadeadfe3171d46b09b6fa5da29bf70d925251f33ee43973d3f"
+        },
+        {
+          "context": "ec711399bcf0800b53e784045e6650377919282b7c3cebd5daf444c99c026327",
+          "target": "1187579ae2b50fcce0c947770abdea1151caeb559b9cadf9af04a30d1798f741"
+        }
+      ],
+      "train/step": 5,
+      "train/epoch": 1,
+      "train/lr": 4.6559925976907834e-06,
+      "train/grad_norm": 43.297664642333984,
+      "train/level_1_loss": 38.08577346801758,
+      "train/level_1_repr_loss": 0.017008330672979355,
+      "train/level_1_std_loss": 0.9512926340103149,
+      "train/level_1_cov_loss": 2.6022187739727087e-05,
+      "train/level_2_loss": 37.01796340942383,
+      "train/level_2_repr_loss": 0.04036463797092438,
+      "train/level_2_std_loss": 0.9234126806259155,
+      "train/level_2_cov_loss": 0.0003626206598710269,
+      "train/loss": 75.1037368774414,
+      "train/repr_loss": 0.05737296864390373,
+      "train/std_loss": 1.8747053146362305,
+      "train/cov_loss": 0.00038864284761075396
+    }
+  ],
+  "replay": [
+    {
+      "step": 4,
+      "windows": [
+        [
+          "active_matter_L_10.0_zeta_7.0_alpha_-4.0.hdf5",
+          4,
+          37
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-2.0.hdf5",
+          0,
+          44
+        ],
+        [
+          "active_matter_L_10.0_zeta_13.0_alpha_-1.0.hdf5",
+          1,
+          47
+        ],
+        [
+          "active_matter_L_10.0_zeta_5.0_alpha_-1.0.hdf5",
+          1,
+          5
+        ],
+        [
+          "active_matter_L_10.0_zeta_1.0_alpha_-1.0.hdf5",
+          1,
+          49
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-2.0.hdf5",
+          1,
+          26
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-5.0.hdf5",
+          0,
+          33
+        ],
+        [
+          "active_matter_L_10.0_zeta_13.0_alpha_-4.0.hdf5",
+          1,
+          36
+        ]
+      ],
+      "crops": [
+        [
+          4,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "wait_s": 2.133824599999997,
+      "readers": [
+        [
+          0,
+          6778
+        ],
+        [
+          1,
+          6779
+        ],
+        [
+          2,
+          6780
+        ],
+        [
+          3,
+          6781
+        ]
+      ],
+      "input_sha256": [
+        {
+          "context": "7ec719ef07464822b9b4936641f24c7864102bdbb8520f4cddad2d1f2e1778a4",
+          "target": "41cded9cd282d86243488a76d873f14551fcf6e18c7cd29fa68fb753059525bd"
+        },
+        {
+          "context": "3651091be367260bc945929401bdf69fe0a47aa7910282450621e03d65f45b22",
+          "target": "bca3f783421fa106dd9367ab1fe48a2865678b042501f0a5c8c66857dd494ca7"
+        },
+        {
+          "context": "1e59a380e381ad304772bafd8c404d66c233de5555a305369eab7eb3c29631b3",
+          "target": "9196ae5a1befb7958db69fe53d5b6794263f19061fb5a3965c9f2d892c30001c"
+        },
+        {
+          "context": "4e2d5deadffd8a17315ae7b212c60e8d129eb684f7b0aa8f2197ecd4f87ea095",
+          "target": "0cfeb9e309d2cff715779189af0198d26360f5bf363f3a5f28c9e7e75128ecc6"
+        }
+      ],
+      "train/step": 4,
+      "train/epoch": 1,
+      "train/lr": 3.7419945329020265e-06,
+      "train/grad_norm": 38.33159637451172,
+      "train/level_1_loss": 38.07569122314453,
+      "train/level_1_repr_loss": 0.016757966950535774,
+      "train/level_1_std_loss": 0.9510531425476074,
+      "train/level_1_cov_loss": 2.4423654394922778e-05,
+      "train/level_2_loss": 37.07848358154297,
+      "train/level_2_repr_loss": 0.0392279326915741,
+      "train/level_2_std_loss": 0.9249839782714844,
+      "train/level_2_cov_loss": 0.00033440592233091593,
+      "train/loss": 75.1541748046875,
+      "train/repr_loss": 0.05598589964210987,
+      "train/std_loss": 1.8760371208190918,
+      "train/cov_loss": 0.0003588295767258387
+    },
+    {
+      "step": 5,
+      "windows": [
+        [
+          "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+          0,
+          35
+        ],
+        [
+          "active_matter_L_10.0_zeta_17.0_alpha_-3.0.hdf5",
+          0,
+          1
+        ],
+        [
+          "active_matter_L_10.0_zeta_7.0_alpha_-5.0.hdf5",
+          3,
+          6
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+          3,
+          14
+        ],
+        [
+          "active_matter_L_10.0_zeta_5.0_alpha_-2.0.hdf5",
+          0,
+          29
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+          4,
+          1
+        ],
+        [
+          "active_matter_L_10.0_zeta_15.0_alpha_-3.0.hdf5",
+          2,
+          30
+        ],
+        [
+          "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+          4,
+          0
+        ]
+      ],
+      "crops": [
+        [
+          2,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "wait_s": 0.010201053999992382,
+      "readers": [
+        [
+          0,
+          6778
+        ],
+        [
+          1,
+          6779
+        ],
+        [
+          2,
+          6780
+        ],
+        [
+          3,
+          6781
+        ]
+      ],
+      "input_sha256": [
+        {
+          "context": "bb8f46a291a2d9c838e86d8d1fb764bb38379c68e0c98da99e9efce05975d948",
+          "target": "0dcb3cbeadf55005e8e46b3418828cf15613c96e3772cfea31d49a49a598850a"
+        },
+        {
+          "context": "de5ac7eefda79fdffe9ff8ce0f60bb8acd649a3197d0ebcc3fb6f2547a2c2ae7",
+          "target": "7a2208157c2a2eb8f63027fae7c2e1e02a53dd88d0379126860fa18fdb032a40"
+        },
+        {
+          "context": "c4e8fc0652afdadb40eac79ded2d0b8171a019e9c08b32bf043c0a8013fed9a2",
+          "target": "6dd1f1e8b0201fadeadfe3171d46b09b6fa5da29bf70d925251f33ee43973d3f"
+        },
+        {
+          "context": "ec711399bcf0800b53e784045e6650377919282b7c3cebd5daf444c99c026327",
+          "target": "1187579ae2b50fcce0c947770abdea1151caeb559b9cadf9af04a30d1798f741"
+        }
+      ],
+      "train/step": 5,
+      "train/epoch": 1,
+      "train/lr": 4.6559925976907834e-06,
+      "train/grad_norm": 43.297664642333984,
+      "train/level_1_loss": 38.08577346801758,
+      "train/level_1_repr_loss": 0.017008330672979355,
+      "train/level_1_std_loss": 0.9512926340103149,
+      "train/level_1_cov_loss": 2.6022187739727087e-05,
+      "train/level_2_loss": 37.01796340942383,
+      "train/level_2_repr_loss": 0.04036463797092438,
+      "train/level_2_std_loss": 0.9234126806259155,
+      "train/level_2_cov_loss": 0.0003626206598710269,
+      "train/loss": 75.1037368774414,
+      "train/repr_loss": 0.05737296864390373,
+      "train/std_loss": 1.8747053146362305,
+      "train/cov_loss": 0.00038864284761075396
+    }
+  ],
+  "max_abs_loss_delta": 0.0,
+  "serial": {
+    "checkpoint_step": 3,
+    "original": [
+      {
+        "step": 1,
+        "windows": [
+          [
+            "active_matter_L_10.0_zeta_11.0_alpha_-2.0.hdf5",
+            0,
+            33
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+            0,
+            19
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+            2,
+            37
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-4.0.hdf5",
+            2,
+            39
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+            1,
+            1
+          ],
+          [
+            "active_matter_L_10.0_zeta_11.0_alpha_-5.0.hdf5",
+            1,
+            28
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+            2,
+            23
+          ],
+          [
+            "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+            0,
+            1
+          ]
+        ],
+        "crops": [
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            2,
+            1
+          ]
+        ],
+        "wait_s": 6.781894791999989,
+        "readers": [
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ]
+        ],
+        "input_sha256": [
+          {
+            "context": "72fe83c537c6d21712406c33b2d79903e7f0eb5c7335acfa9cdb991888c630c1",
+            "target": "dce1306431813e7eb9e429d33abd2cb673176803848d48b51c8f382136deb61a"
+          },
+          {
+            "context": "680b721e7491963f99dbb0ad7693f88b673c1ee33af7fc452d2d725674df55c0",
+            "target": "caedb96c594af2b42d40d19938670631c50688d860a1ad8230286e58593bc8e5"
+          },
+          {
+            "context": "4828400f64877753482a172571d117ed518ab91af38797ac94b7dd633ffa231e",
+            "target": "34d8821d9b8bcde8702b12ff4c9520062a66e8307a143d02aeb3ae9ce0d386c4"
+          },
+          {
+            "context": "03905e039666003bccafe1a500dba751a0b6883ad51221a764aeb4b41b8c6b1f",
+            "target": "85949e0fae11aebea35318669447fad50bef2cf44aa87146c80f0f6a403749e1"
+          }
+        ],
+        "train/step": 1,
+        "train/epoch": 1,
+        "train/lr": 9.999999974752427e-07,
+        "train/grad_norm": 35.51853942871094,
+        "train/level_1_loss": 38.01552963256836,
+        "train/level_1_repr_loss": 0.01654927432537079,
+        "train/level_1_std_loss": 0.9495593309402466,
+        "train/level_1_cov_loss": 2.862918518076185e-05,
+        "train/level_2_loss": 36.92914581298828,
+        "train/level_2_repr_loss": 0.04022999852895737,
+        "train/level_2_std_loss": 0.9211983680725098,
+        "train/level_2_cov_loss": 0.0003759356332011521,
+        "train/loss": 74.9446792602539,
+        "train/repr_loss": 0.056779272854328156,
+        "train/std_loss": 1.8707576990127563,
+        "train/cov_loss": 0.00040456481838191394
+      },
+      {
+        "step": 2,
+        "windows": [
+          [
+            "active_matter_L_10.0_zeta_17.0_alpha_-2.0.hdf5",
+            0,
+            41
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+            3,
+            46
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-3.0.hdf5",
+            0,
+            26
+          ],
+          [
+            "active_matter_L_10.0_zeta_5.0_alpha_-3.0.hdf5",
+            0,
+            29
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-4.0.hdf5",
+            1,
+            0
+          ],
+          [
+            "active_matter_L_10.0_zeta_11.0_alpha_-5.0.hdf5",
+            1,
+            16
+          ],
+          [
+            "active_matter_L_10.0_zeta_11.0_alpha_-5.0.hdf5",
+            3,
+            20
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-5.0.hdf5",
+            2,
+            43
+          ]
+        ],
+        "crops": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        "wait_s": 5.381129041999998,
+        "readers": [
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ]
+        ],
+        "input_sha256": [
+          {
+            "context": "b0154995be4482264f04217ac706a7282d686b703b5d50329369852bf6364709",
+            "target": "db3822aa9c9cdb113ff28eb4398f46d1d04f35eee80e84f0dd2f529ca1be0948"
+          },
+          {
+            "context": "7be8ecc9f37edc17da857db7ffa078e5cde15c7623b88b45b7a8b7761280562f",
+            "target": "ccba0d27ce8601ba0fd9860f6cdbe11847de0f2b4150fdea244f3cd7f9b0e9c3"
+          },
+          {
+            "context": "bc7f93f2bc89f6d7203b9e88225a8e02f8604ea9611b4edd31c1e5c4aaf9cb61",
+            "target": "89fe197860ed84f29988dc2b0e445e273950b949c445304b1c0454451bd3e7cd"
+          },
+          {
+            "context": "23dcd0fd55a590ff6170b4e709d3d4fb04e0a086d0349872d8a4708309af4be2",
+            "target": "5d105554c71ae4a6cda54e0fffa26ba8c69c787a985fd33019fbb5982f84b27b"
+          }
+        ],
+        "train/step": 2,
+        "train/epoch": 1,
+        "train/lr": 1.9139981759508373e-06,
+        "train/grad_norm": 36.23689651489258,
+        "train/level_1_loss": 38.05926513671875,
+        "train/level_1_repr_loss": 0.01623554341495037,
+        "train/level_1_std_loss": 0.9506686925888062,
+        "train/level_1_cov_loss": 2.381234480708372e-05,
+        "train/level_2_loss": 36.91511154174805,
+        "train/level_2_repr_loss": 0.04092298820614815,
+        "train/level_2_std_loss": 0.9208115935325623,
+        "train/level_2_cov_loss": 0.00039922058931551874,
+        "train/loss": 74.97438049316406,
+        "train/repr_loss": 0.05715853162109852,
+        "train/std_loss": 1.8714802861213684,
+        "train/cov_loss": 0.00042303293412260246
+      },
+      {
+        "step": 3,
+        "windows": [
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-3.0.hdf5",
+            1,
+            38
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-4.0.hdf5",
+            2,
+            23
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-2.0.hdf5",
+            1,
+            40
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+            1,
+            25
+          ],
+          [
+            "active_matter_L_10.0_zeta_3.0_alpha_-4.0.hdf5",
+            2,
+            41
+          ],
+          [
+            "active_matter_L_10.0_zeta_13.0_alpha_-2.0.hdf5",
+            0,
+            40
+          ],
+          [
+            "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+            0,
+            34
+          ],
+          [
+            "active_matter_L_10.0_zeta_7.0_alpha_-5.0.hdf5",
+            3,
+            25
+          ]
+        ],
+        "crops": [
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            1
+          ]
+        ],
+        "wait_s": 5.953825090000009,
+        "readers": [
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ]
+        ],
+        "input_sha256": [
+          {
+            "context": "9b94a8e944b6f58c334ccaedde9b21b5f5001aa933d35bbb96582aaf0a54fad2",
+            "target": "4bd1c0a1d1ec7af299f6ea3e778524ea6db0f11c97b7000b2dc07972f7955566"
+          },
+          {
+            "context": "9563f97557c32b2c0e6a5a908db926e170a1f5831645bf9ed326ebf269689d19",
+            "target": "fcb2ebec4ea4686d2794fef6ca7031f9e37417fa0eb77b111953ed9e1992dc45"
+          },
+          {
+            "context": "617d0effd3a8b1881dff7166f7089bead47613376d156e9a15719d8d2168867f",
+            "target": "03d7f2cf916744c2c5a438a9ab8c56869af51685d9a9608701a40f8b02269bc1"
+          },
+          {
+            "context": "dc771c95c0d3d2a156a55b59b6400f8b2e8ecb876336559443f056a3c3337fc1",
+            "target": "066c88a4f0e5b78b5ba5b13e4d08cdd80146cd021f7ed6f0ab75dc1743f0abcf"
+          }
+        ],
+        "train/step": 3,
+        "train/epoch": 1,
+        "train/lr": 2.8279962407395942e-06,
+        "train/grad_norm": 37.74654769897461,
+        "train/level_1_loss": 38.08347702026367,
+        "train/level_1_repr_loss": 0.016605470329523087,
+        "train/level_1_std_loss": 0.9512553215026855,
+        "train/level_1_cov_loss": 2.43158865487203e-05,
+        "train/level_2_loss": 36.969749450683594,
+        "train/level_2_repr_loss": 0.040630001574754715,
+        "train/level_2_std_loss": 0.9221911430358887,
+        "train/level_2_cov_loss": 0.0004217106616124511,
+        "train/loss": 75.05322265625,
+        "train/repr_loss": 0.0572354719042778,
+        "train/std_loss": 1.8734464645385742,
+        "train/cov_loss": 0.0004460265481611714
+      },
+      {
+        "step": 4,
+        "windows": [
+          [
+            "active_matter_L_10.0_zeta_7.0_alpha_-4.0.hdf5",
+            4,
+            37
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-2.0.hdf5",
+            0,
+            44
+          ],
+          [
+            "active_matter_L_10.0_zeta_13.0_alpha_-1.0.hdf5",
+            1,
+            47
+          ],
+          [
+            "active_matter_L_10.0_zeta_5.0_alpha_-1.0.hdf5",
+            1,
+            5
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-1.0.hdf5",
+            1,
+            49
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-2.0.hdf5",
+            1,
+            26
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-5.0.hdf5",
+            0,
+            33
+          ],
+          [
+            "active_matter_L_10.0_zeta_13.0_alpha_-4.0.hdf5",
+            1,
+            36
+          ]
+        ],
+        "crops": [
+          [
+            4,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        "wait_s": 5.080421176999991,
+        "readers": [
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ]
+        ],
+        "input_sha256": [
+          {
+            "context": "7ec719ef07464822b9b4936641f24c7864102bdbb8520f4cddad2d1f2e1778a4",
+            "target": "41cded9cd282d86243488a76d873f14551fcf6e18c7cd29fa68fb753059525bd"
+          },
+          {
+            "context": "3651091be367260bc945929401bdf69fe0a47aa7910282450621e03d65f45b22",
+            "target": "bca3f783421fa106dd9367ab1fe48a2865678b042501f0a5c8c66857dd494ca7"
+          },
+          {
+            "context": "1e59a380e381ad304772bafd8c404d66c233de5555a305369eab7eb3c29631b3",
+            "target": "9196ae5a1befb7958db69fe53d5b6794263f19061fb5a3965c9f2d892c30001c"
+          },
+          {
+            "context": "4e2d5deadffd8a17315ae7b212c60e8d129eb684f7b0aa8f2197ecd4f87ea095",
+            "target": "0cfeb9e309d2cff715779189af0198d26360f5bf363f3a5f28c9e7e75128ecc6"
+          }
+        ],
+        "train/step": 4,
+        "train/epoch": 1,
+        "train/lr": 3.7419945329020265e-06,
+        "train/grad_norm": 38.33159637451172,
+        "train/level_1_loss": 38.07569122314453,
+        "train/level_1_repr_loss": 0.016757966950535774,
+        "train/level_1_std_loss": 0.9510531425476074,
+        "train/level_1_cov_loss": 2.4423654394922778e-05,
+        "train/level_2_loss": 37.07848358154297,
+        "train/level_2_repr_loss": 0.0392279326915741,
+        "train/level_2_std_loss": 0.9249839782714844,
+        "train/level_2_cov_loss": 0.00033440592233091593,
+        "train/loss": 75.1541748046875,
+        "train/repr_loss": 0.05598589964210987,
+        "train/std_loss": 1.8760371208190918,
+        "train/cov_loss": 0.0003588295767258387
+      },
+      {
+        "step": 5,
+        "windows": [
+          [
+            "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+            0,
+            35
+          ],
+          [
+            "active_matter_L_10.0_zeta_17.0_alpha_-3.0.hdf5",
+            0,
+            1
+          ],
+          [
+            "active_matter_L_10.0_zeta_7.0_alpha_-5.0.hdf5",
+            3,
+            6
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+            3,
+            14
+          ],
+          [
+            "active_matter_L_10.0_zeta_5.0_alpha_-2.0.hdf5",
+            0,
+            29
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+            4,
+            1
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-3.0.hdf5",
+            2,
+            30
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+            4,
+            0
+          ]
+        ],
+        "crops": [
+          [
+            2,
+            1
+          ],
+          [
+            4,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        "wait_s": 4.511629556000017,
+        "readers": [
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ]
+        ],
+        "input_sha256": [
+          {
+            "context": "bb8f46a291a2d9c838e86d8d1fb764bb38379c68e0c98da99e9efce05975d948",
+            "target": "0dcb3cbeadf55005e8e46b3418828cf15613c96e3772cfea31d49a49a598850a"
+          },
+          {
+            "context": "de5ac7eefda79fdffe9ff8ce0f60bb8acd649a3197d0ebcc3fb6f2547a2c2ae7",
+            "target": "7a2208157c2a2eb8f63027fae7c2e1e02a53dd88d0379126860fa18fdb032a40"
+          },
+          {
+            "context": "c4e8fc0652afdadb40eac79ded2d0b8171a019e9c08b32bf043c0a8013fed9a2",
+            "target": "6dd1f1e8b0201fadeadfe3171d46b09b6fa5da29bf70d925251f33ee43973d3f"
+          },
+          {
+            "context": "ec711399bcf0800b53e784045e6650377919282b7c3cebd5daf444c99c026327",
+            "target": "1187579ae2b50fcce0c947770abdea1151caeb559b9cadf9af04a30d1798f741"
+          }
+        ],
+        "train/step": 5,
+        "train/epoch": 1,
+        "train/lr": 4.6559925976907834e-06,
+        "train/grad_norm": 43.297664642333984,
+        "train/level_1_loss": 38.08577346801758,
+        "train/level_1_repr_loss": 0.017008330672979355,
+        "train/level_1_std_loss": 0.9512926340103149,
+        "train/level_1_cov_loss": 2.6022187739727087e-05,
+        "train/level_2_loss": 37.01796340942383,
+        "train/level_2_repr_loss": 0.04036463797092438,
+        "train/level_2_std_loss": 0.9234126806259155,
+        "train/level_2_cov_loss": 0.0003626206598710269,
+        "train/loss": 75.1037368774414,
+        "train/repr_loss": 0.05737296864390373,
+        "train/std_loss": 1.8747053146362305,
+        "train/cov_loss": 0.00038864284761075396
+      }
+    ],
+    "replay": [
+      {
+        "step": 4,
+        "windows": [
+          [
+            "active_matter_L_10.0_zeta_7.0_alpha_-4.0.hdf5",
+            4,
+            37
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-2.0.hdf5",
+            0,
+            44
+          ],
+          [
+            "active_matter_L_10.0_zeta_13.0_alpha_-1.0.hdf5",
+            1,
+            47
+          ],
+          [
+            "active_matter_L_10.0_zeta_5.0_alpha_-1.0.hdf5",
+            1,
+            5
+          ],
+          [
+            "active_matter_L_10.0_zeta_1.0_alpha_-1.0.hdf5",
+            1,
+            49
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-2.0.hdf5",
+            1,
+            26
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-5.0.hdf5",
+            0,
+            33
+          ],
+          [
+            "active_matter_L_10.0_zeta_13.0_alpha_-4.0.hdf5",
+            1,
+            36
+          ]
+        ],
+        "crops": [
+          [
+            4,
+            0
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        "wait_s": 5.41915432899998,
+        "readers": [
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ]
+        ],
+        "input_sha256": [
+          {
+            "context": "7ec719ef07464822b9b4936641f24c7864102bdbb8520f4cddad2d1f2e1778a4",
+            "target": "41cded9cd282d86243488a76d873f14551fcf6e18c7cd29fa68fb753059525bd"
+          },
+          {
+            "context": "3651091be367260bc945929401bdf69fe0a47aa7910282450621e03d65f45b22",
+            "target": "bca3f783421fa106dd9367ab1fe48a2865678b042501f0a5c8c66857dd494ca7"
+          },
+          {
+            "context": "1e59a380e381ad304772bafd8c404d66c233de5555a305369eab7eb3c29631b3",
+            "target": "9196ae5a1befb7958db69fe53d5b6794263f19061fb5a3965c9f2d892c30001c"
+          },
+          {
+            "context": "4e2d5deadffd8a17315ae7b212c60e8d129eb684f7b0aa8f2197ecd4f87ea095",
+            "target": "0cfeb9e309d2cff715779189af0198d26360f5bf363f3a5f28c9e7e75128ecc6"
+          }
+        ],
+        "train/step": 4,
+        "train/epoch": 1,
+        "train/lr": 3.7419945329020265e-06,
+        "train/grad_norm": 38.33159637451172,
+        "train/level_1_loss": 38.07569122314453,
+        "train/level_1_repr_loss": 0.016757966950535774,
+        "train/level_1_std_loss": 0.9510531425476074,
+        "train/level_1_cov_loss": 2.4423654394922778e-05,
+        "train/level_2_loss": 37.07848358154297,
+        "train/level_2_repr_loss": 0.0392279326915741,
+        "train/level_2_std_loss": 0.9249839782714844,
+        "train/level_2_cov_loss": 0.00033440592233091593,
+        "train/loss": 75.1541748046875,
+        "train/repr_loss": 0.05598589964210987,
+        "train/std_loss": 1.8760371208190918,
+        "train/cov_loss": 0.0003588295767258387
+      },
+      {
+        "step": 5,
+        "windows": [
+          [
+            "active_matter_L_10.0_zeta_17.0_alpha_-1.0.hdf5",
+            0,
+            35
+          ],
+          [
+            "active_matter_L_10.0_zeta_17.0_alpha_-3.0.hdf5",
+            0,
+            1
+          ],
+          [
+            "active_matter_L_10.0_zeta_7.0_alpha_-5.0.hdf5",
+            3,
+            6
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+            3,
+            14
+          ],
+          [
+            "active_matter_L_10.0_zeta_5.0_alpha_-2.0.hdf5",
+            0,
+            29
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+            4,
+            1
+          ],
+          [
+            "active_matter_L_10.0_zeta_15.0_alpha_-3.0.hdf5",
+            2,
+            30
+          ],
+          [
+            "active_matter_L_10.0_zeta_9.0_alpha_-2.0.hdf5",
+            4,
+            0
+          ]
+        ],
+        "crops": [
+          [
+            2,
+            1
+          ],
+          [
+            4,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        "wait_s": 1.55502445099998,
+        "readers": [
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ],
+          [
+            -1,
+            6684
+          ]
+        ],
+        "input_sha256": [
+          {
+            "context": "bb8f46a291a2d9c838e86d8d1fb764bb38379c68e0c98da99e9efce05975d948",
+            "target": "0dcb3cbeadf55005e8e46b3418828cf15613c96e3772cfea31d49a49a598850a"
+          },
+          {
+            "context": "de5ac7eefda79fdffe9ff8ce0f60bb8acd649a3197d0ebcc3fb6f2547a2c2ae7",
+            "target": "7a2208157c2a2eb8f63027fae7c2e1e02a53dd88d0379126860fa18fdb032a40"
+          },
+          {
+            "context": "c4e8fc0652afdadb40eac79ded2d0b8171a019e9c08b32bf043c0a8013fed9a2",
+            "target": "6dd1f1e8b0201fadeadfe3171d46b09b6fa5da29bf70d925251f33ee43973d3f"
+          },
+          {
+            "context": "ec711399bcf0800b53e784045e6650377919282b7c3cebd5daf444c99c026327",
+            "target": "1187579ae2b50fcce0c947770abdea1151caeb559b9cadf9af04a30d1798f741"
+          }
+        ],
+        "train/step": 5,
+        "train/epoch": 1,
+        "train/lr": 4.6559925976907834e-06,
+        "train/grad_norm": 43.297664642333984,
+        "train/level_1_loss": 38.08577346801758,
+        "train/level_1_repr_loss": 0.017008330672979355,
+        "train/level_1_std_loss": 0.9512926340103149,
+        "train/level_1_cov_loss": 2.6022187739727087e-05,
+        "train/level_2_loss": 37.01796340942383,
+        "train/level_2_repr_loss": 0.04036463797092438,
+        "train/level_2_std_loss": 0.9234126806259155,
+        "train/level_2_cov_loss": 0.0003626206598710269,
+        "train/loss": 75.1037368774414,
+        "train/repr_loss": 0.05737296864390373,
+        "train/std_loss": 1.8747053146362305,
+        "train/cov_loss": 0.00038864284761075396
+      }
+    ],
+    "max_abs_loss_delta": 0.0
+  },
+  "serial_workers_max_abs_loss_delta": 0.0
+}

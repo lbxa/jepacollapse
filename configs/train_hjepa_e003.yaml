@@ -3,7 +3,10 @@ defaults:
   - _self_
   - override screen: l1-w2s2c11_l2-w1s2c6
 
-# Four-worker reference for each independent encoder comparison.
+# E003 used checkpointing for both controls and the chunk-size comparison.
+model:
+  checkpoint_encoder: true
+
 train:
   num_workers: 4
   prefetch_factor: 2

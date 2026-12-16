@@ -1,0 +1,85 @@
+{
+  "git_commit": "760ce515957b0b6c36c66c57a05aaa4adce89c09",
+  "script_sha256": "7e18b0f629754109ea858ac61c9abccffee0fb40042e83831635566767e9568e",
+  "job": "80589",
+  "node": "b-19-46",
+  "gpu": "NVIDIA A100-SXM4-40GB",
+  "uuid": "13c1ad95-b716-a8fe-315a-4b5f0d73712f",
+  "torch": "2.15.0+cu132",
+  "config": {
+    "dataset": {
+      "name": "active_matter",
+      "num_frames": 16,
+      "num_frames_per_patch": 2,
+      "num_chans": 11,
+      "resolution": 224,
+      "offset": 1
+    },
+    "model": {
+      "dims": [
+        16,
+        32,
+        64,
+        128,
+        128
+      ],
+      "num_res_blocks": [
+        3,
+        3,
+        3,
+        9,
+        3
+      ],
+      "prediction_mode": "teacher_forced",
+      "checkpoint_encoder": true,
+      "loss": "vicreg",
+      "levels": [
+        {
+          "encoder": "frame_cnn",
+          "window": 2,
+          "stride": 2,
+          "context": 11,
+          "encoder_batch_size": 8,
+          "compression": [
+            64,
+            8
+          ]
+        },
+        {
+          "encoder": "latent_mlp",
+          "window": 1,
+          "stride": 2,
+          "context": 6,
+          "channels": 8,
+          "hidden": 384,
+          "input_norm": true,
+          "dense_readout": true
+        }
+      ]
+    },
+    "train": {
+      "device": "cuda",
+      "seed": 0,
+      "num_epochs": 2,
+      "batch_size": 2,
+      "accumulation": 4,
+      "probe_every": null,
+      "collapse_every": "probes",
+      "wandb": true,
+      "lr": 0.001,
+      "min_lr": 1e-06,
+      "warmup_epochs": 1,
+      "weight_decay": 0.05,
+      "sim_coeff": 2,
+      "std_coeff": 40,
+      "cov_coeff": 2,
+      "num_workers": 4,
+      "prefetch_factor": 2,
+      "restart_every": 50
+    },
+    "out_path": "/scratch/lc6424/jepacollapse/perf/E003/LQpiOzIC/workers4",
+    "results_path": "/scratch/lc6424/jepacollapse/perf/E003/LQpiOzIC/workers4/results.tsv",
+    "experiment": "l1-w2s2c11_l2-w1s2c6",
+    "run_id": "hjepa-e003-LQpiOzIC-workers4"
+  }
+}

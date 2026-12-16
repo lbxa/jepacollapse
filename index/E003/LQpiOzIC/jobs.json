@@ -1,0 +1,12 @@
+{
+  "git_commit": "760ce515957b0b6c36c66c57a05aaa4adce89c09",
+  "script_sha256": "7e18b0f629754109ea858ac61c9abccffee0fb40042e83831635566767e9568e",
+  "jobs": {
+    "baseline": "80588",
+    "workers4": "80589",
+    "workers4-chunk32": "80590",
+    "workers4-no-checkpoint": "80591",
+    "restart": "80592"
+  },
+  "errors": {}
+}

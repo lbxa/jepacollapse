@@ -162,9 +162,13 @@ def sample_resources(device):
 
 def benchmark(cfg, name, warmup, steps):
     setup = perf_counter()
-    base_config = OmegaConf.to_container(cfg, resolve=True)
     cfg = deepcopy(cfg)
     data, train = cfg.dataset, cfg.train
+    # Preserve E002's serial, checkpointed control as production defaults change.
+    train.num_workers = 0
+    train.prefetch_factor = None
+    cfg.model.checkpoint_encoder = True
+    base_config = OmegaConf.to_container(cfg, resolve=True)
     device = torch.device(train.device)
     cuda = device.type == "cuda"
     reference, workers, case = CASES[name]
@@ -365,6 +369,7 @@ def self_test():
             "model.dims=[2,4,4,8]", "model.num_res_blocks=[1,1,1,1]",
         ])
         baseline = benchmark(cfg, "baseline", 1, 2)
+        assert baseline["checkpoint_encoder"] and baseline["workers"] == 0
         json.dumps(baseline, allow_nan=False)
         first = baseline["warmup_updates"][0]
         assert baseline["updates_per_epoch"] == 4 and len(baseline["updates"]) == 2
@@ -376,6 +381,7 @@ def self_test():
         for case in ("no-checkpoint", "chunk32"):
             trial = benchmark(cfg, case, 1, 2)
             compare(baseline, trial)
+            assert trial["checkpoint_encoder"] == (case != "no-checkpoint")
             torch.testing.assert_close(first["metrics"], trial["warmup_updates"][0]["metrics"])
             if case == "chunk32":
                 assert trial["updates"][0]["cnn_calls"] == [2] * 4

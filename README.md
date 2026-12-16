@@ -170,8 +170,19 @@ JEPA_TEST_HF_UPLOAD=1 python -m unittest discover -s tests -p test_embeddings.py
 
 ### Run one configuration
 
+The [H-JEPA production preset](configs/train_activematter_hjepa.yaml),
+standard screens and rapid runs use four training workers, two prefetched
+batches per worker and an L1 chunk of eight frames. Encoder activation
+checkpointing is off. The optimizer still accumulates four microbatches
+of two windows, and the Burst launcher still saves restart checkpoints.
+
+For a smaller GPU, pass `model.checkpoint_encoder=true` to the trainer.
+For serial loading, pass `train.num_workers=0 train.prefetch_factor=null`.
+Use the original training revision to resume an older run because the
+trainer checks the saved configuration before restoring it.
+
 Start with the two-epoch [rapid preset](configs/train_hjepa_rapid.yaml).
-Choose a configuration from the [E001 experiment matrix](index/E001/E001.mdx#experiment-matrix).
+Choose a configuration from the [screen presets](configs/screen).
 Pass its name with `screen=` and put any other `key=value` overrides after
 the configuration path.
 
@@ -239,11 +250,18 @@ bash scripts/active_matter/run_hjepa.sh --submit screen \
 
 #### Measure H-JEPA throughput
 
+In [E003](index/E003/E003.mdx), the long-context screen took 70.04 minutes
+including validation on a 40 GB A100, down 72.3% from 253.09 minutes with
+serial loading and checkpointing on. Peak GPU allocation rose from 2.63 to
+16.46 GB. Mean validation MSE was 4.5% higher in this single-seed comparison.
+
 The [E003 launcher](scripts/active_matter/run_hjepa_e003.sh) submits
 independent jobs for serial loading, four workers, chunk size 32,
 checkpointing off and restart replay. The [Slurm job](scripts/active_matter/hjepa_e003.slurm)
-uses the [long-context preset](configs/train_hjepa_e003.yaml). See
-[PERFORMANCE.md](PERFORMANCE.md#independent-a100-runs) for submission and comparison commands.
+uses a [checkpointed control](configs/train_hjepa_e003.yaml) to reproduce
+the original comparisons. The `workers4-no-checkpoint` case matches the
+production loader and encoder settings. See the [reproduction instructions](index/E003/E003.mdx#reproduction-instructions)
+for submission and comparison commands.
 Use `--test-only` to check scheduling, or append case names to submit a subset.
 Keep the checkout at the submitted revision for queued jobs and requeues.
 
@@ -257,19 +275,19 @@ changes the number of optimizer updates on the 175-trajectory training set.
 
 | Schedule | Training starts | Updates | A100 time per run | Slurm limit |
 | --- | --- | ---: | ---: | ---: |
-| [Rapid](configs/train_hjepa_rapid.yaml) | Every 8 frames | 306 | 38–44 min measured | 1 h 15 min |
-| [Standard screen](configs/train_hjepa_screen.yaml) | Every frame | 2,188 | ~4 h 35 min estimated | 8 h |
+| [Rapid](configs/train_hjepa_rapid.yaml) | Every 8 frames | 306 | 38–44 min with the old settings | 1 h 15 min |
+| [Standard screen](configs/train_hjepa_screen.yaml) | Every frame | 2,188 | 70.04 min for E003 contexts 11/6 | 8 h |
 
 <details>
-<summary>How we estimate the A100 time budget</summary>
+<summary>Scope of the A100 timings</summary>
 
 In [rapid job 77881](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-rapid-l1-w2s2c11_l2-w1s2c6-77881),
-the slowest run spent 37.5 minutes training and 6.7 minutes evaluating.
-The standard estimate scales training by 2,188 / 306 and adds one evaluation.
-For the time limit, we budget eight times the training cost, one evaluation,
-and a 50% slowdown for both, leaving about 20 minutes for startup, checkpoints
-and W&B sync. The standard schedule and concurrent I/O are still unmeasured.
-These limits cover the two-epoch presets only.
+the slowest run spent 37.5 minutes training and 6.7 minutes evaluating
+before the production settings changed. We have no updated rapid timing.
+The standard timing comes from [job 80591](index/E003/LQpiOzIC/workers4-no-checkpoint/summary.json)
+with seed 0, four workers, chunk 8 and activation checkpointing off.
+Other context lengths and the 30-epoch preset may have different runtimes
+and memory requirements. The limits above cover the two-epoch presets only.
 
 </details>
 

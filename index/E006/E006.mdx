@@ -1,0 +1,185 @@
+---
+id: E006
+name: L1 encoder chunk size, training speed and validation error
+status: proposed
+outcome: pending
+description: Compare five frame chunk sizes on the same two-level H-JEPA screen to test whether faster training changes linear and kNN recovery.
+seeds: [0, 1, 2]
+relations:
+  - type: motivated_by
+    experiment: E003
+    reason: Chunk 32 saved 10.15 training minutes but raised mean validation MSE by 7.5% on seed 0.
+  - type: extends
+    experiment: E002
+    reason: Short A100 trials compared chunks 8 and 32 without measuring final validation error.
+---
+
+# E006 · L1 encoder chunk size, training speed and validation error
+
+## Motivation
+
+**Can we keep the speedup from larger frame batches without losing
+accuracy on the linear probe?** In [E003](../E003/E003.mdx#december-16-results),
+changing only the L1 encoder chunk from 8 to 32 saved 12.0% of training
+time. Peak GPU allocation rose by 6.93 GB. The two probes moved in
+opposite directions.
+
+| E003 result, seed 0 | [Chunk 8](../E003/LQpiOzIC/workers4/summary.json) | [Chunk 32](../E003/LQpiOzIC/workers4-chunk32/summary.json) | Change |
+| --- | ---: | ---: | ---: |
+| Training (min) | 84.29 | 74.14 | −10.15 |
+| Peak GPU allocation (GB) | 2.63 | 9.57 | +6.93 |
+| Linear validation MSE | 0.546548 | 0.738631 | +35.1% |
+| kNN validation MSE | 1.449310 | 1.406489 | −3.0% |
+| Mean validation MSE | 0.997929 | 1.072560 | +7.5% |
+
+The first training loss difference appeared at update 2, within the 16
+updates where the resized input hashes matched. Both runs passed both
+collapse checks. One pair on different A100s leaves open whether the
+probe differences recur. All figures above come from E003.
+
+## Hypothesis
+
+Processing more frames per CNN call reduces the time spent making
+separate calls. If call count explains most of the gain, chunk sizes
+that need the same number of calls should have similar training times.
+The [encoder](../../physics_hjepa/hjepa.py#L144) rejoins the chunks before
+computing VICReg, so the examples contributing to each loss stay the same.
+
+## Prediction
+
+Chunks 16 and 32 should train faster than 8. Chunks 28 and 32 should
+take similar time, and chunk 56 tests whether one call still helps.
+A repeatable timing gap between 28 and 32 larger than the variation
+between identical controls would challenge the call-count explanation.
+
+Test the E003 validation result separately. If the pattern repeats,
+chunk 32 will raise linear and mean MSE and lower kNN MSE relative to 8
+on both fresh seeds. Report each direction even if the mean barely moves.
+
+## Experimental Design
+
+Use the [four-worker preset](../../configs/train_hjepa_e003.yaml) and
+[long-context model](../../configs/screen/l1-w2s2c11_l2-w1s2c6.yaml)
+for every run. Within a seed, vary only `model.levels.0.encoder_batch_size`,
+the maximum number of frames per L1 CNN call. Keep activation checkpointing
+**on**, as in both E003 chunk runs.
+
+Keep Active Matter at 224 × 224, L1 and L2 contexts at 11 and 6, four
+loader workers, two prefetched batches per worker, FP32, teacher forcing,
+AdamW and the same learning-rate schedule. Compute VICReg on microbatches
+of two examples. Accumulate four microbatches per update, except the last
+update of each epoch, which uses three. Save restart state every 50 updates
+and at epoch boundaries. Train for two epochs, 17,500 windows and 2,188
+updates. Evaluate once at the end. Leave the test split unscored.
+
+### Experiment matrix
+
+The [training crops](../../physics_hjepa/hjepa.py#L263) select 52 or 56
+frames per microbatch. Expected forward calls per microbatch equal the
+selected frame count divided by the chunk size, rounded up. Multiply by
+four for a full update. Counts exclude backward recomputation.
+
+| Configuration | Frames per call, maximum | Calls per microbatch | Calls per full update | Purpose |
+| --- | ---: | ---: | ---: | --- |
+| `chunk8` | 8 | 7 | 28 | Reference for every seed |
+| `chunk8-repeat` | 8 | 7 | 28 | Measure variation at identical settings |
+| `chunk16` | 16 | 4 | 16 | Look for a gain at a smaller memory cost |
+| `chunk28` | 28 | 2 | 8 | Smallest chunk that always takes two calls |
+| `chunk32` | 32 | 2 | 8 | Repeat the E003 comparison and compare with 28 |
+| `chunk56` | 56 | 1 | 4 | Encode every selected frame in one call |
+
+For 56 frames, chunk 28 produces two groups of 28. Chunk 32 produces
+groups of 32 and 24. This pair changes the group sizes while holding
+call count fixed. A larger cap than 56 would give the same training
+groups as 56.
+
+Run all six rows on seeds 0, 1 and 2 from one committed revision. Seed 0
+repeats the original comparison. Seeds 1 and 2 are fresh. Start all 18
+jobs independently on NYU Burst, each requesting one 40 GB A100, eight
+CPUs and 32 GB of host memory. Randomize submission order within each
+seed and record node assignments. At the E003 control time of 90.57
+minutes per run, budget about 27.2 A100-hours. This is a planning estimate.
+No result or failure blocks another job.
+
+### Paired analysis
+
+1. Check the resolved configurations and match window order, crop starts,
+   learning rates and the first 16 updates of input hashes within each
+   seed. Record the first loss difference and check all losses for finite
+   values. Flag mismatches before interpreting paired differences.
+2. Subtract final evaluation seconds from trainer wall time. Report
+   training seconds per update, windows per training second, batch wait,
+   peak GPU allocation, evaluation time and total time. Compute time saved
+   as `100 × (1 − variant training time / chunk8 training time)`.
+3. Match all [1,200 validation IDs](../E003/LQpiOzIC/validation_ids.tsv).
+   Record linear and kNN MSE separately for α and ζ, the selected ridge
+   penalty and neighbor count, and the mean of the two probe MSEs.
+   Check effective covariance rank, RMS spread and collapse at both levels.
+4. Subtract the same-seed `chunk8` score from each variant's score. Show
+   each seed and the median and range of paired differences. Compare the
+   changes with the absolute difference between the two chunk 8 runs.
+   The repeat measures variation within a seed and adds no independent
+   seed. Report the direct 28 vs. 32 comparison alongside the baseline pairs.
+
+## Evidence
+
+The [E003 comparison](../E003/LQpiOzIC/workers4-chunk32/comparison.json)
+links jobs 80589 and 80590 at training revision `760ce51`. Their
+[run records](../E003/E003.mdx#december-16-independent-runs) belong to E003.
+Recompute the table above from the unrounded summaries. Express time and
+memory changes as absolute differences and error changes relative to chunk 8.
+
+For E006, save the training revision, resolved settings, Slurm job ID,
+GPU and node, seed, W&B run link, update trace and final probe artifacts
+for every attempt here. Include retries, out-of-memory failures and
+collapsed runs. Explain any missing W&B records.
+
+## Observations
+
+E006 is proposed. No jobs have been submitted.
+
+## Interpretation
+
+The [frozen exporter](../../physics_hjepa/export_embeddings.py#L42) also
+uses the L1 chunk size. If validation shifts consistently, re-evaluate
+the same frozen weights at a common chunk size of 8 to separate export
+effects from training effects. Keep those scores separate from the
+original evaluations. A difference in early training loss alone cannot
+explain the final probe scores.
+
+## Decision
+
+Prefer the smallest chunk whose training time is within the observed
+control variation of the fastest eligible setting on both fresh seeds.
+Flag any repeatable regression in either probe beyond the corresponding
+control variation, even when the mean improves. If seeds disagree or
+the controls vary as much as the observed effect, report the uncertainty
+before recommending a change. Keep training defaults unchanged.
+
+## Related Experiments
+
+- [E003](../E003/E003.mdx) motivated the paired validation comparison.
+- [E002](../E002/E002.mdx) measured the short-run timing gain for chunk 32.
+
+## Reproduction instructions
+
+Follow the [Burst setup](../../README.md#setup). The proposed sweep uses
+the production trainer. The [E003 launcher](../../scripts/active_matter/run_hjepa_e003.sh)
+has a fixed case list and cannot submit this matrix. Before launch, track
+the E006 Slurm script under `scripts/active_matter/` and record its revision
+and submission command here.
+
+For one allocated A100, this example specifies the seed-1 chunk-28 run.
+Use the table labels and the corresponding numeric cap for each row.
+Give each fresh attempt a unique run ID and output directory.
+
+```bash
+source scripts/env_setup.sh
+export OMP_NUM_THREADS=8
+export WANDB_RUN_GROUP=hjepa-e006
+export WANDB_RUN_ID="hjepa-e006-seed1-chunk28-${SLURM_JOB_ID:?}"
+out="/scratch/$USER/jepacollapse/perf/E006/$WANDB_RUN_ID"
+python -m physics_hjepa.train_hjepa configs/train_hjepa_e003.yaml \
+  train.seed=1 model.levels.0.encoder_batch_size=28 \
+  "+run_id=$WANDB_RUN_ID" "out_path=$out" "results_path=$out/results.tsv"
+```
