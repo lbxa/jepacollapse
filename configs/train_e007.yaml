@@ -1,0 +1,16 @@
+defaults:
+  - train_activematter_small
+  - _self_
+
+seed: 1
+train:
+  run_name: null
+  distributed: false
+  num_epochs: 30
+  sim_coeff: 2
+  std_coeff: 0
+  cov_coeff: 0
+  bcs_coeff: 1
+  num_slices: 1024
+  svreg_coeff: 40
+  svreg_floor: 1.0

@@ -1,0 +1,65 @@
+---
+id: E007
+name: Active Matter JEPA controls and SVReg
+status: proposed
+outcome: pending
+link: https://wandb.ai/noga-nyu/JEPA-anti-collapse
+description: Compare prediction alone, SIGReg and sliced variance regularization.
+seeds: [1]
+relations: []
+---
+
+# E007 · Active Matter JEPA controls and SVReg
+
+## Motivation
+Measure whether enforcing variance along random directions preserves physical information.
+
+## Hypothesis
+SVReg can prevent low variance without requiring Gaussian embeddings.
+
+## Prediction
+SVReg should improve validation probe MSE and effective rank over prediction alone.
+
+## Experimental Design
+[Shared run settings](../../configs/train_e007.yaml) use the reference 16-frame CNN JEPA, one GPU, batch size 8, seed 1 and 30 epochs.
+Keep prediction weight 2. Compare frozen validation probes and collapse metrics.
+A teammate handles VICReg separately. Check matching budgets before combining results.
+
+SVReg follows [Ren et al., Eq. 1](https://arxiv.org/pdf/2611.35007#page=4). We estimate projected standard deviations over pooled context and target grid positions. The 1024 directions and weight 40 with prediction weight 2 come from our seed-1 configuration.
+
+### Experiment matrix
+| Array | Variant | Additional objective |
+| --- | --- | --- |
+| 0 | no_reg | None |
+| 1 | sigreg | Gaussian matching, weight 1, 1024 slices |
+| 2 | svreg | Squared projected standard deviation shortfall on context and target, floor 1, weight 40, 1024 slices |
+
+## Evidence
+[W&B project](https://wandb.ai/noga-nyu/JEPA-anti-collapse), group E007.
+The external cluster launcher creates a Markdown run record here with its requested W&B link, seed,
+commit and job ID. Check the link against W&B after launch. An early failure may
+have no remote record. Check Slurm accounting for attempts missing an exit code.
+Completed runs copy their row from the root results.tsv here.
+
+## Observations
+Pending cluster runs.
+
+## Interpretation
+Pending validation metrics.
+
+## Decision
+Compare all three runs after training.
+
+## Related Experiments
+None registered.
+
+# Reproduction instructions
+From the repository root with the locked environment, credentials and Active Matter data available:
+
+```bash
+export WANDB_ENTITY=noga-nyu WANDB_PROJECT=JEPA-anti-collapse WANDB_RUN_GROUP=E007
+export WANDB_MODE=online HF_HUB_OFFLINE=1 PYTHONHASHSEED=1
+python -m scripts.active_matter.train_e007 no_reg
+python -m scripts.active_matter.train_e007 sigreg
+python -m scripts.active_matter.train_e007 svreg
+```
