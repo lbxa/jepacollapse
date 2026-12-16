@@ -1,7 +1,7 @@
 ---
 id: E004
 name: Temporal context and collapse across H-JEPA levels
-status: proposed
+status: running
 outcome: pending
 description: Test whether preserving a 22-frame history at both levels protects embedding variation without raising validation error.
 seeds: [1]
@@ -139,16 +139,28 @@ source run from array 78036, training revision `2010df0`. The analysis
 uses version `v0` of each run's W&B collapse artifact. Only the final
 checkpoint was available.
 
-### Planned evidence
+### Seed 1 on Burst
 
-For each attempt, including failures and retries, record its W&B run
-link, seed, training commit, configuration, status, evaluation history
-and collapse artifacts. Keep the new results and figures separate from
-the E001 projections.
+On December 16, 2026, Burst allocated six A100 nodes to tasks 0–5 of
+array `81550` at [training revision `fcbe307`](https://github.com/lbxa/jepacollapse/commit/fcbe30706fda57ceff05c87509bdf01da4c73504).
+Tasks 0 and 1 also supply the seed-1 comparison in [E005](../E005/E005.mdx).
+
+| Array task | Slurm job | Configuration | W&B run |
+| --- | ---: | --- | --- |
+| `81550_0` | 81551 | [0-single-3-seed1.yaml](../../configs/e004_e005/0-single-3-seed1.yaml) | [Single 3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c3) |
+| `81550_1` | 81552 | [1-3-3-seed1.yaml](../../configs/e004_e005/1-3-3-seed1.yaml) | [3/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c3_l2-w1s2c3) |
+| `81550_2` | 81553 | [2-3-6-seed1.yaml](../../configs/e004_e005/2-3-6-seed1.yaml) | [3/6](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c3_l2-w1s2c6) |
+| `81550_3` | 81554 | [3-single-11-seed1.yaml](../../configs/e004_e005/3-single-11-seed1.yaml) | [Single 11](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c11) |
+| `81550_4` | 81555 | [4-11-3-seed1.yaml](../../configs/e004_e005/4-11-3-seed1.yaml) | [11/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c11_l2-w1s2c3) |
+| `81550_5` | 81556 | [5-11-6-seed1.yaml](../../configs/e004_e005/5-11-6-seed1.yaml) | [11/6](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c11_l2-w1s2c6) |
+
+The W&B group is `hjepa-e004-e005-81550`. Each run stores its resolved
+configuration and update trace under
+`/scratch/$USER/jepacollapse/E004-E005/81550/seed1/<experiment>/`.
 
 ## Observations
 
-No seed-1 runs have been launched for this proposal.
+All six seed-1 runs are in progress. Final probe scores are pending.
 
 ## Interpretation
 

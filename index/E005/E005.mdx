@@ -1,7 +1,7 @@
 ---
 id: E005
 name: One versus two H-JEPA levels across three seeds
-status: proposed
+status: running
 outcome: pending
 description: Test whether adding a second level at context 3 and stride 2 lowers mean validation error on two fresh seeds.
 seeds: [0, 1, 2]
@@ -90,14 +90,25 @@ and [two levels](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/r
 Their [measurements](../E001/results.tsv) and [per-level diagnostics](../E001/collapse.tsv)
 come from array 78036 at training revision `2010df0`.
 
-For each new attempt, record the training commit, resolved configuration,
-seed, run ID, W&B link, status and evaluation artifacts. Use the same IDs
-in both records for the shared runs. Keep the three paired differences
-and the plot beside this entry.
+On December 16, 2026, Burst allocated four A100 nodes to the two fresh
+pairs in array `81550` at [training revision `fcbe307`](https://github.com/lbxa/jepacollapse/commit/fcbe30706fda57ceff05c87509bdf01da4c73504).
+Tasks 0 and 1 are the same runs as the short-context pair in
+[E004](../E004/E004.mdx#seed-1-on-burst). Tasks 6 and 7 use seed 2.
+
+| Seed | Array task | Slurm job | Configuration | W&B run |
+| ---: | --- | ---: | --- | --- |
+| 1 | `81550_0` | 81551 | [0-single-3-seed1.yaml](../../configs/e004_e005/0-single-3-seed1.yaml) | [Single 3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c3) |
+| 1 | `81550_1` | 81552 | [1-3-3-seed1.yaml](../../configs/e004_e005/1-3-3-seed1.yaml) | [3/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c3_l2-w1s2c3) |
+| 2 | `81550_6` | 81557 | [6-single-3-seed2.yaml](../../configs/e004_e005/6-single-3-seed2.yaml) | [Single 3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed2-l1-w2s2c3) |
+| 2 | `81550_7` | 81550 | [7-3-3-seed2.yaml](../../configs/e004_e005/7-3-3-seed2.yaml) | [3/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed2-l1-w2s2c3_l2-w1s2c3) |
+
+The four runs belong to W&B group `hjepa-e004-e005-81550`. Their
+configurations and update traces are under
+`/scratch/$USER/jepacollapse/E004-E005/81550/seed<seed>/<experiment>/`.
 
 ## Observations
 
-The two fresh pairs have not run.
+Both fresh pairs are in progress. The paired probe errors are pending.
 
 ## Interpretation
 
