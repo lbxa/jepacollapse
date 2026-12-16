@@ -15,7 +15,7 @@ predicts the physical parameters α and ζ.
 2. Branch. Create a research branch from an up-to-date main using `git checkout -b research/EXYZ main`.
 3. Implement.
    - Place implementation changes in their respective source modules.
-   - Name the Hydra configuration after the experiment.
+   - Give each H-JEPA run a [standalone YAML file](#run-one-configuration) with its seed and all training settings. Link each file from the experiment matrix.
    - Place reproducible Slurm launch scripts under scripts/.
 4. Validate. Run a fast smoke test covering configuration, data loading, training, checkpointing and evaluation.
 5. Submit and monitor. Push the tested revision, verify it on the cluster and launch independent configurations in parallel. 
@@ -25,7 +25,7 @@ predicts the physical parameters α and ζ.
 
 ## Experiment methodology
 
-We screen many hypotheses at low cost, then spend more compute on effects
+We test many hypotheses at low cost, then spend more compute on effects
 that survive validation and repeat across seeds. For each comparison, keep
 the training budget, evaluation windows and evaluation intervals fixed.
 
@@ -56,7 +56,7 @@ experiments to repeat or scale up.
 | Stage | Target runtime per run | Purpose |
 | --- | ---: | --- |
 | Smoke | 10–30 seconds | Check implementation correctness |
-| Micro | 2–5 minutes | Screen hypotheses quickly |
+| Micro | 2–5 minutes | Test hypotheses quickly |
 | Small | 15–30 minutes | Validate promising results |
 | Full | Hours | Establish final results |
 
@@ -88,7 +88,7 @@ the **parent** of `active_matter`. On Burst, omit the export to use
 uv sync --locked
 export THE_WELL_DATA_DIR=/path/to/the_well
 source scripts/env_setup.sh
-python -m physics_hjepa.train_hjepa configs/train_hjepa_rapid.yaml --check-config
+python -m physics_hjepa.run configs/e004_e005/5-11-6-seed1.yaml --check-config
 ```
 
 Source [scripts/env_setup.sh](scripts/env_setup.sh) once per interactive
@@ -184,33 +184,70 @@ JEPA_TEST_HF_UPLOAD=1 python -m unittest discover -s tests -p test_embeddings.py
 
 ### Run one configuration
 
-The [H-JEPA production preset](configs/train_activematter_hjepa.yaml),
-standard screens and rapid runs use four training workers, two prefetched
-batches per worker and an L1 chunk of eight frames. Encoder activation
-checkpointing is off. The optimizer still accumulates four microbatches
-of two windows, and the Burst launcher still saves restart checkpoints.
+Each H-JEPA experiment has a complete YAML file for each run. Open the
+file to see the dataset, encoder, prediction task, optimizer, evaluation
+schedule and seed together.
 
-For a smaller GPU, pass `model.checkpoint_encoder=true` to the trainer.
-For serial loading, pass `train.num_workers=0 train.prefetch_factor=null`.
-Use the original training revision to resume an older run because the
-trainer checks the saved configuration before restoring it.
+| Experiment | Run files | What varies |
+| --- | --- | --- |
+| E001 | [Standard](configs/e001/standard) · [Rapid](configs/e001/rapid) | Model depth, temporal windows, strides and contexts. Rapid runs start training windows eight frames apart. |
+| E002 | [Timing workload](configs/e001/standard/l1-w2s2c11_l2-w1s2c6.yaml) | The benchmark measures individual training operations on the E001 model. |
+| E003 | [Four performance comparisons](configs/e003) | Data loading, frame batch size and encoder checkpointing |
+| E004 and E005 | [Eight runs](configs/e004_e005) | Context length, depth and seed. Two seed-1 runs serve both experiments. |
 
-Start with the two-epoch [rapid preset](configs/train_hjepa_rapid.yaml).
-Choose a configuration from the [E001 experiment matrix](index/E001/E001.mdx#experiment-matrix).
-Pass its name with `screen=` and put any other `key=value` overrides after
-the configuration path.
+#### Run E004 or E005
+
+For [E004](index/E004/E004.mdx#experiment-matrix) and
+[E005](index/E005/E005.mdx#experiment-matrix), follow the link from
+the experiment table to the file. The [11/6 run](configs/e004_e005/5-11-6-seed1.yaml) sets
+`context: 11` in the first entry of `model.levels` and `context: 6` in
+the second. Level 1 reads pairs of frames. Level 2 reads every other
+Level 1 state. A single-level control contains only the first entry.
+The `experiment` field labels the output. The trainer sets the random seed
+from `train.seed` and builds the network from `model`.
+
+Inspect the files locally without data, credentials, a GPU or Slurm.
 
 ```bash
-python -m physics_hjepa.train_hjepa configs/train_hjepa_rapid.yaml \
-  screen=l1-w2s2c3_l2-w1s2c3 train.seed=0 out_path=checkpoints/rapid/baseline-seed0
+bash scripts/active_matter/run_hjepa_e004_e005.sh --plan
 ```
 
-To repeat a comparison, change `train.seed` for both the baseline and variant.
-Give each run a unique `out_path` because the trainer replaces `model.pt` after
+After [setup](#setup), check the dataset and model. Omit `--check-config`
+to train on the specified hardware.
+
+```bash
+python -m physics_hjepa.run configs/e004_e005/5-11-6-seed1.yaml --check-config
+```
+
+The [reader](physics_hjepa/run_config.py) parses one file into immutable
+settings. The [runner](physics_hjepa/run.py) adds the run ID and output
+paths and passes those settings to the [trainer](physics_hjepa/train_hjepa.py)
+and [model](physics_hjepa/hjepa.py). Direct runs write to
+`checkpoints/<group>/seed<seed>/<experiment>/` by default. Use `--root`
+and `--group` to choose the location and run group. To try a different
+seed or model, copy the file and edit the values in the copy. All
+training settings come from that one file.
+
+#### Reproduce earlier H-JEPA runs
+
+Earlier runs use the original trainer and store `out_path` and
+`results_path` in each file. For example, the [rapid two-level baseline](configs/e001/rapid/l1-w2s2c3_l2-w1s2c3.yaml)
+and its [standard counterpart](configs/e001/standard/l1-w2s2c3_l2-w1s2c3.yaml)
+both use three context states at each level. Choose the file for the
+training schedule you want.
+
+```bash
+python -m physics_hjepa.train_hjepa configs/e001/rapid/l1-w2s2c3_l2-w1s2c3.yaml
+```
+
+Older commands and checkpoint directories use `screen` for the standard
+E001 schedule. Those names remain available for reproducing past runs.
+
+To repeat a comparison, copy both files and change `train.seed` in each.
+Give each copy a unique `out_path` because the trainer replaces `model.pt` after
 every epoch. The [selected checkpoint](#checkpoint-selection) lives separately
-under `<out_path>/probes/<run_id>/`. Direct rapid runs append to
-`checkpoints/hjepa_rapid/results.tsv` even when you override `out_path`.
-Set `results_path` to change the summary location.
+under `<out_path>/probes/<run_id>/`. Use the original training revision to
+resume a historical run. The trainer checks the saved configuration before restoring it.
 
 The 30-epoch [Active Matter preset](configs/train_activematter_hjepa.yaml)
 trains the [default two-level model](#active-matter-model).
@@ -223,7 +260,25 @@ python -m physics_hjepa.train_hjepa configs/train_activematter_hjepa.yaml
 
 Submit from the repository root on Burst. The jobs request one A100, eight CPUs and
 32 GB of host memory on `c12m85-a100-1` under `ds_ga_1008_002-2026fa`.
-Set `SBATCH_ACCOUNT` if your allocation differs. The [launcher](scripts/active_matter/run_hjepa.sh)
+Set `SBATCH_ACCOUNT` if your allocation differs.
+
+For [E004 and E005](index/E004/E004.mdx#run-the-shared-e004-and-e005-array),
+the [array launcher](scripts/active_matter/run_hjepa_e004_e005.sh) parses
+every selected file before requesting resources. A file's numeric prefix
+is its array index. Tasks 0 and 1 serve both experiments. All eight tasks
+can start independently, subject to GPU availability and account limits.
+
+```bash
+bash scripts/active_matter/run_hjepa_e004_e005.sh --test-only
+bash scripts/active_matter/run_hjepa_e004_e005.sh --submit
+```
+
+Append task numbers to either command to select individual runs. If only
+some tasks are ready, the launcher passes those indices to Slurm and
+reports the skipped indices with exit status 3. **After a partial submission,
+retry only the skipped indices.** Each submission creates a new array ID.
+
+For E001, the [launcher](scripts/active_matter/run_hjepa.sh)
 uses the checkout's `.venv` and clears `SLURM_EXPORT_ENV` and `SLURM_GET_USER_ENV`
 inherited from Burst Jupyter terminals. Replace `--submit` with `--test-only`
 to check scheduling without submitting.
@@ -235,14 +290,14 @@ bash scripts/active_matter/run_hjepa.sh --submit smoke
 ```
 
 The [smoke job](scripts/active_matter/hjepa_smoke.slurm) has a 20-minute limit. It runs
-`l1-w2s2c11_l2-w1s2c6` at 224 × 224 with both long contexts. It links the first and last HDF5 shards
+the [11/6 smoke test](configs/hjepa_smoke.yaml) at 224 × 224. It links the first and last HDF5 shards
 from each split into a private directory, trains for one epoch with window
 starts 32 frames apart, and checks for a checkpoint, frozen embeddings,
 collapse diagnostics and a results file. It disables W&B. These subset scores
 only verify execution. The source data and repository results stay untouched.
 Look for `Finished l1-w2s2c11_l2-w1s2c6` in `/scratch/$USER/slurm-hjepa-smoke-<job_id>.out`.
 
-#### Screen the hypotheses
+#### Compare E001 configurations
 
 Choose **one** submission below. Each experiment gets its own A100, time limit,
 log and restart checkpoint in a [Slurm array](https://slurm.schedmd.com/job_array.html).
@@ -255,16 +310,16 @@ bash scripts/active_matter/run_hjepa.sh --submit rapid
 
 # All ten experiments at either training density
 bash scripts/active_matter/run_hjepa.sh --submit rapid --all
-bash scripts/active_matter/run_hjepa.sh --submit screen --all
+bash scripts/active_matter/run_hjepa.sh --submit standard --all
 
 # Selected experiments
-bash scripts/active_matter/run_hjepa.sh --submit screen \
+bash scripts/active_matter/run_hjepa.sh --submit standard \
   l1-w2s2c3_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
 ```
 
 #### Measure H-JEPA throughput
 
-In [E003](index/E003/E003.mdx), the long-context screen took 70.04 minutes
+In [E003](index/E003/E003.mdx), the long-context run took 70.04 minutes
 including validation on a 40 GB A100, down 72.3% from 253.09 minutes with
 serial loading and checkpointing on. Peak GPU allocation rose from 2.63 to
 16.46 GB. Mean validation MSE was 4.5% higher in this single-seed comparison.
@@ -272,8 +327,8 @@ serial loading and checkpointing on. Peak GPU allocation rose from 2.63 to
 The [E003 launcher](scripts/active_matter/run_hjepa_e003.sh) submits
 independent jobs for serial loading, four workers, chunk size 32,
 checkpointing off and restart replay. The [Slurm job](scripts/active_matter/hjepa_e003.slurm)
-uses a [checkpointed control](configs/train_hjepa_e003.yaml) to reproduce
-the original comparisons. The `workers4-no-checkpoint` case matches the
+uses one [complete file for each variant](configs/e003). The
+[`workers4-no-checkpoint` case](configs/e003/workers4-no-checkpoint.yaml) matches the
 production loader and encoder settings. See the [reproduction instructions](index/E003/E003.mdx#reproduction-instructions)
 for submission and comparison commands.
 Use `--test-only` to check scheduling, or append case names to submit a subset.
@@ -281,7 +336,7 @@ Keep the checkout at the submitted revision for queued jobs and requeues.
 
 ### Burst schedules
 
-Both schedules use seed 0, two epochs, one warmup epoch, teacher forcing
+Both E001 schedules use seed 0, two epochs, one warmup epoch, teacher forcing
 and VICReg at every level. The final pass runs both probes and collapse
 checks on the original windows, scoring validation only.
 **Compare runs within a schedule.** The spacing of training window starts
@@ -289,8 +344,8 @@ changes the number of optimizer updates on the 175-trajectory training set.
 
 | Schedule | Training starts | Updates | A100 time per run | Slurm limit |
 | --- | --- | ---: | ---: | ---: |
-| [Rapid](configs/train_hjepa_rapid.yaml) | Every 8 frames | 306 | 38–44 min with the old settings | 1 h 15 min |
-| [Standard screen](configs/train_hjepa_screen.yaml) | Every frame | 2,188 | 70.04 min for E003 contexts 11/6 | 8 h |
+| [Rapid](configs/e001/rapid) | Every 8 frames | 306 | 38–44 min with the old settings | 1 h 15 min |
+| [Standard](configs/e001/standard) | Every frame | 2,188 | 70.04 min for E003 contexts 11/6 | 8 h |
 
 <details>
 <summary>Scope of the A100 timings</summary>
@@ -307,7 +362,7 @@ and memory requirements. The limits above cover the two-epoch presets only.
 
 ### Find job outputs
 
-The default job directory is `/scratch/$USER/jepacollapse/<mode>/<array_id>/`.
+For E001, the default job directory is `/scratch/$USER/jepacollapse/<mode>/<array_id>/`.
 For smoke, use the job ID. Set `HJEPA_SCRATCH` to replace the scratch root
 for job outputs independently of the dataset.
 
@@ -316,11 +371,11 @@ for job outputs independently of the dataset.
 | Experiment weights and [evaluation files](#saved-files) | `<job_directory>/<experiment>/` |
 | Array plan | `<job_directory>/experiments.txt` in zero-based task order |
 | Array log | `/scratch/$USER/slurm-hjepa-<mode>-<array_id>_<task_index>.out` |
-| [Run summary](#run-summary) | `<job_directory>/results.tsv` for smoke and rapid, repository [results.tsv](results.tsv) for standard screens |
+| [Run summary](#run-summary) | `<job_directory>/results.tsv` for smoke and rapid, repository [results.tsv](results.tsv) for standard runs |
 
-### Recover an interrupted screen
+### Recover an interrupted E001 run
 
-Only the smoke job sets `--no-requeue`. Rapid and standard screens request
+Only the smoke job sets `--no-requeue`. Rapid and standard runs request
 [`--requeue`](https://slurm.schedmd.com/sbatch.html#OPT_requeue). If Burst
 requeues a task, that experiment restarts independently. Each task checks
 `results.tsv` before training and skips `completed` and `collapsed` runs.
@@ -333,7 +388,7 @@ indices request new GPUs.
 
 ```bash
 bash scripts/active_matter/run_hjepa.sh --submit rapid --resume 12345
-bash scripts/active_matter/run_hjepa.sh --submit screen --resume 12345
+bash scripts/active_matter/run_hjepa.sh --submit standard --resume 12345
 ```
 
 Keep the same scratch root, data and configuration. The launcher reads
@@ -341,7 +396,7 @@ Keep the same scratch root, data and configuration. The launcher reads
 and W&B run IDs. Online W&B runs request resume. Offline logs stay separate.
 Failed and stopped attempts remain in `results.tsv`.
 
-Each screen atomically replaces `restart.pt` every 50 optimizer updates and
+Each run atomically replaces `restart.pt` every 50 optimizer updates and
 at every epoch boundary, including just before final evaluation. It saves
 model weights, AdamW, the learning-rate schedule, batch order, random
 generator states and evaluation progress. A retry replays work since the

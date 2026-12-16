@@ -1,5 +1,6 @@
 """Hierarchical convolutional JEPA model for video sequences."""
 
+from omegaconf import DictConfig
 import torch
 from torch import nn
 import torch.nn.functional as F
@@ -7,6 +8,7 @@ from torch.utils.checkpoint import checkpoint
 
 from physics_jepa.utils.model_utils import ConvEncoder, ConvPredictor, LayerNorm, ResidualBlock
 from regularizers import VICReg
+from .run_config import RunConfig, state_count
 
 
 class FrameEncoder(nn.Module):
@@ -59,7 +61,7 @@ class _JepaLevel(nn.Module):
     def __init__(self, settings, in_channels, dims, blocks, cfg):
         super().__init__()
         for key in ("window", "stride", "context"):
-            value = settings[key]
+            value = getattr(settings, key)
             if type(value) is not int or value < 1:
                 raise ValueError(f"Each level's {key} must be a positive integer.")
 
@@ -214,7 +216,7 @@ class _JepaLevel(nn.Module):
 class HierarchicalJEPA(nn.Module):
     """Encode and predict video latents at each temporal scale."""
 
-    def __init__(self, cfg):
+    def __init__(self, cfg: RunConfig | DictConfig):
         super().__init__()
         if cfg.model.get("loss", "vicreg") != "vicreg":
             raise ValueError("H-JEPA requires model.loss=vicreg.")
@@ -244,19 +246,11 @@ class HierarchicalJEPA(nn.Module):
         """Return the count at each level before allocating encoder activations."""
         counts = []
         for number, level in enumerate(self.levels, start=1):
-            if level.compression is not None or isinstance(level.encoder, SpatiotemporalEncoder):
-                if level.stride > level.window or (num_frames - level.window) % level.stride:
-                    raise ValueError(
-                        f"Level {number} would skip input states. Its {num_frames} states must be covered "
-                        f"by complete windows of size {level.window} with stride {level.stride}."
-                    )
-            num_frames = max(0, 1 + (num_frames - level.window) // level.stride)
-            minimum = level.context + 1 if require_context else 1
-            if num_frames < minimum:
-                raise ValueError(
-                    f"Level {number} has {num_frames} states and needs {minimum}. "
-                    "Increase the input frames or reduce the window, stride or context."
-                )
+            num_frames = state_count(
+                number, num_frames, level.window, level.stride,
+                minimum=level.context + 1 if require_context else 1,
+                cover_all=level.compression is not None or isinstance(level.encoder, SpatiotemporalEncoder),
+            )
             counts.append(num_frames)
         return counts
 

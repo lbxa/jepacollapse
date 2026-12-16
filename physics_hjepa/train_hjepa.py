@@ -6,7 +6,7 @@ from math import ceil, prod
 import os
 from pathlib import Path
 
-from omegaconf import OmegaConf
+from omegaconf import DictConfig
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -14,12 +14,12 @@ from tqdm import tqdm
 from eval.embeddings import check_embedding_dim
 from eval.environment import EnvironmentConfigError, check_training_environment
 from eval.harness import EvaluationHarness, previous_result
-from eval.tracking import training_run
+from eval.tracking import config_snapshot, training_run
 from physics_jepa.data import get_dataset
-from physics_jepa.utils.hydra import compose
 from physics_jepa.utils.model_utils import CosineLRScheduler
 from .export_embeddings import encode
 from .hjepa import HierarchicalJEPA
+from .run_config import TrainingRun
 from .trace import TrainingTrace, record_training
 
 
@@ -63,7 +63,7 @@ def training_loader(dataset, settings, *, resume_from=None, start=0):
                       generator=torch.Generator().manual_seed(settings.seed), **options)
 
 
-def train(cfg, *, check_config=False, trace: TrainingTrace | None = None):
+def train(cfg: TrainingRun | DictConfig, *, check_config=False, trace: TrainingTrace | None = None):
     check_training_environment(cfg)
     if cfg.train.get("trace") and not check_config and trace is None:
         with record_training(cfg) as trace:
@@ -109,7 +109,7 @@ def _train(cfg, *, check_config, trace):
         # Keep RNG and sampler states on CPU. load_state_dict places parameters and
         # optimizer buffers on the current allocation's device.
         state = torch.load(restart, map_location="cpu", weights_only=True)
-        if state["config"] != OmegaConf.to_container(cfg, resolve=True) or state["windows"] != dataset.index:
+        if state["config"] != config_snapshot(cfg) or state["windows"] != dataset.index:
             raise ValueError(f"Configuration or training windows changed since {restart}.")
         evaluation = state["evaluation"]
         previous = previous_result(cfg.get("results_path"), evaluation["run_id"])
@@ -139,7 +139,7 @@ def _train(cfg, *, check_config, trace):
 def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness, trace=None):
     settings = cfg.train
     interval = settings.get("restart_every")
-    config = OmegaConf.to_container(cfg, resolve=True)
+    config = config_snapshot(cfg)
 
     def save_restart(shuffle_state):
         _save(output / "restart.pt", {
@@ -189,6 +189,9 @@ def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness, tra
 
 
 def main():
+    # Only the original preset CLI needs Hydra. Standalone runs call train() directly.
+    from physics_jepa.utils.hydra import compose
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config")
     parser.add_argument("overrides", nargs="*")

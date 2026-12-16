@@ -18,6 +18,7 @@ import torch
 import wandb
 
 from .environment import upload_bucket
+from .tracking import config_snapshot
 
 
 COLUMNS = (
@@ -78,7 +79,7 @@ class CheckpointFormat:
             if self.predictor:
                 torch.save(predictor.state_dict(), directory / self.predictor)
         else:
-            state = {"config": OmegaConf.to_container(cfg, resolve=True), "model": model.state_dict()}
+            state = {"config": config_snapshot(cfg), "model": model.state_dict()}
             torch.save(state, directory / self.weights)
 
 

@@ -365,8 +365,8 @@ def self_test():
             shard["t0_fields/x"] = np.random.default_rng(42).standard_normal((1, 63, 20, 20), dtype="f")
             shard["scalars/alpha"] = 1.0
             shard["scalars/zeta"] = 0.0
-        cfg = compose(str(CONFIGS / "train_hjepa_screen.yaml"), [
-            f"screen={LONG}", "train.device=cpu", "dataset.num_chans=1", "dataset.resolution=16",
+        cfg = compose(str(CONFIGS / "e001/standard" / f"{LONG}.yaml"), [
+            "train.device=cpu", "dataset.num_chans=1", "dataset.resolution=16",
             "model.dims=[2,4,4,8]", "model.num_res_blocks=[1,1,1,1]",
         ])
         baseline = benchmark(cfg, "baseline", 1, 2)
@@ -529,9 +529,10 @@ def main():
     mode.add_argument("--plot", action="store_true", help="Regenerate the E002 figures from saved A100 trials")
     mode.add_argument("--compare", nargs=2, type=Path, metavar=("CONTROL", "TRIAL"),
                       help="Check matching inputs and compare two JSON reports")
-    parser.add_argument("--schedule", choices=["screen", "rapid"], default="screen", help="Defaults to screen")
-    parser.add_argument("--screen", choices=sorted(p.stem for p in (CONFIGS / "screen").glob("*.yaml")),
-                        default=LONG, help=f"Defaults to {LONG}")
+    parser.add_argument("--schedule", choices=["standard", "rapid", "screen"], default="standard")
+    parser.add_argument("--experiment", "--screen", default=LONG,
+                        choices=sorted(p.stem for p in (CONFIGS / "e001/standard").glob("*.yaml")),
+                        help=f"Defaults to {LONG}")
     parser.add_argument("--warmup", type=int, default=10, help="Warmup optimizer updates (default 10)")
     parser.add_argument("--steps", type=int, default=30, help="Timed optimizer updates (default 30)")
     args = parser.parse_args()
@@ -551,7 +552,8 @@ def main():
         parser.error("Use a CUDA allocation on Burst for timing.")
     if CASES[args.case].change == "bf16" and not torch.cuda.is_bf16_supported(including_emulation=False):
         parser.error("This GPU lacks native BF16 support.")
-    cfg = compose(str(CONFIGS / f"train_hjepa_{args.schedule}.yaml"), [f"screen={args.screen}"])
+    schedule = "standard" if args.schedule == "screen" else args.schedule
+    cfg = compose(str(CONFIGS / "e001" / schedule / f"{args.experiment}.yaml"))
     report = benchmark(cfg, args.case, args.warmup, args.steps)
     print(f"{args.case}: {report['seconds_per_update']:.3f} s/update, "
           f"{report['windows_per_second']:.2f} windows/s", file=sys.stderr)
