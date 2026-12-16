@@ -214,7 +214,7 @@ production trainer directly. Each job received a separate A100-SXM4-40GB
 with no Slurm dependency. All four used PyTorch 2.15.0+cu132. The
 [submission manifest](./LQpiOzIC/jobs.json) records the training commit,
 launcher hash and job IDs. After the jobs finished, we ran the
-[offline evaluator](../../eval/e003.py) at `4ab265b` on Burst. It checked
+[offline evaluator](./evaluate.py) at `4ab265b` on Burst. It checked
 the saved configurations, update traces, validation IDs and the presence
 of nonempty model and embedding files for all three comparisons.
 
@@ -363,10 +363,10 @@ Keep the checkout at the submitted revision for queued jobs and requeues.
 Each screen records its revision, GPU and configuration in `launch.json`.
 The update log records worker IDs and process IDs for consumed batches
 and hashes of the resized context and target tensors for the first 16
-updates. The restart check compares both loaders for five updates and
+updates. The [restart check](./check_restart.py) compares both loaders for five updates and
 replays updates 4 and 5 from each checkpoint.
 
-Run `python -m eval.e003 "$work"` to summarize completed screens and
+Run `python -m index.E003.evaluate "$work"` to summarize completed screens and
 compare available pairs. The report writes `summary.json` for each
 eligible screen and `comparison.json` for each matched trial. A missing
 control leaves only the affected comparisons open.

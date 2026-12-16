@@ -155,7 +155,7 @@ class BurstScreenTests(unittest.TestCase):
             self.assertEqual(cfg.model.checkpoint_encoder, label != "workers4-no-checkpoint")
             self.assertEqual(cfg.model.levels[0].encoder_batch_size, 32 if label == "workers4-chunk32" else 8)
         restart = self.launch(str(out), "restart", "HEAD", script=E003_BATCH)
-        self.assertEqual(restart.split(), ["-u", "-m", "physics_hjepa.check_restart", config, str(out)])
+        self.assertEqual(restart.split(), ["-u", "-m", "index.E003.check_restart", config, str(out)])
         changed = self.launch(str(out), "restart", "old-sha", script=E003_BATCH, success=False)
         self.assertIn("checkout changed", changed)
         _append_result(out / "workers4/results.tsv", {"run_id": "hjepa-e003-batch42-workers4",

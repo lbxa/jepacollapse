@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 from eval.artifacts import _append_result
-from eval.e003 import report_screens, screen_comparison, screen_result
+from index.E003.evaluate import report_screens, screen_comparison, screen_result
 from physics_hjepa.trace import save_report
 
 

@@ -12,8 +12,8 @@ import h5py
 import numpy as np
 import torch
 
-from physics_hjepa.check_restart import check_restart
-from physics_hjepa.trace import matched_updates
+from index.E003.check_restart import check_restart
+from index.E003.evaluate import matched_updates
 from physics_jepa.utils.hydra import compose
 
 

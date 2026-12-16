@@ -137,18 +137,3 @@ class TrainingTrace:
         self.wait = 0.
         if self.step == self.stop:
             raise ReplayComplete
-
-
-def matched_updates(control, trial):
-    """Check paired training inputs and return the largest absolute loss difference."""
-    if not control or len(control) != len(trial):
-        raise ValueError("Different numbers of optimizer updates.")
-    for left, right in zip(control, trial, strict=True):
-        for key in ("step", "windows", "crops", "train/lr", "input_sha256"):
-            if left[key] != right[key]:
-                raise ValueError(f"Unmatched {key} at update {left['step']}")
-        if not left["crops"] or len(left["windows"]) != 2 * len(left["crops"]):
-            raise ValueError("Incomplete microbatch trace.")
-        if left["step"] <= HASH_UPDATES and len(left["input_sha256"]) != len(left["crops"]):
-            raise ValueError("Missing input hashes.")
-    return max(abs(a["train/loss"] - b["train/loss"]) for a, b in zip(control, trial, strict=True))

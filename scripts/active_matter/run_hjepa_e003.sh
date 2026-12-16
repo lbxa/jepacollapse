@@ -18,6 +18,7 @@ fi
 
 revision=$(git rev-parse HEAD)
 dirty=$(git status --porcelain -- physics_hjepa physics_jepa regularizers eval configs pyproject.toml uv.lock \
+    'index/E003/*.py' \
     scripts/env_setup.sh scripts/active_matter/{run_hjepa_e003.sh,hjepa_e003.slurm})
 if [[ -n $dirty ]]; then
     echo "Commit the E003 training code, configs and launchers before running." >&2
@@ -60,7 +61,7 @@ if [[ $action == --worker ]]; then
     fi
     config=configs/train_hjepa_e003.yaml
     if [[ $label == restart ]]; then
-        exec .venv/bin/python -u -m physics_hjepa.check_restart "$config" "$root"
+        exec .venv/bin/python -u -m index.E003.check_restart "$config" "$root"
     fi
     output="$root/$label"
     mkdir -p "$output"

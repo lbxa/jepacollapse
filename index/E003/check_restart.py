@@ -10,9 +10,10 @@ from tempfile import TemporaryDirectory
 
 import torch
 
+from physics_hjepa.trace import ReplayComplete, TrainingTrace, hardware_info, save_report
+from physics_hjepa.train_hjepa import train
 from physics_jepa.utils.hydra import compose
-from .trace import ReplayComplete, TrainingTrace, hardware_info, matched_updates, save_report
-from .train_hjepa import train
+from .evaluate import matched_updates
 
 
 def _updates(cfg, *, resumed):
