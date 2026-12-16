@@ -1,0 +1,38 @@
+#!/bin/bash
+#SBATCH --job-name=E007
+#SBATCH --array=0-2
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=6
+#SBATCH --mem=32G
+#SBATCH --time=24:00:00
+#SBATCH --output=logs/E007-%A-%a.log
+set -euo pipefail
+cd "$SLURM_SUBMIT_DIR"
+source .venv/bin/activate
+export THE_WELL_DATA_DIR="${THE_WELL_DATA_DIR:-/scratch/$USER/well}"
+export HF_HUB_OFFLINE=1 WANDB_MODE=online WANDB_ENTITY=noga-nyu
+export WANDB_PROJECT=JEPA-anti-collapse WANDB_RUN_GROUP=E007
+export WANDB_BASE_URL=https://api.wandb.ai
+export PYTHONHASHSEED=1
+variants=(no_reg sigreg svreg)
+variant=${variants[$SLURM_ARRAY_TASK_ID]}
+id="E007-$variant-full-s1-$SLURM_JOB_ID-${SLURM_RESTART_COUNT:-0}"
+export WANDB_RUN_ID="$id"
+export WANDB_DIR="$PWD/checkpoints/$id"
+mkdir -p "$WANDB_DIR"
+record="index/E007/$id.md"
+{
+  echo "# $id"
+  echo "Commit $(git rev-parse HEAD), Slurm $SLURM_JOB_ID, seed 1, group E007"
+  echo "Requested [W&B run](https://wandb.ai/$WANDB_ENTITY/$WANDB_PROJECT/runs/$id)"
+  echo "Log logs/E007-${SLURM_ARRAY_JOB_ID}-$SLURM_ARRAY_TASK_ID.log"
+} > "$record"
+trap 'echo "Exit code $? at $(date -u)" >> "$record"' EXIT
+cat "$record"
+python -m eval.environment
+python -u -m scripts.active_matter.train_e007 "$variant" \
+  "train.run_name=$id" "out_path=$WANDB_DIR" \
+  "cache_path=$WANDB_DIR/cache" results_path=results.tsv
+results=results.tsv
+awk -F '\t' -v id="$id" 'NR==1 || $1==id {print} $1==id && $6=="completed" {ok=1} END {exit !ok}' \
+    "$results" > "index/E007/$id.tsv"

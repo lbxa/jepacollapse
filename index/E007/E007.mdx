@@ -36,7 +36,7 @@ SVReg follows [Ren et al., Eq. 1](https://arxiv.org/pdf/2611.35007#page=4). We e
 
 ## Evidence
 [W&B project](https://wandb.ai/noga-nyu/JEPA-anti-collapse), group E007.
-The external cluster launcher creates a Markdown run record here with its requested W&B link, seed,
+The Slurm launcher creates a Markdown run record here with its requested W&B link, seed,
 commit and job ID. Check the link against W&B after launch. An early failure may
 have no remote record. Check Slurm accounting for attempts missing an exit code.
 Completed runs copy their row from the root results.tsv here.
@@ -62,4 +62,11 @@ export WANDB_MODE=online HF_HUB_OFFLINE=1 PYTHONHASHSEED=1
 python -m scripts.active_matter.train_e007 no_reg
 python -m scripts.active_matter.train_e007 sigreg
 python -m scripts.active_matter.train_e007 svreg
+```
+
+To submit all three variants as a Slurm array instead, run from the repository root.
+
+```bash
+mkdir -p logs
+sbatch scripts/active_matter/e007.sbatch
 ```
