@@ -209,8 +209,9 @@ hinges after `std_cov_terms` had already halved each one, so its variance
 coefficient was 12.5, not 25. Almost all of the weighted persistence above
 is that hinge, so with the fix it is about 77 and the first-batch total
 about 743. Fixed in `2550dbf`, with a test against
-`regularizers.vicreg.VICReg(25, 25, 1)`. Runs started before that commit
-are not E008 runs and are not reported. A new smoke run is needed before
+`regularizers.vicreg.VICReg(25, 25, 1)`. Runs started before that commit use
+a persistence variance coefficient of 12.5. They are reported separately
+as a pre-fix variant, not as the E008 result. A new smoke run is needed before
 the full runs.
 
 ### Runs
