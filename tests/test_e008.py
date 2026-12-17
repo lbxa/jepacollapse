@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from omegaconf import OmegaConf
 
-from eval.readouts import encode_split, load_encoder, readouts
+from eval.readouts import check_output, encode_split, load_encoder, readouts
 from physics_jepa.model import get_model_and_loss_cnn
 from physics_jepa.train import Trainer
 from physics_jepa.train_jepa import JepaTrainer
@@ -244,6 +244,14 @@ class ReadoutExportTest(unittest.TestCase):
         np.testing.assert_allclose(out[(32, "stats")][row_32], ((first["stats"] + second["stats"]) / 2)[0].numpy(),
                                    atol=1e-5)
 
+    def test_output_checks_reject_duplicates_bad_shapes_and_nan(self):
+        expected = {f"a.hdf5:0:{t0}": (0.0, 1.0) for t0 in range(5)}
+        ids = list(expected)
+        check_output("val", ids, np.zeros((5, 8)), expected)
+        for bad_ids, features in ((ids + ids[:1], np.zeros((6, 8))), (ids, np.zeros((4, 8))),
+                                  (ids, np.full((5, 8), np.nan)), (ids, np.zeros((5, 2048)))):
+            with self.subTest(rows=len(bad_ids), shape=features.shape), self.assertRaises(ValueError):
+                check_output("val", bad_ids, features, expected)
 
     def test_loads_every_checkpoint_format(self):
         torch.manual_seed(0)

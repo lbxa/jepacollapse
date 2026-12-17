@@ -31,9 +31,11 @@ import torch
 from omegaconf import OmegaConf
 from torch.utils.data import DataLoader
 
-from eval.score import reference
+from eval.embeddings import check_embedding_dim
+from eval.score import check_ids, reference
 from physics_jepa.data import WellDatasetForJEPA
 from physics_jepa.model import get_model_and_loss_cnn
+from regularizers.run_level import spatial_stats
 
 CLIP = 16
 WINDOWS = (16, 32)
@@ -59,9 +61,19 @@ def load_encoder(checkpoint: Path, device: torch.device) -> tuple[torch.nn.Modul
 
 
 def readouts(feature_map: torch.Tensor) -> dict[str, torch.Tensor]:
-    flat = feature_map.float().flatten(2)
-    mean = flat.mean(-1)
-    return {"mean": mean, "stats": torch.cat([mean, flat.std(-1, unbiased=False)], dim=1)}
+    stats = spatial_stats(feature_map)
+    return {"mean": stats[:, :feature_map.shape[1]], "stats": stats}
+
+
+def check_output(split: str, ids: list[str], features: np.ndarray, expected: dict) -> None:
+    """The checks eval.score and eval.embeddings apply: every expected window exactly once, one finite vector per
+    window, and a dimension the scorer accepts."""
+    check_ids(split, ids, expected)
+    if features.ndim != 2 or len(features) != len(ids):
+        raise ValueError(f"Expected one feature vector per {split} window, got {features.shape}")
+    check_embedding_dim(features.shape[1])
+    if not np.isfinite(features).all():
+        raise ValueError(f"X_{split} contains NaN or inf")
 
 
 @torch.no_grad()
@@ -111,8 +123,7 @@ def main() -> None:
         encoded = encode_split(encoder, dataset, set(expected[32][split]), device, args.batch_size, args.workers)
         for (frames, name), arrays in files.items():
             ids = encoded[f"ids_{frames}"]
-            if set(ids) != set(expected[frames][split]):
-                raise ValueError(f"{split}: the {frames}-frame windows do not match the scorer's reference.")
+            check_output(split, ids, encoded[(frames, name)], expected[frames][split])
             arrays.update({f"X_{split}": encoded[(frames, name)], f"ids_{split}": np.asarray(ids),
                            f"y_{split}": np.asarray([expected[frames][split][sample] for sample in ids])})
         print(f"{split}: {len(encoded['ids_16'])} windows of 16 frames, {len(encoded['ids_32'])} of 32", flush=True)
