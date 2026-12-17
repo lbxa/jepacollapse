@@ -20,7 +20,7 @@ from physics_jepa.export_embeddings import encode_batches as encode_jepa
 from . import collapse, score
 from .artifacts import COLUMNS, CheckpointFormat, RunArtifacts, previous_result
 from .artifacts import _append_result as _append_result  # Used by the Slurm launcher tests.
-from .embeddings import probe_scores, validation_scores, write_embeddings
+from .embeddings import encode_embeddings, probe_scores, untrained_scores, validation_scores, write_embeddings
 from .environment import EnvironmentConfigError, require_environment
 from .tracking import TrainingMetrics, project
 
@@ -60,7 +60,7 @@ class EvaluationSchedule:
         return self.probe_every is None and self.collapse_every in (None, "probes")
 
     def at_step(self, step: int, total_steps: int | None) -> EvaluationPass | None:
-        probes = step > 0 and self.probe_every is not None and step % self.probe_every == 0
+        probes = step == 0 or (self.probe_every is not None and step % self.probe_every == 0)
         if self.collapse_every == "probes":
             diagnostics = probes
         else:
@@ -136,6 +136,8 @@ class EvaluationHarness:
         self.steps = resume.get("steps", 0)
         self.last_probe_step = resume.get("last_probe_step")
         self.total_eval_seconds = resume.get("total_eval_seconds", 0.)
+        # Older restarts have no reference. Their weights have already been updated.
+        self.untrained = resume.get("untrained", {})
         self.best = resume.get("best", {})
         self.best_mean_mse = resume.get("best_mean_mse", float("inf"))
         self.previous_totals = resume.get("totals", {})
@@ -144,7 +146,7 @@ class EvaluationHarness:
         """Keep the restart format shared with the H-JEPA trainer."""
         return {
             "run_id": self.run_id, "steps": self.steps, "last_probe_step": self.last_probe_step,
-            "total_eval_seconds": self.total_eval_seconds, "best": self.best,
+            "total_eval_seconds": self.total_eval_seconds, "best": self.best, "untrained": self.untrained,
             "best_mean_mse": self.best_mean_mse, "totals": self.tracker.totals(self._peak_memory()),
         }
 
@@ -226,17 +228,25 @@ class EvaluationHarness:
         predictor = _snapshot(self.predictor) if self.predictor is not None else None
         snapshot = self.artifacts.save_step(self.steps, directory, model, predictor)
         check = collapse.CollapseCheck(self.cfg, self.steps) if event.diagnostics else None
-        path = directory / "embeddings.npz" if event.probes else None
-        levels = {} if event.probes else None
-        write_embeddings(model, self.cfg, self.encode, self.device, path, check=check,
-                         predictor=predictor, validation_stats=levels)
-
         metrics = {"train/step": self.steps}
+        if self.steps == 0:
+            # The initial model is a reference only. Never export test rows or rank it.
+            arrays = encode_embeddings(model, self.cfg, self.encode, self.device, check=check, predictor=predictor)
+            self.untrained = untrained_scores(arrays)
+            print(f"Untrained baseline  linear MSE {self.untrained['linear_mse']:.4f}  "
+                  f"kNN MSE {self.untrained['knn_mse']:.4f}")
+        else:
+            path = directory / "embeddings.npz" if event.probes else None
+            levels = {} if event.probes else None
+            write_embeddings(model, self.cfg, self.encode, self.device, path, check=check,
+                             predictor=predictor, validation_stats=levels)
         if check is not None:
             scalars, arrays = check.finish()
             self.artifacts.save_collapse(self.steps, arrays)
             metrics.update(scalars)
         if event.probes:
+            metrics.update({f"untrained/{key}": value for key, value in self.untrained.items()})
+        if event.probes and self.steps > 0:
             result = ProbeResult(validation_scores(path), levels)
             self._consider_checkpoint(snapshot, directory, result)
             metrics.update(result.metrics())

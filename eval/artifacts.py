@@ -132,10 +132,21 @@ class RunArtifacts:
             self.run.log_artifact(artifact)
 
     def log_evaluation(self, metrics, *, final_only):
-        # A restart may replay the final evaluation before the TSV row was committed.
-        mode = "w" if final_only and self.cfg.train.get("restart_every") else "a"
-        with (self.output / "evaluations.jsonl").open(mode) as history:
-            history.write(json.dumps(metrics, allow_nan=False) + "\n")
+        path = self.output / "evaluations.jsonl"
+        line = json.dumps(metrics, allow_nan=False) + "\n"
+        if final_only and self.cfg.train.get("restart_every") and path.exists() and metrics["train/step"]:
+            # A retry can replay the final pass. Preserve the original baseline once.
+            with path.open() as history:
+                first = history.readline()
+            temp = path.with_suffix(".tmp")
+            with temp.open("w") as history:
+                if first and json.loads(first)["train/step"] == 0:
+                    history.write(first)
+                history.write(line)
+            temp.replace(path)
+        else:
+            with path.open("a" if metrics["train/step"] else "w") as history:
+                history.write(line)
         if self.run is not None:
             self.run.log(metrics)
 

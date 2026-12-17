@@ -19,7 +19,7 @@ class EvaluationPolicyTests(unittest.TestCase):
         diagnostics = EvaluationPass(probes=False, diagnostics=True)
         probe = EvaluationPass(probes=True, diagnostics=False)
         both = EvaluationPass(probes=True, diagnostics=True)
-        self.assertEqual(passes, [diagnostics, None, diagnostics, probe, diagnostics, None, both, None, both])
+        self.assertEqual(passes, [both, None, diagnostics, probe, diagnostics, None, both, None, both])
 
     def test_lower_level_collapse_blocks_even_perfect_probes(self):
         scores = {"linear_mse": 0., "knn_mse": 0.}
@@ -60,7 +60,7 @@ class HarnessTests(unittest.TestCase):
                 self.optimizer.step()
                 saved = harness.state_dict()
         evaluate.assert_called_once_with(EvaluationPass(probes=True, diagnostics=True))
-        self.assertEqual(saved.keys(), state.keys())
+        self.assertEqual(saved["untrained"], {})  # Legacy restart has no step-zero scores.
         self.assertEqual((saved["steps"], saved["last_probe_step"]), (4, 4))
         for key in ("run_id", "best", "best_mean_mse", "total_eval_seconds"):
             self.assertEqual(saved[key], state[key])
@@ -74,7 +74,7 @@ class HarnessTests(unittest.TestCase):
         initial = torch.get_rng_state()
 
         def fail(event):
-            self.assertEqual(event, EvaluationPass(probes=False, diagnostics=True))
+            self.assertEqual(event, EvaluationPass(probes=True, diagnostics=True))
             torch.rand(4)
             raise RuntimeError("diagnostics failed")
 

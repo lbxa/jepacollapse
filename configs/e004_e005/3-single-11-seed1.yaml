@@ -42,7 +42,7 @@ train:
   sim_coeff: 2
   std_coeff: 40
   cov_coeff: 2
-  probe_every: null  # Run both probes at the final update only.
+  probe_every: null  # Score the untrained baseline and the final update.
   collapse_every: 547  # Check at step zero and then at this interval in optimizer updates.
   restart_every: 50
   trace: true

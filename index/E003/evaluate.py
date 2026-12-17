@@ -77,8 +77,11 @@ def screen_result(root, case):
         raise ValueError("Expected 2,188 updates at seed 0.")
 
     probes = folder / "probes" / run
-    metrics = json.loads((probes / "evaluations.jsonl").read_text())
-    if metrics["train/step"] != 2188 or not metrics["selection/eligible"]:
+    events = [json.loads(line) for line in (probes / "evaluations.jsonl").read_text().splitlines()]
+    if [row["train/step"] for row in events] not in ([2188], [0, 2188]):
+        raise ValueError("Expected a final evaluation and optional untrained baseline.")
+    metrics = events[-1]
+    if not metrics["selection/eligible"]:
         raise ValueError("Ineligible final evaluation.")
     for level in (1, 2):
         if (metrics[f"selection/level_{level}_collapsed"]
@@ -95,7 +98,7 @@ def screen_result(root, case):
     updates = read_updates(folder / "updates.jsonl")
     linear, knn = metrics["val/linear_mse"], metrics["val/knn_mse"]
     wall = float(result["wall_minutes"])
-    evaluation = metrics["compute/eval_seconds"]
+    evaluation = sum(row["compute/eval_seconds"] for row in events)
     seconds = wall * 60 - evaluation
     if seconds <= 0 or evaluation < 0 or not all(map(math.isfinite, (seconds, linear, knn))):
         raise ValueError("Invalid timing or probe scores.")

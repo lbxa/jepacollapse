@@ -118,7 +118,7 @@ class TrainingMetrics:
                 "loss_reduction": "sum" if self.hierarchical else "single",
             })
             run.define_metric("train/step")
-            for group in ("train", "compute", "val", "collapse", "selection"):
+            for group in ("train", "compute", "untrained", "val", "collapse", "selection"):
                 run.define_metric(f"{group}/*", step_metric="train/step")
 
     def begin_epoch(self, epoch):
