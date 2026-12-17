@@ -132,13 +132,14 @@ class ContrastiveJepaTrainer(JepaTrainer):
         encoder, predictor, _ = model_components
         with training_run(self.cfg, name=run_name) as run:
             harness = EvaluationHarness(self.cfg, "jepa", encoder, predictor=predictor, run=run)
-            harness.tracker.names.update({term: term for term in LOGGED_TERMS})
             total_steps = None
             if (not self.is_iterable_dataset and self.train_cfg.get("steps") is None
                     and not self.train_cfg.get("start_step")):
                 updates = ceil(len(self.train_loader) / self.set_up_gradient_accumulation())
                 total_steps = updates * self.train_cfg.num_epochs
             with harness.training(optimizer, total_steps=total_steps):
+                # The harness creates its tracker when training starts; register the extra loss terms with it here.
+                harness.tracker.names.update({term: term for term in LOGGED_TERMS})
                 Trainer.training_loop(self, model_components, loss_fn, optimizer, run_name, harness=harness)
 
     def pred_fn(self, batch, model_components, loss_fn):

@@ -1,7 +1,10 @@
 """E008: clip-level and run-level anti-collapse terms, the contrastive trainer's loss and the readout export."""
 
+import os
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -9,7 +12,8 @@ from omegaconf import OmegaConf
 
 from eval.readouts import encode_split, readouts
 from physics_jepa.model import get_model_and_loss_cnn
-from physics_jepa.train_contrastive import (ContrastiveJepaTrainer, RunLevelProjector, parse_settings)
+from physics_jepa.train import Trainer
+from physics_jepa.train_contrastive import LOGGED_TERMS, ContrastiveJepaTrainer, RunLevelProjector, parse_settings
 from physics_jepa.utils.hydra import compose
 from regularizers.run_level import (ClipQueue, PooledQueueTerms, RunLevelTerms, info_nce, spatial_stats,
                                     std_cov_terms)
@@ -131,6 +135,34 @@ class TrainerLossTest(unittest.TestCase):
         self.assertTrue(all(p.grad is not None for p in encoder.parameters()))
         self.assertEqual(prediction.shape, context_map.shape)
         self.assertEqual(trainer.run_level_terms.queues["target"].values.shape, (2, 32))
+
+
+class TrainingLoopTest(unittest.TestCase):
+    def test_extra_terms_are_registered_with_the_real_harness_tracker(self):
+        """Runs ContrastiveJepaTrainer.training_loop against the real EvaluationHarness and training_run, with the
+        reference epoch loop replaced by a probe. No data, GPU, network or evaluation."""
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, HF_BUCKET="tests/offline", HF_TOKEN="test", WANDB_API_KEY="test"))
+        cfg = OmegaConf.create({
+            "dataset": {"name": "active_matter"}, "model": {"loss": "vicreg"},
+            "train": {"wandb": False, "std_coeff": 40, "probe_every": None, "collapse_every": "probes",
+                      "batch_size": 4, "target_global_batch_size": 64, "num_epochs": 1},
+            "out_path": str(root), "run_id": "e008-test", "results_path": None, "embeddings_bucket": None,
+        })
+        trainer = object.__new__(ContrastiveJepaTrainer)
+        trainer.cfg, trainer.train_cfg, trainer.world_size, trainer.is_iterable_dataset = cfg, cfg.train, 1, True
+        components = [torch.nn.Linear(2, 2), torch.nn.Linear(2, 2), torch.nn.Linear(2, 2)]
+        optimizer = torch.optim.SGD([p for c in components for p in c.parameters()], lr=0.1)
+        seen = {}
+
+        def epoch_loop(self, model_components, loss_fn, optimizer, run_name, *, harness):
+            seen["names"] = dict(harness.tracker.names)
+            seen["components"] = len(model_components)
+
+        with patch.object(Trainer, "training_loop", epoch_loop):
+            trainer.training_loop(components, None, optimizer, "e008-test")
+        self.assertTrue(set(LOGGED_TERMS) <= set(seen["names"]))
+        self.assertEqual(seen["components"], 3)
 
 
 class ReadoutExportTest(unittest.TestCase):
