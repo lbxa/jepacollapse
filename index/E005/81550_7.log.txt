@@ -1,0 +1,8 @@
+Epoch 1/2:  55%|█████▍    | 2391/4375 [20:58<16:16,  2.03it/s, loss=6.2]wandb: 500 encountered ({"error":"dial tcp [address omitted]: connect: connection refused"}), retrying request
+Epoch 1/2:  55%|█████▌    | 2428/4375 [21:12<12:49,  2.53it/s, loss=6.57]wandb: 500 encountered ({"error":"config invalidated after TLS handshake failed, error = EOF"}), retrying request
+Epoch 1/2:  56%|█████▌    | 2429/4375 [21:13<17:33,  1.85it/s, loss=6.57]wandb: WARNING Fatal error while uploading data. Some run data will not be synced, but it will still be written to disk. Use `wandb sync` at the end of the run to try uploading.
+val linear MSE 0.5904 (α 0.2026, ζ 0.9782, λ 100)
+val kNN MSE 1.0960 (α 1.3355, ζ 0.8566, k 10)
+Best validation at step 2188 saved to /scratch/lc6424/jepacollapse/E004-E005/81550/seed2/l1-w2s2c3_l2-w1s2c3/probes/hjepa-e004-e005-81550-seed2-l1-w2s2c3_l2-w1s2c3
+Uploaded embeddings.npz, model.pt to hf://buckets/lbxa/jepacollapse/hjepa-e004-e005-81550-seed2-l1-w2s2c3_l2-w1s2c3/
+wandb: Synced 5 W&B file(s), 0 media file(s), 10 artifact file(s) and 0 other file(s)

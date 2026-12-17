@@ -41,7 +41,8 @@ What would falsify my hypothesis?
 ## Experimental Design
 - Independent variables
 - Controlled variables
-- Baseline
+- Untrained baseline for each model and seed, with the same readout and probe settings
+- Other controls, including a constant predictor where relevant
 - Evaluation metrics
 - Compute budget
 
@@ -79,6 +80,15 @@ pair cannot isolate the effect of window size. See the
 
 ## Observations
 What actually happened?
+
+### Untrained baseline
+
+Show the paired reference on every plot. Record the source of each initial
+model and report trained minus untrained validation MSE for each probe.
+Negative values indicate better recovery after training.
+
+| Model | Seed | Probe | Untrained baseline | Trained | Change |
+| --- | ---: | --- | ---: | ---: | ---: |
 
 Charts and tables of results from the experiment. This could reference data directly from the results.tsv 
 or wandb artifacts.

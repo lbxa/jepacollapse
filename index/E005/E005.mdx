@@ -1,20 +1,33 @@
 ---
 id: E005
 name: One versus two H-JEPA levels across three seeds
-status: running
-outcome: pending
-description: Test whether adding a second level at context 3 and stride 2 lowers mean validation error on two fresh seeds.
+status: completed
+outcome: supported
+link: ./results.tsv
+description: Adding L2 lowered mean validation MSE by 14.7% and 11.3% on the two fresh seeds. Lower kNN error outweighed higher linear error on both.
 seeds: [0, 1, 2]
 relations:
   - type: replicates
     experiment: E001
-    reason: Adding L2 lowered mean probe error by 11.0% on seed 0 despite a higher linear error.
+    reason: Both fresh seeds reproduced the lower kNN error, higher linear error and lower mean error observed on seed 0.
   - type: related_to
     experiment: E004
     reason: Both investigations use the same short-context pair on seed 1.
 ---
 
 # E005 · One versus two H-JEPA levels across three seeds
+
+**The winner depended on when we measured it.** At the planned endpoint
+(update 2,188), adding L2 cut mean validation MSE by 14.7% on seed 1
+and 11.3% on seed 2. Lower kNN error on ζ outweighed higher linear
+error. At update 547, the single-level model had the lowest mean error
+of any saved checkpoint on both seeds.
+
+**On both fresh seeds, the 3/3 model had its lowest linear MSE before
+training.** By update 2,188, its average
+linear MSE had risen 45.4% while kNN MSE had fallen 30.2%.
+
+[Untrained baseline](#untrained-baseline) · [Probe history](#how-probe-error-changed-during-training) · [All 18 runs](#did-the-linear-loss-extend-beyond-33) · [Run summaries](./results.tsv) · [Level diagnostics](./diagnostics.tsv)
 
 ## Motivation
 
@@ -37,12 +50,11 @@ fails even if the selection score improves.
 
 ## Experimental Design
 
-Train on Active Matter with teacher forcing, VICReg, two epochs and
-2,188 updates. Each fresh run has a complete YAML file with the
+Each model trained on Active Matter with teacher forcing and VICReg for
+two epochs (2,188 updates). Each fresh run has a complete YAML file with the
 [E003 production settings](../E003/E003.mdx#decision).
-Keep the training window order paired within each seed. Evaluate the same
-1,200 validation windows at the final update. Reserve the test split for
-final scoring.
+The comparison uses the same 1,200 validation windows across 24 trajectories.
+The decision uses the final update. The test split remains reserved for final scoring.
 
 ### Experiment matrix
 
@@ -56,32 +68,33 @@ L2 receives L1 states. A dash means the level is absent.
 | `l1-w2s2c3_l2-w1s2c3` | Add L2 | 2 | 3 | 2 | 3 | 2 |
 
 L1 uses a two-frame window in both runs. L2 uses a one-state window.
-Adding L2 changes the final readout from L1 to L2. Report L1 diagnostics
-in both models so that a change at L1 is visible separately.
+The two-level model trains L1 with an additional loss at L2 and gives
+the probes L2 embeddings. The three input states span six frames at
+L1 and ten at L2. We compare L1 diagnostics across models to distinguish
+changes at L1 from differences between the two final readouts.
 
 | Seed | Source | Single 3 | Two levels 3/3 |
 | ---: | --- | --- | --- |
-| 0 | Original E001 pair, final update only | [Run](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3-78036) | [Run](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c3-78036) |
+| 0 | E001, reconstructed start and saved endpoint | [Run](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3-78036) | [Run](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-screen-l1-w2s2c3_l2-w1s2c3-78036) |
 | 1 | Shared with [E004](../E004/E004.mdx) | [Task 0](../../configs/e004_e005/0-single-3-seed1.yaml) | [Task 1](../../configs/e004_e005/1-3-3-seed1.yaml) |
 | 2 | Independent pair for E005 | [Task 6](../../configs/e004_e005/6-single-3-seed2.yaml) | [Task 7](../../configs/e004_e005/7-3-3-seed2.yaml) |
 
-Six runs in total, four new. Count seed 1 once across both investigations.
-The original pair took 6.91 GPU-hours under the E001 settings. Both the
-loader and the diagnostic schedule have changed since then.
+The four fresh runs used 5.78 A100-hours, including 2.97 shared with E004.
+The original pair used 6.91 GPU-hours under the E001 settings. Both the
+loader and the diagnostic schedule changed between arrays.
 
 ### Paired analysis
 
-Compute the mean of linear and kNN validation MSE for each run. Both
-probes average the standardized α and ζ errors. For each seed, subtract
-the single-level score from the two-level score. Negative differences
-favor two levels. Show every paired difference for both probes and their
-mean. Report the average and range across all three seeds alongside the
-two fresh results. The seed is the replicate.
+Each probe averages the standardized α and ζ errors. The selection score
+averages linear and kNN validation MSE. We subtract the single-level score
+from the two-level score within each seed. Negative differences favor two
+levels. The seed is the replicate. Including seed 0 in the three-seed
+average gives a descriptive summary of all runs.
 
-For new runs, measure each level at steps 0, 547, 1,094, 1,641 and 2,188.
-Track RMS spread, effective covariance rank, temporal rank and next-state
-MSE against copying. Flag zero spread or rank one at any level. Keep failed
-and collapsed attempts visible. Use final-update probe scores throughout.
+The decision rule required four eligible fresh runs and lower mean MSE
+with two levels on **both fresh seeds**. A kNN gain on both tested the
+proposed explanation. We checked each level for zero spread or covariance
+rank one at steps 0, 547, 1,094, 1,641 and 2,188.
 
 ## Evidence
 
@@ -106,29 +119,230 @@ The four runs belong to W&B group `hjepa-e004-e005-81550`. Their
 configurations and update traces are under
 `/scratch/$USER/jepacollapse/E004-E005/81550/seed<seed>/<experiment>/`.
 
+**Tracking discrepancy for task 7.** W&B marks the seed-2 two-level run
+as crashed and its training history stops at update 585. The
+[Burst log](./81550_7.log.txt) records a W&B upload failure,
+then final probe scores, checkpoint selection at update 2,188 and
+successful model and embedding uploads. Slurm recorded `COMPLETED`
+with exit code 0 for all eight tasks. All five diagnostic archives matched the reference
+validation IDs and labels. We retained this pair using the
+[trainer's evaluation records](../E004/81550/hjepa-e004-e005-81550-seed2-l1-w2s2c3_l2-w1s2c3/evaluations.jsonl)
+for its final scores.
+
+On December 17, Burst array `82664` scored the 16 earlier checkpoints
+using [revision `ad0449d`](https://github.com/lbxa/jepacollapse/commit/ad0449de53e1a8030e5486e1bece7bd0d56fca1d).
+All [16 tasks](./82664.tsv) completed on 40 GB A100s. Eight required
+Slurm restarts. The successful tasks used 1.64 additional A100-hours.
+For all 16 checkpoints, the validation window IDs, labels and top-level
+principal component scores matched the original archives exactly.
+
 ## Observations
 
-Both fresh pairs are in progress. The paired probe errors are pending.
+### Untrained baseline
+
+We fit the same probes to the frozen encoder before its first optimizer
+update and after 2,188 updates. Each arrow runs **from untrained to trained**.
+The last column gives the change in the mean of both probes. Negative
+values indicate better recovery. [Full scores and differences](./untrained.tsv)
+
+| Seed | Model | Linear MSE | kNN MSE | Δ mean MSE |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | Single 3 | 0.5308 → 0.4587 | 1.3287 → 1.2798 | −0.0606 |
+| 0 | 3/3 | 0.4682 → 0.5202 | 1.3709 → 1.0276 | −0.1457 |
+| 1 | Single 3 | 0.5915 → 0.6324 | 1.5212 → 1.4456 | −0.0174 |
+| 1 | 3/3 | 0.4529 → 0.6734 | 1.5911 → 1.1001 | −0.1353 |
+| 2 | Single 3 | 0.5479 → 0.5062 | 1.2594 → 1.3947 | +0.0468 |
+| 2 | 3/3 | 0.4162 → 0.5904 | 1.5546 → 1.0960 | −0.1422 |
+
+On seeds 1 and 2, **3/3 started ahead of Single 3 on linear recovery**
+(0.4346 vs. 0.5697) and finished behind it (0.6319 vs. 0.5693).
+The ordering reversed for kNN as well. Training reduced 3/3 kNN MSE
+from 1.5729 to 1.0981, enough to lower its mean error by 13.8%.
+Single 3's final linear average barely changed because its two seeds
+moved in opposite directions.
+
+[Burst array 82998](../E004/E004.mdx#reproduce-the-untrained-baselines)
+reproduced the four saved step-zero scores from array 82664. Seed 0 uses
+freshly initialized weights from the archived configuration and seed.
+The seed-0 runs retained only their final weights.
+
+### How probe error changed during training
+
+![Dotted lines mark each untrained baseline. Seed 0 has two points per model. For seeds 1 and 2, all four trained 3/3 checkpoints have higher linear MSE than at initialization.](./probe_history.png)
+
+**Figure 1. Single 3 reached its lowest error at update 547 on both probes and both fresh seeds.** [PDF](./probe_history.pdf) · [Scores](./probe_history.tsv) · [A100 records](./reprobe.jsonl)
+
+Lower is better. Each column shares one scale across all three seeds.
+The dotted line in each model's color marks its untrained baseline.
+Updates 1,094 and 2,188 mark the ends of epochs one and two.
+Only seeds 1 and 2 have measurements every 547 updates.
+
+At update 547, Single 3 beat 3/3 on both probes. By update 1,094,
+3/3 had lower mean error on both seeds, but the seeds disagreed at
+1,641. Only at 2,188 did 3/3 beat Single 3 on kNN on both seeds.
+
+| Mean validation MSE | Seed 1 | Seed 2 | Average |
+| --- | ---: | ---: | ---: |
+| Single 3 at 547 | 0.6393 | 0.6328 | 0.6361 |
+| 3/3 at 547 | 0.9789 | 0.9125 | 0.9457 |
+| Single 3 at 2,188 | 1.0390 | 0.9504 | 0.9947 |
+| 3/3 at 2,188 | 0.8867 | 0.8432 | 0.8650 |
+
+Across the two seeds, Single 3 at 547 scored **26.5% below** the best
+observed 3/3 mean, which came at 2,188. We identified 547 after looking
+at validation scores and retuned each probe at each checkpoint. This
+comparison is exploratory. The replication decision uses only the
+original final scores.
+
+### Paired probe errors
+
+All six runs produced eligible final scores. The fresh pairs matched on
+training window order and learning rate throughout the 2,188 updates.
+The first 16 updates also matched on input hashes. Temporal crop starts
+differed from the first update in both pairs.
+
+| Seed | Linear, one → two | Δ linear | kNN, one → two | Δ kNN | Mean, one → two | Δ mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 (selection) | 0.4587 → 0.5202 | +0.0615 | 1.2798 → 1.0276 | −0.2522 | 0.8692 → 0.7739 | −0.0954 |
+| 1 | 0.6324 → 0.6734 | +0.0410 | 1.4456 → 1.1001 | −0.3455 | 1.0390 → 0.8867 | −0.1522 |
+| 2 | 0.5062 → 0.5904 | +0.0842 | 1.3947 → 1.0960 | −0.2986 | 0.9504 → 0.8432 | −0.1072 |
+
+Differences use the unrounded [run summaries](./results.tsv). Across
+the two fresh seeds, mean MSE fell from 0.9947 to 0.8650 (13.0%).
+
+| Seeds | Δ linear, average [range] | Δ kNN, average [range] | Δ mean, average [range] |
+| --- | ---: | ---: | ---: |
+| Fresh (1, 2) | +0.0626 [+0.0410, +0.0842] | −0.3221 [−0.3455, −0.2986] | −0.1297 [−0.1522, −0.1072] |
+| All (0, 1, 2) | +0.0622 [+0.0410, +0.0842] | −0.2988 [−0.3455, −0.2522] | −0.1183 [−0.1522, −0.0954] |
+
+### Which physical parameter improved?
+
+The [per-parameter scores](./diagnostics.tsv) show that ζ accounted
+for 80.7% and 85.6% of the kNN gain on seeds 1 and 2. Its linear error
+rose on both. The direction of the linear change for α varied by seed.
+
+| Seed | Δ kNN α | Δ kNN ζ | Δ linear α | Δ linear ζ |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | −0.1333 | −0.5577 | +0.0265 | +0.0555 |
+| 2 | −0.0860 | −0.5112 | −0.0482 | +0.2167 |
+
+### Does the kNN gain survive a common neighbor count?
+
+![On both seeds the linear probes beat the training mean. Adding L2 lowered kNN error at every neighbor count, but neither model beat the constant predictor with kNN.](./probes.png)
+
+**Figure 2. Training improved kNN recovery for 3/3 at every tested k on both fresh seeds.** [PDF](./probes.pdf)
+Each line joins an untrained model (open diamond) to its own trained
+result (filled marker). The dashed line shows the error from predicting
+the mean training label for each parameter. Single 3 improved at all
+four neighbor counts on seed 1 and worsened at all four on seed 2.
+
+The scorer chose 20 neighbors for Single 3 and 10 for 3/3 on
+[both fresh seeds](../E004/81550/). In a [post hoc check](./sensitivity.tsv),
+we compared the two final readouts at each fixed neighbor count in the
+scoring grid. Adding L2 reduced average kNN error in all eight comparisons.
+The gain varied across trajectories. At 50 neighbors on seed 1, only 10
+of 24 trajectories improved, yet average error fell by 0.2563.
+
+| Neighbors | Seed 1 Δ kNN MSE | Trajectories improved | Seed 2 Δ kNN MSE | Trajectories improved |
+| ---: | ---: | ---: | ---: | ---: |
+| 5  | −0.4030 | 16/24 | −0.3182 | 14/24 |
+| 10 | −0.3650 | 15/24 | −0.3022 | 14/24 |
+| 20 | −0.3081 | 15/24 | −0.2686 | 14/24 |
+| 50 | −0.2563 | 10/24 | −0.2335 | 15/24 |
+
+**Predicting the training mean gave validation MSE 0.8154.** We computed
+this baseline on the same standardized targets. Both two-level kNN scores
+(1.1001 and 1.0960) were worse. All four linear scores beat the baseline.
+The kNN gain therefore narrows a deficit in parameter recovery. It does
+not establish that these neighborhoods are useful for prediction.
+
+### What changed at L1?
+
+![Training trajectories for each fresh seed. The two-level models show higher L1 rank at update 547 and lower L1 rank by update 1,094. Forecast MSE exceeds copy MSE throughout.](./diagnostics.png)
+
+**Figure 3. The L1 rank advantage reversed by the end of the first epoch.** [PDF](./diagnostics.pdf)
+Each row shows one seed and each marker one checkpoint. Spread and the
+forecast-to-copy MSE ratio use log scales. A ratio of one means a tie.
+Temporal rank measures the effective rank of state changes over two
+frames at L1 and four at L2.
+
+At initialization, L1 spread and rank matched within each seed. By
+update 547, L1 covariance rank was higher with L2 on both seeds (60.5
+vs 18.5 and 65.7 vs 21.0), even though RMS spread was smaller. At
+update 1,094 and every later check the rank ordering reversed. At the
+final update, adding L2 reduced **L1** covariance rank by 50.0% and
+20.7%. The difference was already present before the final readout.
+
+| Seed | Level | RMS spread × 10⁶ | Covariance rank | Temporal rank | Forecast MSE / copy MSE |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | L1 alone | 406.2 | 82.5 | 44.3 | 17,804 |
+| 1 | L1 with L2 | 457.3 | 41.3 | 29.4 | 19,076 |
+| 1 | L2 | 415.3 | 41.2 | 20.8 | 10,656 |
+| 2 | L1 alone | 141.4 | 146.1 | 63.8 | 117,268 |
+| 2 | L1 with L2 | 141.9 | 115.8 | 54.5 | 120,888 |
+| 2 | L2 | 134.6 | 130.7 | 44.8 | 54,883 |
+
+No level reached zero spread or rank one in the 30 checks. Final RMS
+spread at the readout rose 2.3% on seed 1 and fell 4.8% on seed 2
+when we added L2. In both architectures the final readout retained
+less than 0.1% of its initial spread relative to embedding length.
+Copying outperformed the predictor in all 30 checks. At the final update,
+the L2 forecast and copy MSEs were 0.00159 and 1.50 × 10⁻⁷ on seed 1,
+and 0.00122 and 2.23 × 10⁻⁸ on seed 2. The ratios are large in part
+because successive latent states changed so little.
+
+### Did the linear loss extend beyond 3/3?
+
+![All thirteen two-level runs end to the right of zero on linear MSE. Nine of them end to the left of zero on kNN.](./overview.png)
+
+**Figure 4. None of the 13 two-level runs beat its own untrained linear baseline.**
+[PDF](./overview.pdf) · [E001](../E001/untrained.tsv) · [E004](../E004/untrained.tsv) · [E005](./untrained.tsv)
+
+Each marker shows trained minus untrained validation MSE. Left of zero
+means training helped. We counted shared run IDs once and excluded
+E003's repeated systems trials. These counts describe the 18 architecture
+runs across three seeds. Several runs share an initialization or training
+data order, so the counts cannot estimate the chance of a gain on a new seed.
+
+| Runs beating their own baseline | Linear | kNN | Mean |
+| --- | ---: | ---: | ---: |
+| One level, reconstructed start | 2/2 | 2/2 | 2/2 |
+| One level, saved start | 1/3 | 2/3 | 2/3 |
+| Two levels, reconstructed start | 0/8 | 4/8 | 3/8 |
+| Two levels, saved start | 0/5 | 5/5 | 4/5 |
 
 ## Interpretation
 
-The original pair has no intermediate diagnostics and used the earlier
-training settings. Compare the two models within each seed at the final
-update. Use seeds 1 and 2 to study when spread changes. A better mean
-can hide worse linear recovery.
+The two fresh seeds reproduced the trade-off that led us to select 3/3.
+The kNN gain on ζ outweighed the linear penalty, even as L1 rank fell.
+With two fresh seeds we can establish the direction in these runs, but
+cannot estimate how often it will recur across seeds.
+
+The [scorer](../../eval/score.py) tunes each probe on validation data.
+At the final update, the ridge penalty was 100 for all four models.
+The two-level model also changes the training loss, predictor history,
+crop sequence and readout. The comparison measures the combined effect
+of these changes. It cannot isolate how the L2 mapping itself changes
+the neighborhoods used by kNN.
 
 ## Decision
 
-Advance the two-level model if both fresh pairs remain eligible and both
-favor it on mean MSE. Report whether each probe reproduced its original
-direction. If seeds disagree, retain both controls and investigate the
-variance across seeds before scaling. Review any loss of spread or rank
-and any persistent forecast deficit before a longer run.
+At the fixed budget of 2,188 updates, advance 3/3 for mean validation
+MSE and keep Single 3 as the trained linear comparison. Require a lower
+error than the matched untrained baseline before claiming that training
+improved a probe. To test the early result,
+fix updates 547 and 2,188 in advance and compare both models at both
+updates on fresh seeds. Before spending more training time, probe L1 and L2 from the
+same two-level checkpoints at fixed neighbor counts. That comparison
+can show whether the ζ gain is already present at L1. Retain copying as
+the baseline for any claim about forecasting.
 
 ## Related Experiments
 
 [E001](../E001/E001.mdx) selected the comparison.
-[E004](../E004/E004.mdx) tests whether longer context changes it.
+[E004](../E004/E004.mdx#extending-both-contexts-erased-the-linear-gain-on-seed-1)
+found that extending either context alone improved linear recovery over
+3/3 on seed 1. Extending both erased the gain. Seed 0 showed no such reversal.
 
 # Reproduction instructions
 
@@ -147,3 +361,60 @@ bash scripts/active_matter/run_hjepa_e004_e005.sh --submit 6 7
 Run the [paired audit](../E004/E004.mdx#check-the-paired-runs) before
 computing the differences. Use the final readout from each model and
 retain both probe errors alongside their mean.
+
+### Reproduce the checkpoint probes
+
+The [retrospective evaluator](./reprobe.py) reads the archived weights
+from array 81550. Each [Slurm task](../../scripts/active_matter/e005_probes.slurm)
+scores one checkpoint on an A100. The original embedding archive supplies
+the train and validation window IDs and labels. The evaluator re-encodes
+each window, checks the validation projection against the corresponding
+collapse archive and fits feature and label scalers on the training split.
+It selects the ridge penalty and neighbor count separately at each step
+using the original [validation grids](../../eval/score.py).
+
+To repeat the retrospective measurements on Burst, run the following
+from the repository root. The task index modulo four selects Single 3
+and 3/3 for seed 1, then Single 3 and 3/3 for seed 2. Each successive
+block of four advances 547 updates, starting at initialization.
+
+```bash
+unset SLURM_EXPORT_ENV SLURM_GET_USER_ENV SLURM_DEPENDENCY SBATCH_DEPENDENCY SBATCH_WAIT
+array=$(sbatch --parsable --export=ALL scripts/active_matter/e005_probes.slurm "$(git rev-parse HEAD)")
+echo "$array"
+```
+
+After the array finishes, collect the JSON records from the task logs.
+The analysis checks that each run has exactly one measurement per
+checkpoint and adds the original final scores from [results.tsv](./results.tsv).
+
+```bash
+grep -h '^{"run_id"' /scratch/"$USER"/slurm-e005-probes-"${array%%;*}"_*.out > index/E005/reprobe.jsonl
+```
+
+To reproduce the paired differences, ranges and figures from the saved
+tables, run the [analysis](./analyze.py) and [cross-experiment comparison](./overview.py)
+from the repository root. The [baseline procedure](../E004/E004.mdx#reproduce-the-untrained-baselines)
+builds the matched tables, including the two reconstructed seed-0 values.
+
+```bash
+uv run --locked --isolated --only-group pca python index/E005/analyze.py
+uv run --locked --isolated --only-group pca python -m index.E005.overview
+```
+
+Divide each paired change by the single-level value for the percentage
+change. For the pooled percentage, average each model's scores over the
+fresh seeds first. Divide the kNN error reduction for ζ by the sum of the
+reductions for α and ζ to obtain its share.
+
+For the [fixed-neighbor check](./sensitivity.py), put each fresh run's
+final `embeddings.npz` under `$readouts/<run_id>/`. The four archives
+come from the `ds-ga-1008-fl26/jepacollapse` Hugging Face bucket.
+The script matches IDs and labels, standardizes features and targets
+using training statistics, and checks that the best validation MSE
+matches the recorded kNN result. It groups the 50 overlapping windows
+per trajectory before counting wins. It never opens the test arrays.
+
+```bash
+.venv/bin/python -m index.E005.sensitivity "$readouts" > index/E005/sensitivity.tsv
+```

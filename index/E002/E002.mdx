@@ -114,6 +114,16 @@ the benchmark checkout.
 
 ## Observations
 
+### Untrained baseline
+
+The FP32 11/6 control started at **0.4030 linear MSE and 1.5264 kNN MSE**
+on validation. We [reconstructed seed 0 on an A100](../E004/E004.mdx#reproduce-the-untrained-baselines)
+after the timing study. The [two chunk sizes](./untrained.tsv) have
+separate measurements. Each figure gives the chunk-8 control scores
+below the timing axes. The 40-update trials ended without measuring
+trained probe scores. [E003](../E003/E003.mdx#untrained-baseline)
+compares the same architecture with its starting point after two epochs.
+
 ![With four workers, batch wait fell from 5.01 s to 0.064 s per update. Forward and backward times changed by less than 0.04 s each. Four and six workers both took 2.27 s per update on the second A100.](./throughput.png)
 
 **Figure 1. Four workers cut update time by 68%.**

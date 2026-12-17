@@ -1,20 +1,33 @@
 ---
 id: E004
 name: Temporal context and collapse across H-JEPA levels
-status: running
-outcome: pending
-description: Test whether preserving a 22-frame history at both levels protects embedding variation without raising validation error.
+status: completed
+outcome: rejected
+link: ./results.tsv
+description: Matching 22-frame histories increased L2 spread retention but lowered effective rank by 38.1% and raised mean validation MSE by 13.3% on seed 1.
 seeds: [1]
 relations:
   - type: extends
     experiment: E001
-    reason: The final embedding lost spread when a second level was added, even where effective rank rose.
+    reason: A fresh seed reproduced the wider, lower-rank final embedding and higher error for 11/6 versus 11/3. Five checkpoints show when the differences emerged.
   - type: related_to
     experiment: E005
     reason: The seed-1 control and short two-level model also contribute to the three-seed replication.
 ---
 
 # E004 · Temporal context and collapse across H-JEPA levels
+
+**Keep 11/3 as the long-context reference.** Extending L2 history from
+10 to 22 frames gave 11/6 **2.42 times the spread retention** of 11/3
+on seed 1. Both retained less than 0.1% of their initial relative spread.
+L2 effective rank fell from 111.4 to 69.0, and both probes made larger
+errors. Mean validation MSE rose from 0.9429 to 1.0683.
+
+**All six models finished with higher linear error and lower kNN error
+than their own untrained baselines.** Even 11/3, the strongest trained
+linear readout, scored 0.5594 after starting at 0.5284.
+
+[Untrained baseline](#untrained-baseline) · [Context interaction](#extending-both-contexts-erased-the-linear-gain-on-seed-1) · [Validation scores](./results.tsv) · [Five checkpoints](./diagnostics.tsv) · [Findings](#observations)
 
 ## Motivation
 
@@ -39,11 +52,11 @@ point cloud with lower rank or worse probes would fail this prediction.
 
 ## Experimental Design
 
-Run six Active Matter models with seed 1, teacher forcing, VICReg and
+We trained six Active Matter models with seed 1, teacher forcing, VICReg and
 2,188 updates over two epochs. Each row links to a complete YAML file
-with the [E003 production settings](../E003/E003.mdx#decision). Keep
+with the [E003 production settings](../E003/E003.mdx#decision). We kept
 the training window order, validation set of 1,200 windows and evaluation
-schedule fixed. Reserve the test split for final scoring.
+schedule fixed. The test split remains reserved for final scoring.
 
 ### Experiment matrix
 
@@ -52,6 +65,11 @@ L1 uses a two-frame window and stride 2. L2, when present, uses a one-state
 window and stride 2 in L1 states. Context counts states. History spans
 the raw frames covered by the predictor input, including gaps. For
 context c, L1 covers 2c frames and L2 covers 2 + 4(c − 1) frames.
+These spans describe the longest inputs to the [training predictors](../../physics_hjepa/hjepa.py).
+Every [frozen readout](../../physics_hjepa/export_embeddings.py) uses
+the first 16 frames of each 32-frame window. Increasing L2 context
+changes the predictor's input width and the number of teacher-forced
+targets per crop. It leaves the probe input at 1,024 features.
 
 | Configuration | Comparison | Levels | L1 context | L2 context | L1 history (frames) | L2 history (frames) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -72,11 +90,10 @@ level while keeping 22 frames of history. Compare L1 against L1 first,
 then compare the final readouts. This separates changes already present
 in L1 from those visible only at the new readout.
 
-**Budget.** Share the single-level context-3 run and 3/3 with
-[E005](../E005/E005.mdx). Only four of the six seed-1 runs are unique to
-E004. [E003](../E003/E003.mdx#december-16-results) measured 70.04 minutes
-for 11/6 on one A100 with final evaluation only. These runs add four
-diagnostic passes. Their duration has yet to be measured.
+**Budget.** The six runs took 84.5–95.8 minutes each on 40 GB A100s,
+including five diagnostic passes. Of the 9.02 GPU-hours, 6.05 belong
+to the four runs unique to E004. [E005](../E005/E005.mdx) also uses
+Single 3 and 3/3. Count their cost once across the two experiments.
 
 ### Measurements
 
@@ -154,30 +171,200 @@ Tasks 0 and 1 also supply the seed-1 comparison in [E005](../E005/E005.mdx).
 | `81550_4` | 81555 | [4-11-3-seed1.yaml](../../configs/e004_e005/4-11-3-seed1.yaml) | [11/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c11_l2-w1s2c3) |
 | `81550_5` | 81556 | [5-11-6-seed1.yaml](../../configs/e004_e005/5-11-6-seed1.yaml) | [11/6](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e004-e005-81550-seed1-l1-w2s2c11_l2-w1s2c6) |
 
-The W&B group is `hjepa-e004-e005-81550`. Each run stores its resolved
-configuration and update trace under
+The W&B group is `hjepa-e004-e005-81550`. The [array records](./81550/)
+include each launch configuration and five evaluation events. Burst
+stores the full update traces under
 `/scratch/$USER/jepacollapse/E004-E005/81550/seed1/<experiment>/`.
 
 ## Observations
 
-All six seed-1 runs are in progress. Final probe scores are pending.
+### Untrained baseline
+
+We fit linear and kNN probes to each saved seed-1 encoder before training.
+The arrows show validation MSE at initialization and update 2,188.
+The last column gives trained minus untrained mean MSE across probes.
+[Paired scores, settings and diagnostics](./untrained.tsv)
+
+| Model | Linear MSE | kNN MSE | Δ mean MSE |
+| --- | ---: | ---: | ---: |
+| Single 3 | 0.5915 → 0.6324 | 1.5212 → 1.4456 | −0.0174 |
+| 3/3 | 0.4529 → 0.6734 | 1.5911 → 1.1001 | −0.1353 |
+| 3/6 | 0.4529 → 0.5717 | 1.5911 → 1.3786 | −0.0469 |
+| Single 11 | 0.5915 → 0.6715 | 1.5212 → 1.3893 | −0.0259 |
+| 11/3 | 0.5284 → 0.5594 | 1.5912 → 1.3264 | −0.1169 |
+| 11/6 | 0.5284 → 0.6875 | 1.5912 → 1.4491 | +0.0085 |
+
+Five models improved their mean error. For 11/6 the increase in linear
+MSE (+0.1591) exceeded the kNN reduction (−0.1421). For 3/3, the largest
+linear loss (+0.2204) came with the largest kNN gain (−0.4910).
+
+All six runs completed 2,188 updates. The [audit](./audit.py) matched
+the training revision, window order and learning rates across runs, and
+the IDs and labels of 1,200 validation windows across 24 trajectories
+at every checkpoint. None of the [50 level measurements](./diagnostics.tsv)
+showed zero spread or rank one. Yet every level retained less than 0.1%
+of its initial relative spread by the end.
+
+### The spread and rank differences reversed during training
+
+![At long L1 context, 11/6 first retains more spread and loses rank, reverses both differences halfway through training, then finishes with higher retention and lower rank than 11/3. At short L1 context the final directions reverse.](./history.png)
+
+[Checkpoint trajectories (PDF)](./history.pdf). Each point is one
+measurement at seed 1. The top row uses a log scale and expresses
+relative spread as a percentage of the value at initialization. The
+bottom row gives effective covariance rank across all 1,024 features.
+
+The long-L1 models started with the same L2 relative spread and rank.
+By update **547**, the first measurement after initialization, 11/6
+retained 9.94% of its starting spread versus 1.66% for 11/3. Its
+rank was 30.6 versus 75.5. Both comparisons reversed at update 1,094
+and switched back at 1,641. For this pair we measured probes at the
+start and end only. We cannot date the divergence in parameter recovery.
+
+| Model | L1 retained | L1 rank | L2 retained | L2 rank | Final temporal rank | Forecast MSE / copy MSE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Single 11 | 0.0912% | 74.9 | — | — | 46.5 | 13,957 |
+| 11/3 | 0.0368% | 116.6 | 0.0306% | 111.4 | 40.4 | 33,903 |
+| 11/6 | 0.0959% | 77.1 | 0.0742% | 69.0 | 30.3 | 7,938 |
+| Single 3 | 0.0430% | 82.5 | — | — | 44.3 | 17,804 |
+| 3/3 | 0.0662% | 41.3 | 0.0612% | 41.2 | 20.8 | 10,656 |
+| 3/6 | 0.0296% | 151.0 | 0.0280% | 157.5 | 48.5 | 41,520 |
+
+The last two columns describe each model's top level at update 2,188.
+Temporal rank measures variation in successive state differences.
+Copying the last latent state beat the learned predictor in all six
+models. Copy errors were tiny, so the large ratios reflect the small
+denominator as well as prediction error. The ratios compare forecasts
+within a model. Context length changes which targets enter this metric.
+
+The same pattern held at every checkpoint across the shared array.
+Combining these 50 measurements with the 15 additional seed-2
+[measurements from E005](../E005/diagnostics.tsv) gives **65 of 65**
+level checks where copying won. None triggered the zero-spread or
+rank-one flag. These are repeated measurements of eight trained models,
+which used 11.83 A100-hours in total. Passing the collapse check alone
+gave no assurance that the predictor learned useful dynamics.
+
+### Longer L2 history raised mean probe error at both L1 contexts
+
+Each probe averages the validation MSEs for standardized α and ζ.
+The last column averages the two probes. Lower values are better.
+All six [linear probes](./81550/) selected a ridge penalty of 100.
+The kNN probe selected 20 neighbors for 11/3 and 10 for 11/6.
+These scores compare each model with its selected probe settings.
+
+| Model | Linear α | Linear ζ | Linear | kNN α | kNN ζ | kNN | Mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Single 11 | 0.4976 | 0.8453 | 0.6715 | 0.8019 | 1.9768 | 1.3893 | 1.0304 |
+| 11/3 | 0.2051 | 0.9138 | 0.5594 | 1.4767 | 1.1761 | 1.3264 | **0.9429** |
+| 11/6 | 0.6171 | 0.7580 | 0.6875 | 1.1589 | 1.7393 | 1.4491 | 1.0683 |
+| Single 3 | 0.4327 | 0.8320 | 0.6324 | 1.1745 | 1.7166 | 1.4456 | 1.0390 |
+| 3/3 | 0.4592 | 0.8875 | 0.6734 | 1.0412 | 1.1590 | 1.1001 | **0.8867** |
+| 3/6 | 0.2144 | 0.9290 | 0.5717 | 1.3973 | 1.3599 | 1.3786 | 0.9751 |
+
+At long L1, the linear penalty came from α and the kNN penalty came
+from ζ. Extending L2 raised mean MSE by 0.1254 (+13.3%). At short L1,
+linear MSE improved by 0.1017 but kNN MSE rose by 0.2785, raising the
+mean by 0.0884 (+10.0%). The difference between these two penalties
+was 0.0370 on one seed.
+
+Adding L2 at context 3 lowered mean MSE versus the single-level control
+by 8.5% at long L1 and 14.7% at short L1. Context 6 reverses the
+long-L1 gain. Compared with Single 11, 11/6 raised mean MSE by 3.7%.
+
+### Extending both contexts erased the linear gain on seed 1
+
+Starting from 3/3, extending L1 alone cut linear validation MSE by
+**16.9%** and extending L2 alone cut it by **15.1%**. Extending both
+raised it by **2.1%**. The 11/6 model had the highest linear error
+of the four, even though it had the lowest linear error on ζ.
+
+![On seed 1, increasing L1 context lowered linear MSE when L2 context was 3 and raised it when L2 context was 6. On seed 0, both lines rise.](./context.png)
+
+**Linear probe error before training and at update 2,188.** [PDF](./context.pdf) ·
+[E004 scores](./results.tsv) · [E001 scores](../E001/results.tsv)
+
+Colored lines compare trained models at fixed L2 context. The dotted
+line shows the untrained baseline. Within each seed and L1 context,
+both L2 contexts started with identical linear MSE. The gap between them
+therefore opened during training. On seed 1, extending just one context
+reduced the loss of linear recovery relative to 3/3. Neither change
+brought error below its own starting value.
+
+**Changes from 3/3 on seed 1.** Each percentage uses the corresponding
+3/3 error as its denominator. The linear probe gives α and ζ equal
+weight when averaging their standardized MSEs.
+
+| Context extended | L1/L2 | Linear α | Linear ζ | Linear MSE | kNN MSE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| L1 only | 11/3 | −55.3% | +3.0% | −16.9% | +20.6% |
+| L2 only | 3/6 | −53.3% | +4.7% | −15.1% | +25.3% |
+| Both | 11/6 | +34.4% | −14.6% | +2.1% | +31.7% |
+
+The reversal came from α. Extending either context alone more than
+halved its error. Extending both raised α error by 0.1578, outweighing
+the 0.1295 drop in ζ error. All three changes increased kNN error, so
+3/3 kept the lowest mean across probes.
+
+**Did the reversal repeat?** Each row shows the change in linear MSE
+when L2 context increased from 3 to 6 states. The interaction is the
+change at L1 context 11 minus the change at L1 context 3. We used
+unrounded scores throughout.
+
+| Experiment | L1 context 3 (3/6 − 3/3) | L1 context 11 (11/6 − 11/3) | Interaction |
+| --- | ---: | ---: | ---: |
+| E004, seed 1 | −0.1017 | +0.1281 | +0.2298 |
+| E001, seed 0 | +0.0191 | +0.0246 | +0.0055 |
+
+Both experiments found that extending L2 hurt linear recovery at long
+L1. Only E004 found that it helped at short L1. The seed, loader and
+diagnostic schedule changed between experiments. We need the same four
+configurations on fresh seeds under one training setup to tell whether
+the reversal repeats.
+
+### What the projections capture
+
+Each arrow below a point cloud gives the fraction of validation variance
+captured by the first three training components at initialization and
+at update 2,188. We fit the axes separately at each step. The clouds
+show the trained embeddings. The seed-0 figures use reconstructed starts.
+
+![The 11/6 projection spreads farther than 11/3 and captures a larger fraction of total variance. At short L1, 3/6 is narrower than 3/3.](./e004_pca.png)
+
+[Final embeddings (PDF)](./e004_pca.pdf) · [L1 embeddings](./e004_l1.png)
+([PDF](./e004_l1.pdf)) ·
+[All ten readouts](./e004_pca.tsv) · [Coordinates](./e004_scores.tsv)
+
+The six seed-1 panels use identical axes with endpoints at ±0.020.
+The earlier seed-0 figure uses ±0.010. Small points show validation
+windows and open circles show trajectory means. In 11/6 the first
+three training PCs captured 20.8% of validation variance, up from
+14.7% in 11/3. Of that projected variance, 62.3% lay within
+trajectories, down from 69.4%. The wider projection therefore shows
+both greater spread and more concentration in the leading directions.
 
 ## Interpretation
 
-One fresh seed can reveal signs of partial collapse. To estimate
-collapse frequency, repeat 11/3 and 11/6 on the same set of fresh seeds.
-For each setting, count all runs that reached update 2,188, including
-those marked `collapsed`. Report the fraction with zero spread or rank
-one at either level at that update. Count each seed once, report
-incomplete runs separately and flag any earlier collapse that recovered.
+At long L1, the 38.1% drop in L2 rank accompanied a drop at L1
+from 116.6 to 77.1. Both losses contribute gradients to L1. The
+representation had already changed before the upper readout. At
+short L1, extending L2 cut retention by 54.3% and raised rank from
+41.2 to 157.5. Mean error rose in both comparisons despite opposite
+changes in geometry. Neither higher rank nor greater spread alone
+identified the better probe score.
+
+The long-context result repeats the direction of the seed-0 comparison
+in E001 for final spread, rank and both probe errors. E001 used a
+different training setup and had no initial snapshot. This gives us
+one fresh seed for retention and no estimate of collapse frequency
+across independent runs.
 
 ## Decision
 
-Advance 11/6 to replication if it retains more relative spread than 11/3
-at L2, preserves final rank, passes the collapse checks at both levels
-and matches or improves both probe errors. Otherwise keep 11/3 as the
-long-L1 reference and identify the first checkpoint where the measures
-diverge.
+Keep 11/3 as the long-L1 reference. The advance rule required greater
+retention, preserved rank, no collapse and no increase in either probe
+error. **11/6 failed on rank and both probes.** For short L1, use
+[E005](../E005/E005.mdx) to judge the 3/3 depth comparison across seeds.
 
 ## Related Experiments
 
@@ -185,6 +372,89 @@ diverge.
 [E005](../E005/E005.mdx) repeats the short-context depth comparison.
 
 # Reproduction instructions
+
+### Reproduce the untrained baselines
+
+On December 17, 2026, all 19 tasks in [Burst array 82998](./82998.tsv)
+completed on 40 GB A100s without retries. They used **2.08 A100-hours**
+in total, with a median of 6 minutes 32 seconds per task. These
+[evaluation records](./82998.jsonl) cover E001 through E005. The jobs
+ran the [evaluator](./untrained.py) at [revision a752a45](https://github.com/lbxa/jepacollapse/commit/a752a454f781d96b9cd8349f3f3148b550667459)
+without starting training or creating W&B runs.
+
+- Tasks 0–9 reconstructed the ten E001 models from their saved
+  configurations and seed 0. We used the archived final checkpoints
+  only to read settings. The original step-zero weights were unavailable.
+- Task 10 reconstructed E003's chunk-32 model. The seed-0 11/6 reference
+  from E001 covers the chunk-8 FP32 control in E002 and the matching
+  E003 runs. Both chunk sizes produced the same initial weight hash.
+- Tasks 11–18 used the original step-zero weights for seeds 1 and 2 in
+  array 81550. Rebuilding each model from its configuration and seed
+  reproduced every saved parameter exactly. This supports the seed-0
+  reconstructions, whose original weights we cannot verify directly.
+
+The evaluator checked all 8,750 train and 1,200 validation window IDs and
+labels against the corresponding archived embeddings. It also checked
+the saved initial PCA coordinates wherever available. Each probe uses
+training statistics and the original validation grid. We left the test
+split untouched. The four E005 comparisons agreed with the independent
+step-zero scores from array 82664.
+
+**Trainer check.** [Burst smoke job 83028](./smoke-83028.jsonl) exercised
+the shared evaluator at [revision 94c342d](https://github.com/lbxa/jepacollapse/commit/94c342d6b56cfa6b4848d49039a8d956de750da3).
+It retained the initial weights and both evaluation records. The initial
+mean MSE was lower, yet the selected weights matched the trained checkpoint
+at update 2 byte for byte. This check used the small smoke subset and
+contributes no observations to the research comparisons.
+
+From the repository root, [baselines.py](./baselines.py) checks the saved
+jobs, matches runs and writes each experiment's `untrained.tsv`. Columns
+without a prefix describe step zero. Each `delta_` is the trained score
+minus the untrained score. E002 has no trained endpoint.
+
+```bash
+python index/E004/baselines.py
+```
+
+To repeat the measurements on Burst, use a clean checkout with the
+archived runs under `/scratch/$USER/jepacollapse`. Submit the
+[evaluation array](../../scripts/active_matter/untrained.slurm) from the
+repository root. Collect the output after all 19 tasks finish. Keep each
+new array separate from the original evidence.
+
+```bash
+unset SLURM_EXPORT_ENV SLURM_GET_USER_ENV SLURM_DEPENDENCY SBATCH_DEPENDENCY SBATCH_WAIT
+array=$(sbatch --parsable --export=ALL scripts/active_matter/untrained.slurm "$(git rev-parse HEAD)")
+array=${array%%;*}
+echo "$array"
+```
+
+```bash
+grep -h '^{"run_id"' /scratch/"$USER"/slurm-untrained-"$array"_*.out > "index/E004/$array.jsonl"
+sacct -XP -j "$array" -o JobID,JobIDRaw,NodeList,Elapsed,State,ExitCode,Restarts | tr '|' '\t' > "index/E004/$array.tsv"
+python index/E004/baselines.py --array "$array"
+```
+
+### Rebuild the seed-1 figures
+
+From the repository root, the [plot script](./plot.py) reads
+[diagnostics.tsv](./diagnostics.tsv) and prints the differences between
+L2 contexts 6 and 3 at each L1 context. It also reads the four matching
+stride-2 runs in [E001](../E001/results.tsv) to draw the context
+interaction. The [PCA script](./pca.py)
+uses the saved coordinates and checks both variance shares against
+the audit.
+
+```bash
+uv run --locked --isolated --only-group pca python index/E004/plot.py
+uv run --locked --isolated --only-group pca python index/E004/pca.py --seed 1
+```
+
+To refresh the coordinates, append `--archives "$root/seed1"` to the
+second command using the array directory below. The script checks
+each final `collapse_2188.npz` against the covariance matrix and
+validation labels. The linked W&B runs store the five collapse
+artifacts per run, versions `v0` through `v4`.
 
 ### Inspect the E001 projections
 
@@ -275,5 +545,7 @@ root="/scratch/$USER/jepacollapse/E004-E005/${ARRAY_ID:?}"
 For partial results or retries, pass the individual run directories, one
 attempt per seed and configuration. Record failed or stopped attempts
 separately. A blank ratio means its denominator was zero or undefined.
-Only the final readout at step 2,188 has probe scores. The audit keeps
-raw errors for collapsed runs and marks their status.
+Array 81550 recorded probe scores only at update 2,188. Its initial
+scores come from [array 82998](./untrained.tsv). For new runs the audit
+also reads the top-level scores at step zero. It keeps raw errors for
+collapsed runs and marks their status.

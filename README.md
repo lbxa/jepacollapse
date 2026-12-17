@@ -355,6 +355,10 @@ the slowest run spent 37.5 minutes training and 6.7 minutes evaluating
 before the production settings changed. We have no updated rapid timing.
 The standard timing comes from [job 80591](index/E003/LQpiOzIC/workers4-no-checkpoint/summary.json)
 with seed 0, four workers, chunk 8 and activation checkpointing off.
+Those runs predate automatic step-zero probing. A separate train and
+validation pass took a median of 6 minutes 32 seconds across the
+[19 A100 baseline evaluations](index/E004/82998.tsv). Runs that already
+check collapse at step zero reuse the same encoding pass.
 Other context lengths and the 30-epoch preset may have different runtimes
 and memory requirements. The limits above cover the two-epoch presets only.
 
@@ -456,16 +460,29 @@ selected checkpoint when probing throughout training.
 
 ### Evaluation schedule
 
+**Untrained baseline** is the validation score of the frozen encoder before
+the first optimizer update. The probes still fit on the training split.
+Both JEPA and H-JEPA use the same windows, readout, standardization and
+hyperparameter grids at initialization and after training. The initial pass
+skips the test split. Only trained checkpoints enter selection and `results.tsv`.
+
+Compare each checkpoint with its own model and seed. Report the change as
+trained MSE minus untrained MSE for each probe. Negative values mean training
+improved recovery. Plot the baseline on each figure and distinguish it from
+the constant predictor that always returns the training mean. See the
+[18-run comparison](index/E005/overview.pdf) and the
+[per-seed probe histories](index/E005/probe_history.pdf).
+
 Intervals count optimizer updates across epoch boundaries. One gradient
 accumulation cycle counts as one update.
 
 | Setting | Default | Other options |
 | --- | --- | --- |
-| `train.probe_every` | `null` scores only the final update | A positive integer N also scores every N updates. The final update is scored once. |
-| `train.collapse_every` | `probes` shares each probe pass, with no initial check | A positive integer N checks at steps 0, N, 2N, … independently. `null` skips full diagnostics. |
+| `train.probe_every` | `null` scores initialization and the final update | A positive integer N also scores every N updates. The final update is scored once. |
+| `train.collapse_every` | `probes` shares each probe pass, including initialization | A positive integer N checks at steps 0, N, 2N, … independently. `null` skips full diagnostics. |
 | `results_path` | The preset or launcher sets the TSV path | Supply another path or use `null` to skip automatic evaluation and the TSV row while retaining training and compute logs. |
 
-Every probe checks the validation spectrum at every level, even with full
+Every trained candidate checks the validation spectrum at every level, even with full
 diagnostics disabled. Collapse-only checks use training windows for principal
 component analysis (PCA) and validation windows for diagnostics. They skip
 the test split. The reference JEPA trainer also computes its usual validation
@@ -474,7 +491,7 @@ loss each epoch separately.
 For short runs, keep the defaults. For longer comparisons, set a common
 `train.probe_every` and leave `train.collapse_every=probes`. To keep evaluation
 near 10% of elapsed time, allow at least nine times the measured pass duration
-in training between evaluations, including the final pass in the budget.
+in training between evaluations. Budget for both initial and final passes.
 
 ### Final test
 
@@ -555,7 +572,14 @@ to distinguish the summed H-JEPA objective from older runs.
 
 ### Probe scores and selection
 
-Each probe pass logs eight validation fields. The [final test](#final-test)
+The step-zero pass logs the eight fields below under `untrained/`, plus
+`untrained/mean_mse` and the kNN errors at each k, such as `untrained/knn_mse_k5`.
+Each later probe log repeats this reference for plotting in W&B and
+`evaluations.jsonl`. Resuming a new run restores the scores. Older restarts
+without them leave the baseline missing. The initial weights live in
+`checkpoints/0/` alongside the other local snapshots.
+
+Each trained probe pass logs eight validation fields. The [final test](#final-test)
 uses the same fields under `test/` and records the training run ID and
 embedding file fingerprint in the test run configuration.
 
@@ -566,7 +590,7 @@ embedding file fingerprint in the test run configuration.
 | Mean MSE across α and ζ | `val/linear_mse` | `val/knn_mse` |
 | Selected penalty or neighbor count | `val/linear_lambda` | `val/knn_k` |
 
-Each probe event also records `selection/level_1_collapsed` (and the
+Each trained probe event also records `selection/level_1_collapsed` (and the
 corresponding flag for every higher level) and `selection/eligible`.
 Only eligible checkpoints receive a `selection/mean_mse`. All eight raw
 probe fields remain available for rejected checkpoints in the history.
