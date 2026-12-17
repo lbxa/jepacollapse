@@ -85,7 +85,7 @@ encoder map (256 numbers per clip), passed through a two-layer projector.
 Each training item holds a 16-frame context clip and the next 16
 frames of the same trajectory. They form the positive pair.
 
-- **InfoNCE**, weight 10, temperature 0.1. Negatives are the other
+- **InfoNCE**, weight 3, temperature 0.1. Negatives are the other
   clips in the micro-batch and a queue of the previous 256 target
   projections, stored without gradient. Batches carry no trajectory
   IDs, so a queued clip occasionally comes from the same trajectory.
@@ -95,14 +95,23 @@ frames of the same trajectory. They form the positive pair.
   two projections: mean squared difference 25, variance 25,
   covariance 1.
 
-Weight 10 comes from the synthetic test. The smoke run prints each term at
-initialization. If the weighted InfoNCE term falls outside one tenth to one
-half of the reference VICReg loss, rescale it before launch and record the
-change here. The total loss is not the reference: at initialization the
-pooled variance hinge is fully active and multiplied by the 16
-accumulation steps, so it dominates the total until clip vectors spread.
-On the small encoder in the unit tests the pooled terms made up 87% of the
-first loss while weighted InfoNCE was 0.39 of the reference VICReg loss.
+**Choosing the InfoNCE weight.** In the synthetic test, at the start of
+training, weight 10 put the contrastive term at about 0.5 to 0.7 of the
+JEPA loss and lowered kNN ζ error; weight 1 put it near 0.05 and did
+nothing. We set the Active Matter
+weight to reproduce that balance against the reference VICReg loss. The
+total loss is not the reference: at initialization the pooled variance
+hinge is fully active and multiplied by the 16 accumulation steps, so it
+dominates the total until clip vectors spread.
+
+The first batch understates InfoNCE. Its queue is still empty, so each
+clip is contrasted with 3 others and InfoNCE starts near ln 4 ≈ 1.39. After
+four updates the queue holds 256 clips and the chance-level value is
+ln 260 ≈ 5.56. The [smoke run](#smoke-run) measured a reference VICReg loss
+of 26.90. At the proposed weight 10, chance-level InfoNCE would be 2.1 times
+that, outside the tested range. **Weight 3 gives 0.62**, so we changed the
+weight from 10 to 3 before the full run. The trainer now prints both
+ratios on the first batch.
 
 **Readouts.** The evaluation harness probes the spatial mean of 16-frame
 clips, as for every reference JEPA run. For the reported number, a
@@ -124,7 +133,7 @@ so readout changes appear in both rows.
 | Configuration | Question | Compare with | Pooled terms | InfoNCE weight | Persistence weight | Seed |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | `pooled-b64` | Baseline, existing checkpoints | — | yes | 0 | 0 | 1, 2 |
-| [`contrastive-b64`](../../configs/e008/contrastive-b64-seed1.yaml) | Do the run-level terms lower ζ error? | `pooled-b64` | yes | 10 | 0.2 | 1 |
+| [`contrastive-b64`](../../configs/e008/contrastive-b64-seed1.yaml) | Do the run-level terms lower ζ error? | `pooled-b64` | yes | 3 | 0.2 | 1 |
 
 Each configuration is read four ways: window of 16 or 32 frames, spatial
 mean or mean and spread. Compare the two configurations at the same
@@ -162,6 +171,21 @@ baseline, plus about 30 minutes per export.
   statistics, the queues, InfoNCE, the trainer's loss (the reference VICReg
   loss plus both terms, with gradients reaching the encoder and projector)
   and the export's windows against the scorer's reference.
+
+### Smoke run
+
+Three Slurm smoke jobs on one A100, 40 micro-batches each, without W&B,
+uploads or evaluation:
+
+| Slurm job | Commit | Outcome |
+| --- | --- | --- |
+| 81932 | `dd50aaf` | Failed in 37 s: `train.steps` needed a `+` prefix as a new key. Fixed in `a3d6313`. |
+| 81949 | `a3d6313` | Failed: the extra loss names were registered before the harness created its tracker. Fixed in `d34026e`, with a regression test. |
+| — | `d34026e` | Completed: training, validation and checkpoint saving ran without errors. |
+
+First-batch terms of the completed run, at InfoNCE weight 10: reference
+VICReg 26.90, weighted InfoNCE 13.77, weighted persistence 38.84, weighted
+pooled terms 625.07, total 704.58.
 
 ### Runs
 
