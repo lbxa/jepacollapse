@@ -13,6 +13,7 @@ Settings come from the run's YAML file and are parsed once into frozen dataclass
 """
 
 import argparse
+import math
 import random
 from dataclasses import dataclass, fields
 from math import ceil
@@ -158,11 +159,14 @@ class ContrastiveJepaTrainer(JepaTrainer):
         loss_dict.update(pooled)
         loss_dict.update(run_level)
         if torch.is_grad_enabled() and not getattr(self, "reported_first_terms", False):
-            self.report_terms(reference_loss, loss_dict)
+            self.report_terms(reference_loss, loss_dict, len(batch["context"]))
         return prediction, loss_dict
 
-    def report_terms(self, reference_loss: torch.Tensor, loss_dict: dict) -> None:
-        """Print each term's share of the first training loss, to check the InfoNCE weight before a full run."""
+    def report_terms(self, reference_loss: torch.Tensor, loss_dict: dict, batch_size: int) -> None:
+        """Print each term's share of the first training loss, to check the InfoNCE weight before a full run.
+
+        On the first batch the queue is empty, so InfoNCE starts near ln(batch size). Once the queue fills, its
+        chance level is ln(batch size + queue), so the last line reports the ratio at that level as well."""
         self.reported_first_terms = True
         total = loss_dict["loss"].item()
         weighted = {
@@ -173,8 +177,11 @@ class ContrastiveJepaTrainer(JepaTrainer):
         weighted["pooled terms (weighted)"] = total - sum(weighted.values())
         for name, value in weighted.items():
             print(f"first batch: {name} {value:.4f} ({value / total:.1%} of {total:.4f})", flush=True)
-        ratio = weighted["InfoNCE (weighted)"] / weighted["reference VICReg"]
-        print(f"first batch: weighted InfoNCE / reference VICReg = {ratio:.2f} (E008 targets 0.1 to 0.5)", flush=True)
+        run_level = self.settings.run_level
+        chance = run_level.weight * math.log(batch_size + run_level.queue) / weighted["reference VICReg"]
+        print(f"first batch: weighted InfoNCE / reference VICReg = "
+              f"{weighted['InfoNCE (weighted)'] / weighted['reference VICReg']:.2f} now, "
+              f"{chance:.2f} at chance level with a full queue (E008 aims for about 0.6)", flush=True)
 
 
 def main() -> None:
