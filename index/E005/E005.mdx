@@ -140,10 +140,17 @@ principal component scores matched the original archives exactly.
 
 ### Untrained baseline
 
-We fit the same probes to the frozen encoder before its first optimizer
-update and after 2,188 updates. Each arrow runs **from untrained to trained**.
-The last column gives the change in the mean of both probes. Negative
-values indicate better recovery. [Full scores and differences](./untrained.tsv)
+**On all three seeds, training 3/3 raised linear MSE and lowered kNN
+MSE.** The kNN gain was large enough to lower the mean error on every
+seed. [Figure 4](#did-the-linear-loss-extend-beyond-33) shows how often
+this pattern held across the 18 distinct architecture runs.
+
+![For 3/3, linear MSE rose by 0.0520, 0.2204 and 0.1742 on seeds 0, 1 and 2. Mean MSE fell by 0.1457, 0.1353 and 0.1422.](./untrained.png)
+
+We froze the encoder at initialization and again at update 2,188 to fit
+the same probes. Points left of zero indicate lower validation MSE after
+training. The table shows both scores in order from untrained to trained.
+[PDF](./untrained.pdf) · [Full scores and differences](./untrained.tsv)
 
 | Seed | Model | Linear MSE | kNN MSE | Δ mean MSE |
 | ---: | --- | ---: | ---: | ---: |
@@ -299,10 +306,12 @@ because successive latent states changed so little.
 [PDF](./overview.pdf) · [E001](../E001/untrained.tsv) · [E004](../E004/untrained.tsv) · [E005](./untrained.tsv)
 
 Each marker shows trained minus untrained validation MSE. Left of zero
-means training helped. We counted shared run IDs once and excluded
-E003's repeated systems trials. These counts describe the 18 architecture
-runs across three seeds. Several runs share an initialization or training
-data order, so the counts cannot estimate the chance of a gain on a new seed.
+means training helped. Of the 13 two-level runs, **nine improved kNN
+recovery and seven reduced mean MSE**. We counted the four runs shared
+with E005 once each. We excluded E002's timing trials and E003's repeated
+systems trials. Several of the 18 architecture runs share an initialization
+or training data order, so the counts cannot estimate the chance of a
+gain on a new seed.
 
 | Runs beating their own baseline | Linear | kNN | Mean |
 | --- | ---: | ---: | ---: |
@@ -393,8 +402,9 @@ grep -h '^{"run_id"' /scratch/"$USER"/slurm-e005-probes-"${array%%;*}"_*.out > i
 ```
 
 To reproduce the paired differences, ranges and figures from the saved
-tables, run the [analysis](./analyze.py) and [cross-experiment comparison](./overview.py)
-from the repository root. The [baseline procedure](../E004/E004.mdx#reproduce-the-untrained-baselines)
+tables, run the [analysis](./analyze.py) and [plot script](./overview.py)
+from the repository root. The second command rebuilds the baseline charts
+for E001–E005 and Figure 4. The [baseline procedure](../E004/E004.mdx#reproduce-the-untrained-baselines)
 builds the matched tables, including the two reconstructed seed-0 values.
 
 ```bash

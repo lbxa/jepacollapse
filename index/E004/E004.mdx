@@ -180,23 +180,28 @@ stores the full update traces under
 
 ### Untrained baseline
 
-We fit linear and kNN probes to each saved seed-1 encoder before training.
-The arrows show validation MSE at initialization and update 2,188.
-The last column gives trained minus untrained mean MSE across probes.
-[Paired scores, settings and diagnostics](./untrained.tsv)
+**All six seed-1 models improved on kNN and lost accuracy on the linear
+probe.** The 3/3 model had both the largest kNN gain (−0.4910 MSE) and
+the largest linear loss (+0.2204 MSE).
+
+![Five of six models reduced mean MSE from their saved starting weights. Only 11/6 finished above its untrained mean.](./untrained.png)
+
+Each point shows validation MSE at update 2,188 minus the score from
+the same encoder's saved initial weights. Left of zero means training
+helped. The table gives both scores in order from untrained to trained.
+[PDF](./untrained.pdf) · [Paired scores, settings and diagnostics](./untrained.tsv)
 
 | Model | Linear MSE | kNN MSE | Δ mean MSE |
 | --- | ---: | ---: | ---: |
 | Single 3 | 0.5915 → 0.6324 | 1.5212 → 1.4456 | −0.0174 |
+| Single 11 | 0.5915 → 0.6715 | 1.5212 → 1.3893 | −0.0259 |
 | 3/3 | 0.4529 → 0.6734 | 1.5911 → 1.1001 | −0.1353 |
 | 3/6 | 0.4529 → 0.5717 | 1.5911 → 1.3786 | −0.0469 |
-| Single 11 | 0.5915 → 0.6715 | 1.5212 → 1.3893 | −0.0259 |
 | 11/3 | 0.5284 → 0.5594 | 1.5912 → 1.3264 | −0.1169 |
 | 11/6 | 0.5284 → 0.6875 | 1.5912 → 1.4491 | +0.0085 |
 
 Five models improved their mean error. For 11/6 the increase in linear
-MSE (+0.1591) exceeded the kNN reduction (−0.1421). For 3/3, the largest
-linear loss (+0.2204) came with the largest kNN gain (−0.4910).
+MSE (+0.1591) exceeded the kNN reduction (−0.1421).
 
 All six runs completed 2,188 updates. The [audit](./audit.py) matched
 the training revision, window order and learning rates across runs, and
@@ -411,9 +416,14 @@ From the repository root, [baselines.py](./baselines.py) checks the saved
 jobs, matches runs and writes each experiment's `untrained.tsv`. Columns
 without a prefix describe step zero. Each `delta_` is the trained score
 minus the untrained score. E002 has no trained endpoint.
+The [plot script](../E005/overview.py) reads those tables and writes
+`untrained.pdf` and `untrained.png` in each experiment folder. It also
+rebuilds the [18-run comparison](../E005/overview.pdf) in E005, counting
+each shared architecture run once.
 
 ```bash
 python index/E004/baselines.py
+uv run --locked --isolated --only-group pca python -m index.E005.overview
 ```
 
 To repeat the measurements on Burst, use a clean checkout with the

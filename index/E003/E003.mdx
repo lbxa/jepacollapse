@@ -134,6 +134,13 @@ of the six runs beat their starting mean MSE. Turning off activation
 checkpointing with four workers lowered mean MSE by 0.0478 from
 initialization. Its linear error still rose by 0.1821.
 
+![Across six 11/6 trials, linear MSE increased and kNN MSE decreased. Both serial runs and the four-worker run with checkpointing off improved their mean MSE.](./untrained.png)
+
+Each square shows validation MSE at update 2,188 minus the score at
+initialization. Left of zero means training helped. The Dec 15
+four-worker run finished just above zero on mean MSE (+0.0007).
+[PDF](./untrained.pdf) · [Paired measurements](./untrained.tsv)
+
 We [reconstructed seed 0 on Burst](../E004/E004.mdx#reproduce-the-untrained-baselines)
 because the original runs kept only the final checkpoint. The 11/6
 model starts with identical weights across both chunk sizes. We scored
@@ -150,9 +157,8 @@ in the four-worker pair.
 | Dec 16 · Chunk 32 | 0.4030 → 0.7386 | 1.5268 → 1.4065 | +0.1077 |
 | Dec 16 · Checkpointing off | 0.4030 → 0.5851 | 1.5264 → 1.2488 | −0.0478 |
 
-The [paired measurements](./untrained.tsv) use trained minus untrained
-MSE. These retrospective evaluations are separate from the timing
-measurements. All six runs share one seed.
+These retrospective evaluations are separate from the timing measurements.
+All six runs share one seed.
 
 ## Motivation
 
@@ -368,6 +374,13 @@ test whether the speedup and the split between linear and kNN error repeat
 across seeds with four workers and activation checkpointing on.
 
 ## Reproduction instructions
+
+To rebuild the untrained baseline charts for E001–E005 from the saved
+scores, run this command from the repository root.
+
+```bash
+uv run --locked --isolated --only-group pca python -m index.E005.overview
+```
 
 Use the [Burst setup](../../README.md#setup) and the
 [Slurm launcher](../../scripts/active_matter/run_hjepa_e003.sh) added

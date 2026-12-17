@@ -110,12 +110,18 @@ the same names. See [Evidence](#evidence) for the original training revision.
 two-level models finished worse.** Six of ten models improved kNN
 recovery and five improved the mean of the two probes.
 
+![At seed 0, the two single-level runs lie left of zero for both probes. Of the eight two-level runs, 3/3 had the largest drop in kNN MSE.](./untrained.png)
+
+Each point shows the change in validation MSE from initialization to
+update 2,188 for one model. Points left of zero indicate better recovery.
+For 3/3, the drop in kNN MSE (−0.3434) outweighed the rise in linear
+MSE (+0.0520). [PDF](./untrained.pdf) · [All scores and differences](./untrained.tsv)
+
 The original runs retained only their final weights. On Burst A100s,
 we reconstructed each initialization from its configuration and seed 0,
-then fit the same validation probes on the same windows. The original
-weights at step zero are unavailable for a direct check.
-[A100 evidence and method](../E004/E004.mdx#reproduce-the-untrained-baselines) ·
-[All scores and differences](./untrained.tsv)
+then fit the same validation probes on the same windows. We could not
+check the reconstruction against the original step-zero weights.
+[A100 evidence and figure code](../E004/E004.mdx#reproduce-the-untrained-baselines)
 
 | Model | Linear MSE, untrained → trained | kNN MSE, untrained → trained | Δ mean MSE |
 | --- | ---: | ---: | ---: |
@@ -282,14 +288,16 @@ variation before scaling. Keep the test split reserved for final selection.
 From the repository root, run [plot.py](./plot.py) for Figures 1–3 and
 [pca.py](../E004/pca.py) for Figures 4–5. Both use local TSVs and write
 vector PDFs with embedded fonts and 600 dpi PNGs beside this entry.
-All five figures are 180 mm wide. The separate stride and depth exports
+All figures are 180 mm wide. The separate stride and depth exports
 use the same scale as Figure 3. No training data or W&B access is needed.
 
 ```bash
 uv run --locked --isolated --only-group pca python index/E001/plot.py
 uv run --locked --isolated --only-group pca python index/E004/pca.py --output-dir index/E001
+uv run --locked --isolated --only-group pca python -m index.E005.overview
 ```
 
+The third command rebuilds the untrained baseline charts for E001–E005.
 Append `--explore final` or `--explore l1` to the second command to rotate
 the six panels together. The [archive instructions](../E004/E004.mdx#inspect-the-e001-projections)
 describe how to recover the coordinates from the original runs.

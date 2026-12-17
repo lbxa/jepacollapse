@@ -117,12 +117,17 @@ the benchmark checkout.
 ### Untrained baseline
 
 The FP32 11/6 control started at **0.4030 linear MSE and 1.5264 kNN MSE**
-on validation. We [reconstructed seed 0 on an A100](../E004/E004.mdx#reproduce-the-untrained-baselines)
-after the timing study. The [two chunk sizes](./untrained.tsv) have
-separate measurements. Each figure gives the chunk-8 control scores
-below the timing axes. The 40-update trials ended without measuring
-trained probe scores. [E003](../E003/E003.mdx#untrained-baseline)
+on validation. After the timing study, we [reconstructed seed 0 on an A100](../E004/E004.mdx#reproduce-the-untrained-baselines)
+and scored the same initial weights with both chunk sizes.
+
+![Step-zero linear MSE was 0.403021 for chunk 8 and 0.403029 for chunk 32. The corresponding kNN scores were 1.526403 and 1.526767.](./untrained.png)
+
+The chart shows absolute validation MSE at step zero. The 40-update
+trials measured time and memory only. [E003](../E003/E003.mdx#untrained-baseline)
 compares the same architecture with its starting point after two epochs.
+[PDF](./untrained.pdf) · [Scores for both chunk sizes](./untrained.tsv)
+
+### Update time by worker count
 
 ![With four workers, batch wait fell from 5.01 s to 0.064 s per update. Forward and backward times changed by less than 0.04 s each. Four and six workers both took 2.27 s per update on the second A100.](./throughput.png)
 
@@ -326,13 +331,14 @@ training runs.
 
 ### Regenerate the figures
 
-From the repository root, use the locked Matplotlib environment to read
-[results.tsv](./results.tsv) and render both figures in this directory.
-The command writes vector PDF and SVG files and 600 dpi PNGs. It needs
-neither the training data nor a GPU.
+From the repository root, the first command renders the timing figures
+from [results.tsv](./results.tsv) as PDF, SVG and 600 dpi PNG files.
+The second renders the untrained baseline charts for E001–E005 as PDF
+and 600 dpi PNG files. Both use saved measurements and run on CPU.
 
 ```bash
 uv run --locked --isolated --group pca python -m index.E002.perf --plot
+uv run --locked --isolated --only-group pca python -m index.E005.overview
 ```
 
 ### Check a comparison offline

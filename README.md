@@ -515,6 +515,13 @@ the constant predictor that always returns the training mean. See the
 [18-run comparison](index/E005/overview.pdf) and the
 [per-seed probe histories](index/E005/probe_history.pdf).
 
+The baseline charts show each run's change in validation MSE for the
+[architecture screen](index/E001/untrained.pdf), [training optimizations](index/E003/untrained.pdf),
+[context sweep](index/E004/untrained.pdf) and [three-seed depth comparison](index/E005/untrained.pdf).
+The [timing study](index/E002/untrained.pdf) has only step-zero scores.
+[Rebuild the five charts](index/E004/E004.mdx#reproduce-the-untrained-baselines)
+from the archived A100 measurements.
+
 Intervals count optimizer updates across epoch boundaries. One gradient
 accumulation cycle counts as one update.
 
