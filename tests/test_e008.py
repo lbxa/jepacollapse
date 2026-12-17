@@ -1,0 +1,169 @@
+"""E008: clip-level and run-level anti-collapse terms, the contrastive trainer's loss and the readout export."""
+
+import unittest
+from pathlib import Path
+
+import numpy as np
+import torch
+from omegaconf import OmegaConf
+
+from eval.readouts import encode_split, readouts
+from physics_jepa.model import get_model_and_loss_cnn
+from physics_jepa.train_contrastive import (ContrastiveJepaTrainer, RunLevelProjector, parse_settings)
+from physics_jepa.utils.hydra import compose
+from regularizers.run_level import (ClipQueue, PooledQueueTerms, RunLevelTerms, info_nce, spatial_stats,
+                                    std_cov_terms)
+
+CONFIG = Path(__file__).resolve().parents[1] / "configs" / "e008" / "contrastive-b64-seed1.yaml"
+
+
+class ClipStatisticsTest(unittest.TestCase):
+    def test_spatial_stats_are_channel_mean_then_std(self):
+        maps = torch.randn(3, 5, 4, 4)
+        stats = spatial_stats(maps)
+        self.assertEqual(stats.shape, (3, 10))
+        torch.testing.assert_close(stats[:, :5], maps.flatten(2).mean(-1))
+        torch.testing.assert_close(stats[:, 5:], maps.flatten(2).std(-1, unbiased=False))
+
+    def test_queue_keeps_newest_rows_without_gradient(self):
+        queue = ClipQueue(3)
+        first, second = torch.ones(2, 4, requires_grad=True), 2 * torch.ones(2, 4, requires_grad=True)
+        queue.push(first)
+        queue.push(second)
+        self.assertEqual(queue.values.shape, (3, 4))
+        self.assertFalse(queue.values.requires_grad)
+        torch.testing.assert_close(queue.values[:, 0], torch.tensor([2.0, 2.0, 1.0]))
+
+
+class PooledTermsTest(unittest.TestCase):
+    def test_identical_clips_are_penalised_even_with_a_strong_spatial_pattern(self):
+        # Every clip has the same map: positions vary, clip means do not. Per-position VICReg passes this; the pooled
+        # variance hinge is at its maximum (std 0.01 from the epsilon, so relu(1 - 0.01) / 2 ≈ 0.495 per stream).
+        pattern = 3 * torch.randn(1, 8, 6, 6)
+        maps = pattern.repeat(32, 1, 1, 1)
+        terms = PooledQueueTerms(std_weight=40, cov_weight=2, queue_size=0, accum_steps=1)
+        out = terms(maps, maps)
+        self.assertAlmostEqual(out["pooled_std_loss"].item(), 2 * 0.495, places=3)
+
+    def test_queue_grows_only_in_training_and_scales_with_accumulation(self):
+        maps = torch.randn(4, 8, 6, 6)
+        with torch.no_grad():
+            validation = PooledQueueTerms(40, 2, queue_size=60, accum_steps=16)
+            validation(maps, maps)
+        self.assertIsNone(validation.queues["pred"].values)
+        one, sixteen = PooledQueueTerms(40, 2, 60, 1), PooledQueueTerms(40, 2, 60, 16)
+        torch.testing.assert_close(sixteen(maps, maps)["total"], 16 * one(maps, maps)["total"])
+        self.assertEqual(sixteen.queues["target"].values.shape, (4, 8))
+
+
+class RunLevelTermsTest(unittest.TestCase):
+    def test_info_nce_prefers_matching_pairs(self):
+        torch.manual_seed(0)
+        keys = torch.randn(8, 16)
+        matched = info_nce(keys + 0.01 * torch.randn(8, 16), keys, None, temperature=0.1)
+        shuffled = info_nce(keys[torch.randperm(8)], keys, None, temperature=0.1)
+        self.assertLess(matched.item(), 0.05)
+        self.assertGreater(shuffled.item(), 1.0)
+
+    def test_queued_negatives_raise_the_loss(self):
+        torch.manual_seed(0)
+        queries = torch.randn(4, 16)
+        keys = queries + 0.5 * torch.randn(4, 16)
+        alone = info_nce(queries, keys, None, 0.1)
+        crowded = info_nce(queries, keys, torch.cat([keys, queries]) + 0.2 * torch.randn(8, 16), 0.1)
+        self.assertGreater(crowded.item(), alone.item())
+
+    def test_total_is_weighted_sum_and_queues_follow_gradient_mode(self):
+        context, target = torch.randn(4, 16), torch.randn(4, 16)
+        terms = RunLevelTerms(contrastive_weight=10, temperature=0.1, queue_size=256, persistence_weight=0.2,
+                              accum_steps=16)
+        with torch.no_grad():
+            out = terms(context, target)
+        self.assertIsNone(terms.queues["target"].values)
+        torch.testing.assert_close(out["total"], 10 * out["infonce_loss"] + 0.2 * out["persistence_loss"])
+        terms(context.requires_grad_(), target)
+        self.assertEqual(terms.queues["context"].values.shape, (4, 16))
+
+
+class SettingsTest(unittest.TestCase):
+    def test_run_file_parses(self):
+        settings = parse_settings(compose(str(CONFIG)))
+        self.assertEqual(settings.seed, 1)
+        self.assertEqual((settings.pooled.std_weight, settings.pooled.queue), (40.0, 60))
+        self.assertEqual((settings.run_level.weight, settings.run_level.queue), (10.0, 256))
+
+    def test_malformed_blocks_are_rejected(self):
+        for change in ({"run_level": {"weight": 10}}, {"pooled": {"std_weight": True, "cov_weight": 2, "queue": 60}},
+                       {"pooled": {"std_weight": 40, "cov_weight": -2, "queue": 60}},
+                       {"pooled": {"std_weight": 40, "cov_weight": 2, "queue": 60.5}}, {"train": {"seed": None}}):
+            cfg = compose(str(CONFIG))
+            OmegaConf.set_struct(cfg, False)
+            for block, values in change.items():
+                cfg[block] = OmegaConf.merge(cfg[block], values) if block == "train" else values
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                parse_settings(cfg)
+
+
+class TrainerLossTest(unittest.TestCase):
+    def test_loss_is_reference_vicreg_plus_both_terms(self):
+        torch.manual_seed(0)
+        encoder, predictor, loss_fn = get_model_and_loss_cnn([4, 8, 8, 16, 16], [1, 1, 1, 1, 1], 16, in_chans=11,
+                                                             sim_coeff=2, std_coeff=40, cov_coeff=2)
+        projector = RunLevelProjector(32, 64, 32)
+        trainer = object.__new__(ContrastiveJepaTrainer)  # only pred_fn's state; no data, GPU or tracking
+        trainer.settings = parse_settings(compose(str(CONFIG)))
+        trainer.pooled_terms = PooledQueueTerms(40, 2, 60, 16)
+        trainer.run_level_terms = RunLevelTerms(10, 0.1, 256, 0.2, 16)
+        batch = {"context": torch.randn(2, 11, 16, 32, 32), "target": torch.randn(2, 11, 16, 32, 32)}
+
+        torch.manual_seed(1)  # the reference loss shuffles rows; the same seed replays its draw below
+        prediction, loss = trainer.pred_fn(batch, [encoder, predictor, projector], loss_fn)
+        torch.manual_seed(1)
+        with torch.no_grad():
+            context_map, target_map = encoder(batch["context"]), encoder(batch["target"])
+            reference = loss_fn(predictor(context_map).unsqueeze(2), target_map.unsqueeze(2))["loss"]
+        pooled = 16 * (40 * loss["pooled_std_loss"] + 2 * loss["pooled_cov_loss"])
+        run_level = 10 * loss["infonce_loss"] + 0.2 * loss["persistence_loss"]
+        torch.testing.assert_close(loss["loss"].detach(), reference + pooled + run_level)
+
+        loss["loss"].backward()
+        self.assertTrue(all(p.grad is not None for p in projector.parameters()))
+        self.assertTrue(all(p.grad is not None for p in encoder.parameters()))
+        self.assertEqual(prediction.shape, context_map.shape)
+        self.assertEqual(trainer.run_level_terms.queues["target"].values.shape, (2, 32))
+
+
+class ReadoutExportTest(unittest.TestCase):
+    class Dataset(torch.utils.data.Dataset):
+        """Two trajectories of 81 frames; each item a 16-frame context and the next 16 frames."""
+
+        def __init__(self):
+            self.index = [(name, 0, t0) for name in ("a.hdf5", "b.hdf5") for t0 in range(81 - 32 + 1)]
+
+        def __len__(self):
+            return len(self.index)
+
+        def __getitem__(self, i):
+            generator = torch.Generator().manual_seed(i)
+            return {"context": torch.randn(11, 16, 8, 8, generator=generator),
+                    "target": torch.randn(11, 16, 8, 8, generator=generator)}
+
+    def test_windows_match_the_scorer_and_long_windows_average_both_clips(self):
+        dataset = self.Dataset()
+        windows_32 = {f"{name}:0:{t0}" for name in ("a.hdf5", "b.hdf5") for t0 in range(81 - 64 + 1)}
+        encoder = torch.nn.Conv3d(11, 4, 1).eval()
+        encode = lambda clip: encoder(clip).mean(2)
+        out = encode_split(encode, dataset, windows_32, torch.device("cpu"), batch_size=7, workers=0)
+        self.assertEqual(len(out["ids_16"]), 100)
+        self.assertEqual(set(out["ids_32"]), windows_32)
+        self.assertEqual(out[(16, "stats")].shape, (100, 8))
+        row_16, row_32 = out["ids_16"].index("b.hdf5:0:5"), out["ids_32"].index("b.hdf5:0:5")
+        item = dataset[row_16]
+        with torch.no_grad():
+            first, second = readouts(encode(item["context"][None])), readouts(encode(item["target"][None]))
+        np.testing.assert_allclose(out[(32, "stats")][row_32], ((first["stats"] + second["stats"]) / 2)[0].numpy(),
+                                   atol=1e-5)
+
+
+if __name__ == "__main__":
+    unittest.main()
