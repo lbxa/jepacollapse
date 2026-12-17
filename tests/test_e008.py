@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from omegaconf import OmegaConf
 
-from eval.readouts import encode_split, readouts
+from eval.readouts import encode_split, load_encoder, readouts
 from physics_jepa.model import get_model_and_loss_cnn
 from physics_jepa.train import Trainer
 from physics_jepa.train_contrastive import LOGGED_TERMS, ContrastiveJepaTrainer, RunLevelProjector, parse_settings
@@ -196,6 +196,25 @@ class ReadoutExportTest(unittest.TestCase):
         np.testing.assert_allclose(out[(32, "stats")][row_32], ((first["stats"] + second["stats"]) / 2)[0].numpy(),
                                    atol=1e-5)
 
+
+    def test_loads_every_checkpoint_format(self):
+        torch.manual_seed(0)
+        config = {"dataset": {"num_frames": 16, "num_chans": 11},
+                  "model": {"dims": [4, 8, 8, 16, 16], "num_res_blocks": [1, 1, 1, 1, 1]}}
+        encoder, _, _ = get_model_and_loss_cnn(config["model"]["dims"], config["model"]["num_res_blocks"], 16, in_chans=11)
+        root = Path(self.enterContext(TemporaryDirectory()))
+        snapshot, epochs = root / "snapshot", root / "run"
+        snapshot.mkdir(), epochs.mkdir()
+        for folder, name in ((snapshot, "ConvEncoder.pth"), (epochs, "ConvEncoder_1.pth")):
+            torch.save(encoder.state_dict(), folder / name)
+            OmegaConf.save(OmegaConf.create(config), folder / "config.yaml")
+        torch.save({"models": [encoder.state_dict()], "config": config}, root / "restart.pt")
+        clip = torch.randn(1, 11, 16, 32, 32)
+        with torch.no_grad():
+            expected = encoder(clip)
+            for checkpoint in (snapshot, epochs / "ConvEncoder_1.pth", root / "restart.pt"):
+                loaded, _ = load_encoder(checkpoint, torch.device("cpu"))
+                torch.testing.assert_close(loaded(clip), expected, msg=str(checkpoint))
 
 if __name__ == "__main__":
     unittest.main()

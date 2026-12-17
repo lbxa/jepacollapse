@@ -15,8 +15,11 @@ reference, so every file passes its checks.
     python -m eval.score <folder>/*.npz                 # validation; choose one file
     python -m eval.score --test <folder>/<chosen>.npz   # test once, for the chosen file only
 
-<checkpoint> is either a folder holding ConvEncoder.pth and config.yaml (a harness snapshot) or a restart.pt from
-the earlier repository's trainer.
+<checkpoint> is one of:
+    a folder holding ConvEncoder.pth and config.yaml (a harness snapshot);
+    a ConvEncoder_<n>.pth saved by the trainer every save_every epochs, with config.yaml beside it
+    (n counts from zero, so ConvEncoder_1.pth holds the weights after epoch 2);
+    a restart.pt from the earlier repository's trainer.
 """
 
 import argparse
@@ -39,9 +42,10 @@ SPLITS = {"train": "train", "val": "valid", "test": "test"}  # scorer split -> d
 
 
 def load_encoder(checkpoint: Path, device: torch.device) -> tuple[torch.nn.Module, dict]:
-    if checkpoint.is_dir():
-        weights = torch.load(checkpoint / "ConvEncoder.pth", map_location="cpu", weights_only=True)
-        config = OmegaConf.to_container(OmegaConf.load(checkpoint / "config.yaml"), resolve=True)
+    if checkpoint.is_dir() or checkpoint.name.startswith("ConvEncoder_"):
+        weights_file = checkpoint / "ConvEncoder.pth" if checkpoint.is_dir() else checkpoint
+        weights = torch.load(weights_file, map_location="cpu", weights_only=True)
+        config = OmegaConf.to_container(OmegaConf.load(weights_file.parent / "config.yaml"), resolve=True)
     else:
         state = torch.load(checkpoint, map_location="cpu", weights_only=True)
         weights, config = state["models"][0], state["config"]
