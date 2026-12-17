@@ -187,8 +187,12 @@ baseline, plus about 30 minutes per export.
 
 ### Smoke run
 
-Three Slurm smoke jobs on one A100, 40 micro-batches each, without W&B,
-uploads or evaluation:
+Three Slurm smoke jobs on one A100, without W&B, uploads or evaluation.
+They requested 40 training and 5 validation micro-batches through
+`train.steps` and `train.val_steps`. The reference loop stops after batch
+`steps + 1` and validation after its first batch, so they ran 42 and 1.
+Smoke runs now use a `smoke` block that bounds the loaders to exactly 40
+and 5, with a test that counts the batches (`20fa44c`).
 
 | Slurm job | Commit | Outcome |
 | --- | --- | --- |
@@ -199,6 +203,15 @@ uploads or evaluation:
 First-batch terms of the completed run, at InfoNCE weight 10: reference
 VICReg 26.90, weighted InfoNCE 13.77, weighted persistence 38.84, weighted
 pooled terms 625.07, total 704.58.
+
+Review of PR #4 found that the persistence term averaged the two variance
+hinges after `std_cov_terms` had already halved each one, so its variance
+coefficient was 12.5, not 25. Almost all of the weighted persistence above
+is that hinge, so with the fix it is about 77 and the first-batch total
+about 743. Fixed in `2550dbf`, with a test against
+`regularizers.vicreg.VICReg(25, 25, 1)`. Runs started before that commit
+are not E008 runs and are not reported. A new smoke run is needed before
+the full runs.
 
 ### Runs
 
@@ -228,7 +241,7 @@ Run from the repository root after [setup](../../README.md#setup).
 
 ```bash
 bash scripts/active_matter/run_e008.sh --check   # parse the run file
-bash scripts/active_matter/run_e008.sh --smoke   # 40 micro-batches in a GPU session, no tracking or uploads
+bash scripts/active_matter/run_e008.sh --smoke   # 40 training and 5 validation micro-batches, no tracking or uploads
 bash scripts/active_matter/run_e008.sh --submit  # full run on one A100 through Slurm
 ```
 
