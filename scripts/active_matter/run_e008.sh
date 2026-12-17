@@ -1,8 +1,9 @@
 #!/bin/bash
 # E008: reference JEPA with run-level contrastive terms, one A100.
 #   --check  [RUN_FILE]         parse the run file and print its settings (no data, GPU or credentials)
-#   --smoke  [RUN_FILE]         40 micro-batches (3 optimizer updates) in the current GPU session, without W&B,
-#                               uploads or evaluation. Prints each loss term's share of the first loss.
+#   --smoke  [RUN_FILE]         40 training and 5 validation micro-batches (3 optimizer updates) in the current
+#                               GPU session, without W&B, uploads or evaluation. Prints each loss term's share of
+#                               the first loss.
 #   --submit [RUN_FILE] [TIME]  submit a full run to Slurm with time limit TIME (default 08:00:00).
 #                               Commit the code and run file first.
 # RUN_FILE defaults to the five-epoch seed-1 run.
@@ -42,7 +43,7 @@ case "$action" in
         python -c "from physics_jepa.utils.hydra import compose; from physics_jepa.train_contrastive import parse_settings; print(parse_settings(compose('$config')))" ;;
     --smoke)
         python -m eval.environment
-        python -m physics_jepa.train_contrastive "$config" train.num_epochs=1 +train.steps=40 +train.val_steps=5 \
+        python -m physics_jepa.train_contrastive "$config" train.num_epochs=1 +smoke.train_batches=40 +smoke.val_batches=5 \
             train.wandb=false +embeddings_bucket=null results_path=null out_path=agent_space/e008-smoke ;;
     --submit)
         python -m eval.environment

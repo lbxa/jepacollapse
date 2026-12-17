@@ -16,6 +16,7 @@ import argparse
 import math
 import random
 from dataclasses import dataclass, fields
+from itertools import islice
 from math import ceil
 
 import numpy as np
@@ -53,10 +54,17 @@ class RunLevelSettings:
 
 
 @dataclass(frozen=True)
+class SmokeSettings:
+    train_batches: int
+    val_batches: int
+
+
+@dataclass(frozen=True)
 class ContrastiveSettings:
     seed: int
     pooled: PooledSettings
     run_level: RunLevelSettings
+    smoke: SmokeSettings | None = None
 
 
 def _parse_block(node, kind: type, name: str):
@@ -87,7 +95,12 @@ def parse_settings(cfg: DictConfig) -> ContrastiveSettings:
     run_level = _parse_block(cfg.get("run_level"), RunLevelSettings, "run_level")
     if run_level.temperature == 0 or run_level.projector_hidden == 0 or run_level.projector_dim == 0:
         raise ValueError("run_level.temperature, projector_hidden and projector_dim must be positive.")
-    return ContrastiveSettings(seed, _parse_block(cfg.get("pooled"), PooledSettings, "pooled"), run_level)
+    smoke = None
+    if cfg.get("smoke") is not None:
+        smoke = _parse_block(cfg.smoke, SmokeSettings, "smoke")
+        if smoke.train_batches == 0 or smoke.val_batches == 0:
+            raise ValueError("smoke.train_batches and smoke.val_batches must be positive.")
+    return ContrastiveSettings(seed, _parse_block(cfg.get("pooled"), PooledSettings, "pooled"), run_level, smoke)
 
 
 def seed_everything(seed: int) -> None:
@@ -95,6 +108,27 @@ def seed_everything(seed: int) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
+
+
+class FirstBatches:
+    """The first ``count`` batches of a data loader, with the len() and .dataset the reference trainer reads.
+
+    A smoke run bounds the loaders here rather than through train.steps and train.val_steps: the reference loop
+    stops after batch steps + 1 and validation stops after its first batch, so those keys run 42 and 1 batches when
+    40 and 5 are requested."""
+
+    def __init__(self, loader, count: int):
+        self.loader, self.count = loader, min(count, len(loader))
+
+    @property
+    def dataset(self):
+        return self.loader.dataset
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __iter__(self):
+        return islice(iter(self.loader), self.count)
 
 
 class RunLevelProjector(nn.Module):
@@ -116,6 +150,9 @@ class ContrastiveJepaTrainer(JepaTrainer):
         if self.world_size != 1:
             raise ValueError("The clip queues live in one process. Train E008 on a single GPU.")
         self.settings = settings
+        if settings.smoke is not None:
+            self.train_loader = FirstBatches(self.train_loader, settings.smoke.train_batches)
+            self.val_loader = FirstBatches(self.val_loader, settings.smoke.val_batches)
         accum_steps = self.set_up_gradient_accumulation()
         pooled, run_level = settings.pooled, settings.run_level
         self.pooled_terms = PooledQueueTerms(pooled.std_weight, pooled.cov_weight, pooled.queue, accum_steps)

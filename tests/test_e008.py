@@ -13,7 +13,9 @@ from omegaconf import OmegaConf
 from eval.readouts import encode_split, load_encoder, readouts
 from physics_jepa.model import get_model_and_loss_cnn
 from physics_jepa.train import Trainer
-from physics_jepa.train_contrastive import LOGGED_TERMS, ContrastiveJepaTrainer, RunLevelProjector, parse_settings
+from physics_jepa.train_jepa import JepaTrainer
+from physics_jepa.train_contrastive import (LOGGED_TERMS, ContrastiveJepaTrainer, RunLevelProjector,
+                                           parse_settings)
 from physics_jepa.utils.hydra import compose
 from regularizers.vicreg import VICReg
 from regularizers.run_level import (ClipQueue, PooledQueueTerms, RunLevelTerms, info_nce, spatial_stats,
@@ -113,7 +115,8 @@ class SettingsTest(unittest.TestCase):
     def test_malformed_blocks_are_rejected(self):
         for change in ({"run_level": {"weight": 10}}, {"pooled": {"std_weight": True, "cov_weight": 2, "queue": 60}},
                        {"pooled": {"std_weight": 40, "cov_weight": -2, "queue": 60}},
-                       {"pooled": {"std_weight": 40, "cov_weight": 2, "queue": 60.5}}, {"train": {"seed": None}}):
+                       {"pooled": {"std_weight": 40, "cov_weight": 2, "queue": 60.5}}, {"train": {"seed": None}},
+                       {"smoke": {"train_batches": 0, "val_batches": 5}}, {"smoke": {"train_batches": 40}}):
             cfg = compose(str(CONFIG))
             OmegaConf.set_struct(cfg, False)
             for block, values in change.items():
@@ -178,6 +181,37 @@ class TrainingLoopTest(unittest.TestCase):
         self.assertTrue(set(LOGGED_TERMS) <= set(seen["names"]))
         self.assertEqual(seen["components"], 3)
 
+
+class SmokeRunTest(unittest.TestCase):
+    def test_smoke_block_runs_exactly_the_requested_batches(self):
+        """Builds the trainer through its own __init__ with smoke.train_batches=40 and smoke.val_batches=5, then runs
+        the reference epoch loop and validation over 100-batch loaders. Data loading and the model step are stubbed;
+        the loop and the batch limits are the real ones."""
+        cfg = compose(str(CONFIG), ["+smoke.train_batches=40", "+smoke.val_batches=5", "train.num_epochs=1",
+                                    "train.wandb=false"])
+        OmegaConf.set_struct(cfg, False)
+        cfg.dry_run = True
+
+        def load_without_data(self, cfg, stage="train"):
+            self.cfg, self.train_cfg, self.rank, self.world_size = cfg, cfg[stage], 0, 1
+            items = [{"context": torch.zeros(1)}] * 100
+            self.train_loader = torch.utils.data.DataLoader(items, batch_size=1)
+            self.val_loader = torch.utils.data.DataLoader(items, batch_size=1)
+            self.is_iterable_dataset = False
+
+        with patch.object(JepaTrainer, "__init__", load_without_data):
+            trainer = ContrastiveJepaTrainer(cfg, parse_settings(cfg))
+        weight = torch.nn.Parameter(torch.ones(()))
+        counts = {"train": 0, "val": 0}
+
+        def step(batch, model_components, loss_fn, device, log=False):
+            counts["train" if torch.is_grad_enabled() else "val"] += 1
+            return torch.zeros(1), {"loss": weight * 1.0}
+
+        trainer.step = step
+        self.assertEqual((len(trainer.train_loader), len(trainer.val_loader)), (40, 5))
+        Trainer.training_loop(trainer, [torch.nn.Linear(1, 1)], None, torch.optim.SGD([weight], lr=0.0), "e008-test")
+        self.assertEqual(counts, {"train": 40, "val": 5})
 
 class ReadoutExportTest(unittest.TestCase):
     class Dataset(torch.utils.data.Dataset):
