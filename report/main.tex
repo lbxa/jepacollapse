@@ -97,7 +97,7 @@
 
 % Planning copy. Replace prompts with team-written prose before submission.
 \begin{abstract}
-\textbf{TODO} In four to six sentences, introduce the Active Matter task and the collapse problem. Lead with pooled VICReg, then introduce optical flow and hierarchy. Give the strongest verified probe result with its split and comparator. End with what the evidence supports about preserving useful information.
+\textbf{TODO - when paper is finished} In four to six sentences, introduce the Active Matter task and the collapse problem. Lead with pooled VICReg, then introduce optical flow and hierarchy. Give the strongest verified probe result with its split and comparator. End with what the evidence supports about preserving useful information.
 \end{abstract}
 
 \section{Introduction}
@@ -111,7 +111,7 @@ Because the encoder also produces the prediction targets, the model can achieve 
 
 We investigate how different regularization strategies and architectural choices affect these forms of collapse. To evaluate whether the learned representations preserve information about $\alpha$ and $\zeta$, we freeze the encoder and fit linear and $k$-nearest neighbor ($k$-NN) regression probes to predict both parameters.
 
-\section{Related Work [TODO]}
+\section{Related Work [TODO - Lucas? ]}
 % Replace each list with one short paragraph. Verify original sources before citing them.
 \subsection{JEPA for Active Matter [TODO]}
 \begin{itemize}
@@ -138,35 +138,35 @@ We investigate how different regularization strategies and architectural choices
   \item Which prediction targets distinguish the JEPA baseline from the frame and block predictions in our H-JEPA experiments?
 \end{itemize}
 
-\section{Methods [TODO]}
-\subsection{JEPA Baseline [TODO]}
-\textit{Slide 2.} Diagram context, target, encoder and predictor. Define the prediction loss and show where collapse can occur.
+\section{Methods [TODO - shared]}
+\subsection{JEPA Baseline [TODO - Noga]}
+\textit{Slide 2.} Diagram context, target, encoder and predictor. Define the prediction loss and show where collapse can occur. 
 
 \textit{Evaluation.} Track prediction loss and clip-level RMS spread together to check whether lower loss coincides with collapse.
 
-\subsection{SIGReg Baseline [TODO]}
+\subsection{SIGReg Baseline [TODO - Noga]}
 Describe how SIGReg compares random one-dimensional projections with a standard Gaussian. Specify the features, projection count and loss weight used in the baseline.
 
 \textit{Evaluation.} Compare clip-level spread and effective rank with prediction alone at the same checkpoint.
 
-\subsection{VICReg [TODO]}
+\subsection{VICReg [TODO - Noga]}
 Describe the variance and covariance penalties on individual positions. Specify which positions enter the statistics and how the terms are weighted.
 
 \textit{Evaluation.} Compare variation across positions with variation across clip averages. Compare frozen probe errors with both baselines.
 
-\subsection{Pooled VICReg [TODO]}
+\subsection{Pooled VICReg [TODO - George (or replace with new one)]}
 \textit{Presentation, slides 3 and 9.} Use the repeated feature maps to illustrate how positions can vary within a clip while different clips share the same average. Which representation does the frozen probe see?
 
 Diagram the two training paths. Keep the original per-position objective and add variance and covariance penalties across the batch of clip averages. Specify the pooling axes and loss weights. Distinguish this training change from averaging features for evaluation.
 
 \textit{Evaluation.} Hold batch size at 64 and compare VICReg with and without pooled penalties on the same seeds. Evaluate the batch-size change separately.
 
-\subsection{Sliced Variance Regularization (SVReg) [TODO]}
+\subsection{Sliced Variance Regularization (SVReg - Lucas? or remove ) [TODO]}
 \textit{Slide 4.} Explain the sampled projections and variance floor. How can an encoder satisfy every sampled constraint while concentrating variance in a few directions?
 
 \textit{Evaluation.} Measure the fraction of projections below the floor and the number of principal components explaining 90\% of variance. Compare with VICReg.
 
-\subsection{Optical Flow as a Training Signal}
+\subsection{Optical Flow as a Training Signal - TODO Noga}
 VICReg encourages embeddings to vary across clips but leaves open which properties of the input they preserve. Since $\alpha$ controls the strength of the forces that particles exert on the fluid and $\zeta$ controls their tendency to align, we hypothesized that motion in the concentration field could help us recover these parameters.
 
 We added a penalty for pairs of clips whose concentration patterns move at substantially different speeds but whose embeddings lie close together. To measure motion, we estimated optical flow between consecutive concentration frames in each four-frame context clip using the method of \citet{farneback2003flow}. For each frame pair, we took the median flow magnitude across grid cells. We averaged the three medians and converted the resulting score to a percentile $p_i \in [0,1]$ relative to the sampled training clips.
@@ -193,26 +193,26 @@ JEPA still predicts the future embedding. The motion term acts on the observed c
 
 To test whether preserving motion differences improved parameter recovery, we compared frozen linear and $k$-NN probes at matched training steps with and without the motion term.
 
-\subsection{Hierarchical JEPA [TODO]}
+\subsection{Hierarchical JEPA [TODO - Lucas]}
 \textit{Slide 8.} Sketch next-frame prediction at level 1 and prediction of eight-frame blocks up to 32 frames ahead at level 2.
 
 \textit{Evaluation.} Compare frozen level 1 features with flat JEPA using the same observed frames. Report linear probe MSE separately for $\alpha$ and $\zeta$.
 
 \section{Experimental Setup [TODO]}
-\subsection{Data and Training [TODO]}
+\subsection{Data and Training [TODO - Noga]}
 Separate pretraining from frozen evaluation. Give the data split, resolution, observed frames, updates and seeds for each experiment.
 
-\subsection{Shared Evaluation Protocol [TODO]}
+\subsection{Shared Evaluation Protocol [TODO - Lucas]}
 Define RMS spread, effective rank and the PCA variance threshold on centered training embeddings. Define frozen linear and k-NN evaluation for $\alpha$ and $\zeta$. Report the pooling rule, target standardization and neighbor count for each comparison. Identify the checkpoint selection rule before reporting test performance.
 
-\section{Collapse Analysis [TODO]}
+\section{Collapse Analysis [TODO - Lucas & george]}
 \subsection{Scale Collapse [TODO]}
 \textit{Slides 5--7.} Plot RMS spread alongside effective rank (RankMe) for prediction alone, SIGReg and VICReg. How can prediction-only JEPA retain an effective rank near 54 as its spread shrinks roughly 340-fold?
 
 \subsection{Dimensional Collapse [TODO]}
 \textit{Slides 6--7.} Compare centered clip averages from the same 175 training clips for each seed 0 encoder. Show the leading component's variance share (81\% for SVReg and 26\% for VICReg) and the number of components needed for 90\% (4 and 33, respectively). Relate these findings to the sampled variance floor.
 
-\section{Results and Ablations [TODO]}
+\section{Results and Ablations [TODO - George? ]}
 \subsection{Separating Pooling from Batch Size [TODO]}
 \begin{table}[ht]
 \caption{Epoch 5 test MSE averaged over seeds 1 and 2. Lower is better. Bold marks the lowest mean in each column.}
@@ -232,16 +232,6 @@ Batch 64 + pooled terms & \textbf{0.234} & 0.224 \\
 
 Use the last two rows of Table~\ref{tab:pooling} to quantify the roughly 18\% reduction in k-NN error and the increase in linear error. Compare both seeds and the smaller validation change ($0.233$ to $0.224$). Discuss the batch-size change separately.
 
-\subsection{Which Parameters Benefit? [TODO]}
-Reproduce the seed 1 comparison from slide 9. Highlight pooled VICReg's lowest errors in that comparison for linear $\alpha$ ($0.0527$), k-NN $\alpha$ ($0.0418$) and k-NN $\zeta$ ($0.4559$). Contrast with SVReg for linear $\zeta$ ($0.3108$). Keep these single-seed results separate from Table~\ref{tab:pooling} and the final export receipt.
-
-\subsection{Does Optical Flow Improve Parameter Recovery? [TODO]}
-First report the held-out flow-feature diagnostic separately from learned probes. Then compare each available backbone with and without motion at matched updates, seeds, observed frames and probe settings. Identify missing controls and any changes in batch sampling.
-
-\textbf{Table plan.} One row per run, with motion variant, seed, step, linear and nearest-neighbor MSE by parameter. Report paired changes where possible. Does the effect differ for $\alpha$ and $\zeta$?
-
-\subsection{H-JEPA and Parameter Recovery [TODO]}
-\textit{Slide 8.} Show the change in linear $\zeta$ error from $0.342$ to $0.233$. Identify the baseline and which representation was probed.
 
 \subsection{Final Test Evaluation [TODO]}
 Identify the selected encoder and export. Copy frame count, dimension, linear and kNN MSE from the receipt matching the submitted file. Keep test results separate from validation ablations.
