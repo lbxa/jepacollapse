@@ -1,20 +1,26 @@
 #!/bin/bash
 # E008: reference JEPA with run-level contrastive terms, one A100.
-#   --check   parse the run file and print its settings (no data, GPU or credentials)
-#   --smoke   40 micro-batches (3 optimizer updates) in the current GPU session: no W&B, uploads or evaluation.
-#             Prints each loss term's
-#             share of the first loss, to check the InfoNCE weight before the full run.
-#   --submit  submit the full run to Slurm. Commit the code and run file first.
+#   --check  [RUN_FILE]         parse the run file and print its settings (no data, GPU or credentials)
+#   --smoke  [RUN_FILE]         40 micro-batches (3 optimizer updates) in the current GPU session, without W&B,
+#                               uploads or evaluation. Prints each loss term's share of the first loss.
+#   --submit [RUN_FILE] [TIME]  submit a full run to Slurm with time limit TIME (default 08:00:00).
+#                               Commit the code and run file first.
+# RUN_FILE defaults to the five-epoch seed-1 run.
 set -euo pipefail
 
-config=configs/e008/contrastive-b64-seed1.yaml
+default_config=configs/e008/contrastive-b64-seed1.yaml
 action=${1:-}
 case "$action" in
-    --check|--smoke|--submit) ;;
-    --worker) revision=${2:?Missing submission revision} ;;
-    *) echo "Usage: bash $0 --check|--smoke|--submit" >&2; exit 2 ;;
+    --check|--smoke) config=${2:-$default_config} ;;
+    --submit) config=${2:-$default_config}; time_limit=${3:-08:00:00} ;;
+    --worker) revision=${2:?Missing submission revision}; config=${3:?Missing run file} ;;
+    *) echo "Usage: bash $0 --check|--smoke [RUN_FILE] | --submit [RUN_FILE] [TIME]" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/../.."
+if [[ $config != configs/e008/*.yaml || ! -f $config ]]; then
+    echo "Expected an E008 run file under configs/e008/, got $config" >&2
+    exit 2
+fi
 
 if [[ $action == --submit || $action == --worker ]]; then
     commit=$(git rev-parse HEAD)
@@ -42,7 +48,7 @@ case "$action" in
         python -m eval.environment
         # Burst Jupyter sets NONE and requests a login environment on the compute node, as in the E004/E005 launcher.
         unset SLURM_EXPORT_ENV SLURM_GET_USER_ENV SLURM_DEPENDENCY SBATCH_DEPENDENCY SBATCH_WAIT
-        sbatch --export=ALL scripts/active_matter/e008.slurm "$(git rev-parse HEAD)" ;;
+        sbatch --export=ALL --time="$time_limit" scripts/active_matter/e008.slurm "$(git rev-parse HEAD)" "$config" ;;
     --worker)
         python -m eval.environment
         exec python -m physics_jepa.train_contrastive "$config" ;;
