@@ -184,7 +184,16 @@ python -m dotenv run --no-override -- python scripts/active_matter/backfill_chec
   --apply --receipt "$root/checkpoint-backup-$(date +%s).tsv"
 ```
 
+For a large archive, use the [CPU batch job](scripts/active_matter/backfill_checkpoints.slurm)
+from the same checkout. Pass the same paths and options after the revision.
+
+```bash
+sbatch scripts/active_matter/backfill_checkpoints.slurm "$(git rev-parse HEAD)" "$root" \
+  --apply --receipt "$root/checkpoint-backup-$(date +%s).tsv"
+```
+
 The command copies selected and per-step weights and their configurations.
+It transfers files in batches of up to 96 MiB, sending larger files individually.
 It skips existing objects and never deletes files. It downloads every target,
 including skipped objects, and writes the receipt only if every SHA-256 hash
 matches. A mismatch leaves the bucket unchanged at that key. Use a directory

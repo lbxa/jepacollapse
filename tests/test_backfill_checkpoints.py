@@ -67,13 +67,22 @@ class BackfillTests(unittest.TestCase):
             backup.backfill(files + files, "team/archive", self.root)
         self.sync.assert_not_called()
 
+    def test_batches_split_on_byte_budget_and_preserve_large_files(self):
+        keys = [Path(name) for name in ("small", "next", "large", "last")]
+        for key, length in zip(keys, (2, 3, 9, 4)):
+            with (self.root / key).open("wb") as file:
+                file.truncate(length)
+        batches = list(backup.transfer_batches(self.root, keys, limit=5))
+        self.assertEqual(batches, [keys[:2], keys[2:3], keys[3:]])
+
     def test_verify_the_download_and_refuse_mismatching_existing_objects(self):
         files = list(backup.evaluation_files(self.data))
         self.download.side_effect = lambda bucket, targets, **kwargs: shutil.copyfile(self.model, targets[0][1])
         rows = backup.backfill(files, "team/archive", self.root, apply=True)
         self.assertEqual(rows, [("hf://buckets/team/archive/run/checkpoints/0/model.pt",
                                  self.model.stat().st_size, backup.sha256(self.model), self.model)])
-        self.assertEqual(self.sync.call_args.args[0][-1], "--ignore-existing")
+        self.assertEqual(self.sync.call_args.args[0][-3:], ["--ignore-existing", "--include",
+                                                           "run/checkpoints/0/model.pt"])
         self.download.side_effect = lambda bucket, targets, **kwargs: targets[0][1].touch()
         with TemporaryDirectory() as tmp, self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             backup.backfill(files, "team/archive", Path(tmp), apply=True)

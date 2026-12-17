@@ -97,6 +97,20 @@ def legacy_files(root):
         yield BackupFile(config, Path("legacy") / config.relative_to(root))
 
 
+def transfer_batches(root, keys, *, limit=96 * 1024**2):
+    """Limit the bytes in flight on small Burst nodes. Keep large files intact."""
+    batch, size = [], 0
+    for key in keys:
+        length = (root / key).stat().st_size
+        if batch and size + length > limit:
+            yield batch
+            batch, size = [], 0
+        batch.append(key)
+        size += length
+    if batch:
+        yield batch
+
+
 def backfill(files, bucket, workspace, *, apply=False):
     upload, restored = workspace / "upload", workspace / "restored"
     upload.mkdir()
@@ -106,19 +120,27 @@ def backfill(files, bucket, workspace, *, apply=False):
     print(f"Staged {len(files)} files for hf://buckets/{bucket} {dict(Counter(p.name for p in digests))}",
           flush=True)
     command = ["hf", "buckets", "sync", str(upload), f"hf://buckets/{bucket}", "--ignore-existing"]
-    subprocess.run(command if apply else [*command, "--dry-run"], check=True)
     if not apply:
+        subprocess.run([*command, "--dry-run"], check=True)
         return
 
+    batches = list(transfer_batches(upload, digests))
+    for number, batch in enumerate(batches, 1):
+        # Each completed sync persists even if the node is lost during a later batch.
+        filters = [arg for key in batch for arg in ("--include", key.as_posix())]
+        subprocess.run([*command, *filters], check=True)
+        print(f"Synced batch {number}/{len(batches)}", flush=True)
+
     # Include pre-existing objects in the check. Equal sizes do not imply equal weights.
-    restored.mkdir()
-    targets = [(key.as_posix(), restored / key) for key in digests]
-    for _, target in targets:
-        target.parent.mkdir(parents=True, exist_ok=True)
-    download_bucket_files(bucket, targets, raise_on_missing_files=True, token=os.environ["HF_TOKEN"])
-    for key, digest in digests.items():
-        if sha256(restored / key) != digest:
-            raise ValueError(f"SHA-256 mismatch for {key}. The existing object was left untouched.")
+    for number, batch in enumerate(batches, 1):
+        targets = [(key.as_posix(), restored / key) for key in batch]
+        for _, target in targets:
+            target.parent.mkdir(parents=True, exist_ok=True)
+        download_bucket_files(bucket, targets, raise_on_missing_files=True, token=os.environ["HF_TOKEN"])
+        for key in batch:
+            if sha256(restored / key) != digests[key]:
+                raise ValueError(f"SHA-256 mismatch for {key}. The existing object was left untouched.")
+        print(f"Verified batch {number}/{len(batches)}", flush=True)
     return [(f"hf://buckets/{bucket}/{item.key}", (restored / item.key).stat().st_size,
              digests[item.key], item.source) for item in files]
 
