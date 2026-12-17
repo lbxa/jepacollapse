@@ -1,0 +1,59 @@
+# E008, seed 1, 30 epochs. Same recipe as contrastive-b64-seed1.yaml except the length, the checkpoint interval and
+# periodic probes, so the run can be stopped at any saved epoch. The cosine schedule spans all 30 epochs.
+# Standalone: every setting the trainer reads is in this file.
+#   bash scripts/active_matter/run_e008.sh --submit configs/e008/contrastive-b64-e30-seed1.yaml 24:00:00
+
+dataset:
+  name: active_matter
+  num_frames: 16  # Frames per clip. Each training item is a 16-frame context and the next 16 frames.
+  num_frames_per_patch: 2
+  num_chans: 11
+  resolution: 224
+  offset: 1
+
+model:
+  name: cnn
+  objective: jepa
+  dims: [16, 32, 64, 128, 128]
+  num_res_blocks: [3, 3, 3, 9, 3]
+
+train:
+  seed: 1
+  num_epochs: 30
+  batch_size: 4  # Micro-batch per GPU.
+  target_global_batch_size: 64  # 16 accumulation steps, 137 updates per epoch, 4,110 in total.
+  lr: 0.0005  # 1e-3 × sqrt(64 / 256)
+  min_lr: 1.0e-06
+  lr_scheduler: cosine
+  lr_scheduler_warmup_epochs: 2  # Inactive for the map-style Active Matter dataset, as in every reference run.
+  weight_decay: 0.05
+  noise_std: 1.0
+  sim_coeff: 2
+  std_coeff: 40
+  cov_coeff: 2
+  predict_n_steps: false
+  include_labels: false
+  probe_every: 548  # Probe validation every 4 epochs (548 updates) and at the final update.
+  collapse_every: probes
+  save_every: 2  # Keep the encoder after epochs 2, 4, ..., 30.
+  report_every: 100
+  wandb: true
+  distributed: false
+  run_name: e008-contrastive-b64-e30-seed1
+
+pooled:  # VICReg variance and covariance on spatial means of predicted and target maps.
+  std_weight: 40
+  cov_weight: 2
+  queue: 60  # Previous clips added to the 4 live ones: 64 per estimate.
+
+run_level:  # InfoNCE and persistence between a training item's two clips.
+  weight: 3  # About 0.6 of the reference VICReg loss once the queue is full (index/E008, smoke run of 2026-12-17).
+  temperature: 0.1
+  queue: 256  # Previous target projections used as negatives.
+  persistence_weight: 0.2
+  projector_hidden: 512
+  projector_dim: 256
+
+out_path: ./checkpoints/e008
+results_path: index/E008/results.tsv
+cache_path: ./dataset_cache

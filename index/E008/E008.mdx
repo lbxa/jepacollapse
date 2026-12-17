@@ -130,10 +130,11 @@ so readout changes appear in both rows.
 
 ### Experiment matrix
 
-| Configuration | Question | Compare with | Pooled terms | InfoNCE weight | Persistence weight | Seed |
-| --- | --- | --- | ---: | ---: | ---: | ---: |
-| `pooled-b64` | Baseline, existing checkpoints | — | yes | 0 | 0 | 1, 2 |
-| [`contrastive-b64`](../../configs/e008/contrastive-b64-seed1.yaml) | Do the run-level terms lower ζ error? | `pooled-b64` | yes | 3 | 0.2 | 1 |
+| Configuration | Question | Compare with | Pooled terms | InfoNCE weight | Persistence weight | Epochs | Seed |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `pooled-b64` | Baseline, existing checkpoints | — | yes | 0 | 0 | 5 | 1, 2 |
+| [`contrastive-b64`](../../configs/e008/contrastive-b64-seed1.yaml) | Do the run-level terms lower ζ error? | `pooled-b64` | yes | 3 | 0.2 | 5 | 1 |
+| [`contrastive-b64-e30`](../../configs/e008/contrastive-b64-e30-seed1.yaml) | Does longer training lower ζ error further? | `contrastive-b64` | yes | 3 | 0.2 | up to 30 | 1 |
 
 Each configuration is read four ways: window of 16 or 32 frames, spatial
 mean or mean and spread. Compare the two configurations at the same
@@ -141,6 +142,18 @@ readout. Comparing readouts within `pooled-b64` isolates the readout
 effect without retraining. `contrastive-b64` adds both terms at once,
 so this design cannot say whether InfoNCE or persistence caused a
 change. A seed-2 repeat follows only if seed 1 improves validation ζ MSE.
+
+`contrastive-b64-e30` keeps every other setting and runs for up to 30
+epochs (4,110 updates), saving the encoder after every second epoch and
+probing validation every 548 updates (four epochs). The run may be stopped
+at any saved epoch. Its cosine schedule spans all 30 epochs, so a checkpoint
+from epoch k is not equivalent to a completed k-epoch run. Choose the epoch
+on validation. A 30-epoch pooled baseline will be run later for a matched
+comparison; until then, compare its epochs with `contrastive-b64` and note
+that the schedules differ. Across our earlier VICReg runs with effective
+batches of 16 to 256, linear error was lowest after about 550 to 1,100
+updates and higher after 2,200 or more, so a longer run can lower kNN error
+while raising linear error.
 
 ### Measurements
 
