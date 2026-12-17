@@ -46,7 +46,7 @@ pooled:  # VICReg variance and covariance on spatial means of predicted and targ
   queue: 60  # Previous clips added to the 4 live ones: 64 per estimate.
 
 run_level:  # InfoNCE and persistence between a training item's two clips.
-  weight: 10
+  weight: 3  # About 0.6 of the reference VICReg loss once the queue is full (index/E008, smoke run of 2026-12-17).
   temperature: 0.1
   queue: 256  # Previous target projections used as negatives.
   persistence_weight: 0.2

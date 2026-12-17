@@ -94,7 +94,7 @@ class SettingsTest(unittest.TestCase):
         settings = parse_settings(compose(str(CONFIG)))
         self.assertEqual(settings.seed, 1)
         self.assertEqual((settings.pooled.std_weight, settings.pooled.queue), (40.0, 60))
-        self.assertEqual((settings.run_level.weight, settings.run_level.queue), (10.0, 256))
+        self.assertEqual((settings.run_level.weight, settings.run_level.queue), (3.0, 256))
 
     def test_malformed_blocks_are_rejected(self):
         for change in ({"run_level": {"weight": 10}}, {"pooled": {"std_weight": True, "cov_weight": 2, "queue": 60}},
