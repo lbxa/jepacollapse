@@ -40,7 +40,9 @@ case "$action" in
             train.wandb=false +embeddings_bucket=null results_path=null out_path=agent_space/e008-smoke ;;
     --submit)
         python -m eval.environment
-        sbatch scripts/active_matter/e008.slurm "$(git rev-parse HEAD)" ;;
+        # Burst Jupyter sets NONE and requests a login environment on the compute node, as in the E004/E005 launcher.
+        unset SLURM_EXPORT_ENV SLURM_GET_USER_ENV SLURM_DEPENDENCY SBATCH_DEPENDENCY SBATCH_WAIT
+        sbatch --export=ALL scripts/active_matter/e008.slurm "$(git rev-parse HEAD)" ;;
     --worker)
         python -m eval.environment
         exec python -m physics_jepa.train_contrastive "$config" ;;
