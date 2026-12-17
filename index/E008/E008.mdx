@@ -1,0 +1,262 @@
+---
+id: E008
+name: Run-level contrastive anti-collapse in the reference JEPA
+status: proposed
+outcome: pending
+link: https://wandb.ai/noga-nyu/JEPA-anti-collapse
+description: Add a run-level InfoNCE term and a persistence term to the batch-64 pooled VICReg recipe of the reference JEPA, and read the frozen encoder with spatial mean and spread over 32-frame windows, to lower ζ error.
+seeds: [1]
+relations:
+  - type: related_to
+    experiment: E004
+    reason: E004 measures embedding spread and α, ζ recovery under VICReg in the H-JEPA; E008 changes the anti-collapse objective of the reference JEPA.
+---
+
+# E008 · Run-level contrastive anti-collapse in the reference JEPA
+
+## Motivation
+
+Our best reference-JEPA recipe trains with an effective batch of 64 and
+adds VICReg's variance and covariance terms on spatially pooled clip
+vectors ("pooled terms"). With the course scorer it reached test linear
+MSE 0.2189 and kNN MSE 0.2514 on seed 1. The error is almost all ζ. On
+validation, seed 1 scored linear α 0.039 and ζ 0.447, kNN α 0.045 and
+ζ 0.400. The pooled terms also lowered RankMe from 43.8 to 25.8. For
+the batch-64 model without pooled terms, linear predictions of ζ move
+toward the middle of the range: low ζ is over-predicted and high ζ
+under-predicted.
+
+ζ sets the alignment strength between rods. Alignment shows up in how
+local structure varies across the field. A spatial mean of the encoder
+map can cancel it, because local orientations differ from place to
+place. Individual vortices and defects do not persist within a
+trajectory, but α and ζ are constant along it. Features that stay fixed
+across windows of one trajectory should therefore carry α and ζ, and
+features that change between windows carry state that the probe cannot
+use.
+
+A synthetic test outside this repository supports three changes. It
+used periodic fields in which α set a coarse flow and ζ set the size of
+aligned domains in a fine texture, with one seed per configuration.
+
+- **A run-level contrastive term.** A JEPA trained with VICReg alone
+  reached kNN ζ MSE 0.99. Adding InfoNCE between windows of the same
+  trajectory, with other trajectories as negatives, lowered it to 0.34
+  at weight 10 and left it at 1.01 at weight 1. Trajectories with the
+  same α differ only in ζ, so separating them rewards ζ directly.
+- **Spatial mean and spread as the readout.** The spatial mean of local
+  nematic order carried no ζ information (linear MSE 1.01). Its spatial
+  spread did (0.57).
+- **Longer windows.** Averaging frozen features over 32 frames instead
+  of 4 lowered ζ error two- to fourfold in every model that kept ζ,
+  for example from 0.22 to 0.07.
+
+We don't know whether these effects carry over from the synthetic
+fields to Active Matter. That is the purpose of this experiment.
+
+## Hypothesis
+
+A run-level contrastive term keeps trajectory-level variation that
+VICReg does not protect, and that variation includes ζ.
+
+## Prediction
+
+Against the pooled baseline read the same way, the E008 run should
+lower validation ζ MSE for both probes, with the larger drop in kNN, and
+should not raise α MSE by more than 0.02. Effective rank of the
+validation embeddings should not fall. If validation ζ MSE is not lower
+for either probe, the hypothesis fails for this recipe.
+
+## Experimental Design
+
+**Shared settings.** Reference JEPA from the
+[Active Matter preset](../../configs/train_activematter_small.yaml):
+16-frame clips at 224 × 224, ConvEncoder widths 16/32/64/128/128 with
+3/3/3/9/3 residual blocks, VICReg prediction, variance and covariance
+weights 2, 40 and 2, AdamW with weight decay 0.05, cosine decay to
+1e-6. Batch-64 recipe: micro-batch 4, 16 accumulation steps, learning
+rate 5e-4 (1e-3 × √(64/256)), five epochs, 685 optimizer updates. Pooled
+terms: variance weight 40 and covariance weight 2 on the spatial means
+of the predicted and target maps, estimated over the 4 current clips
+and a queue of the previous 60.
+
+**E008 additions.** Both act on the spatial mean and spread of each
+encoder map (256 numbers per clip), passed through a two-layer projector.
+Each training item holds a 16-frame context clip and the next 16
+frames of the same trajectory. They form the positive pair.
+
+- **InfoNCE**, weight 3, temperature 0.1. Negatives are the other
+  clips in the micro-batch and a queue of the previous 256 target
+  projections, stored without gradient. Batches carry no trajectory
+  IDs, so a queued clip occasionally comes from the same trajectory.
+  With 175 training trajectories, a queue of 256 contains about 1.5
+  such clips on average.
+- **Persistence**, weight 0.2 on the VICReg agreement loss between the
+  two projections: mean squared difference 25, variance 25,
+  covariance 1.
+
+**Choosing the InfoNCE weight.** In the synthetic test, at the start of
+training, weight 10 put the contrastive term at about 0.5 to 0.7 of the
+JEPA loss and lowered kNN ζ error; weight 1 put it near 0.05 and did
+nothing. We set the Active Matter
+weight to reproduce that balance against the reference VICReg loss. The
+total loss is not the reference: at initialization the pooled variance
+hinge is fully active and multiplied by the 16 accumulation steps, so it
+dominates the total until clip vectors spread.
+
+The first batch understates InfoNCE. Its queue is still empty, so each
+clip is contrasted with 3 others and InfoNCE starts near ln 4 ≈ 1.39. After
+four updates the queue holds 256 clips and the chance-level value is
+ln 260 ≈ 5.56. The [smoke run](#smoke-run) measured a reference VICReg loss
+of 26.90. At the proposed weight 10, chance-level InfoNCE would be 2.1 times
+that, outside the tested range. **Weight 3 gives 0.62**, so we changed the
+weight from 10 to 3 before the full run. The trainer now prints both
+ratios on the first batch.
+
+**Readouts.** The evaluation harness probes the spatial mean of 16-frame
+clips, as for every reference JEPA run. For the reported number, a
+separate export reads each 32-frame window as its two 16-frame clips,
+takes the spatial mean and spread of each encoder map and averages the
+two clips (256 numbers). It writes the course scorer's file format.
+
+**Baseline.** The pooled runs from our earlier repository: jobs 69379
+(seed 1) and 71143 (seed 2), trained with the same recipe minus the
+E008 additions. The data loader is byte-identical to this repository's.
+The VICReg loss moved into [`regularizers/`](../../regularizers/vicreg.py)
+and the pooled terms into [`regularizers/run_level.py`](../../regularizers/run_level.py).
+Both return the same values as the earlier implementations (see
+[Evidence](#evidence)). Both models are read with the same export,
+so readout changes appear in both rows.
+
+### Experiment matrix
+
+| Configuration | Question | Compare with | Pooled terms | InfoNCE weight | Persistence weight | Epochs | Seed |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `pooled-b64` | Baseline, existing checkpoints | — | yes | 0 | 0 | 5 | 1, 2 |
+| [`contrastive-b64`](../../configs/e008/contrastive-b64-seed1.yaml) | Do the run-level terms lower ζ error? | `pooled-b64` | yes | 3 | 0.2 | 5 | 1 |
+| [`contrastive-b64-e30`](../../configs/e008/contrastive-b64-e30-seed1.yaml) | Does longer training lower ζ error further? | `contrastive-b64` | yes | 3 | 0.2 | up to 30 | 1 |
+
+Each configuration is read four ways: window of 16 or 32 frames, spatial
+mean or mean and spread. Compare the two configurations at the same
+readout. Comparing readouts within `pooled-b64` isolates the readout
+effect without retraining. `contrastive-b64` adds both terms at once,
+so this design cannot say whether InfoNCE or persistence caused a
+change. A seed-2 repeat follows only if seed 1 improves validation ζ MSE.
+
+`contrastive-b64-e30` keeps every other setting and runs for up to 30
+epochs (4,110 updates), saving the encoder after every second epoch and
+probing validation every 548 updates (four epochs). The run may be stopped
+at any saved epoch. Its cosine schedule spans all 30 epochs, so a checkpoint
+from epoch k is not equivalent to a completed k-epoch run. Choose the epoch
+on validation. A 30-epoch pooled baseline will be run later for a matched
+comparison; until then, compare its epochs with `contrastive-b64` and note
+that the schedules differ. Across our earlier VICReg runs with effective
+batches of 16 to 256, linear error was lowest after about 550 to 1,100
+updates and higher after 2,200 or more, so a longer run can lower kNN error
+while raising linear error.
+
+### Measurements
+
+- Validation linear and kNN MSE on standardized α and ζ, separately and
+  averaged, from the course scorer, for all four readouts of each
+  configuration.
+- The harness's own probe and collapse diagnostics at the final update.
+- RankMe and effective covariance rank of the validation embeddings.
+- Test MSE once, for the configuration and readout chosen on validation.
+
+**Compute.** About 4.4 hours on one A100 for training, as measured for the
+baseline, plus about 30 minutes per export.
+
+## Evidence
+
+### Checks before launch
+
+- VICReg: [`regularizers.vicreg_loss_3d`](../../regularizers/__init__.py)
+  and the earlier `physics_jepa.model.vicreg_loss_3d` (branch
+  `batch-size-bench` of `lbxa/anticollapse`) returned identical values for
+  every term on five random pairs of 4 × 128 × 1 × 14 × 14 grids with the
+  same random seed (largest difference 0.0).
+- Pooled terms: [`PooledQueueTerms`](../../regularizers/run_level.py) and
+  the earlier `pooled_queue.PooledQueueTerms` returned identical losses over
+  30 micro-batches of four clips, past the point where the 60-clip queue
+  fills (largest difference 0.0).
+- [`tests/test_e008.py`](../../tests/test_e008.py) checks the clip
+  statistics, the queues, InfoNCE, the trainer's loss (the reference VICReg
+  loss plus both terms, with gradients reaching the encoder and projector)
+  and the export's windows against the scorer's reference.
+
+### Smoke run
+
+Three Slurm smoke jobs on one A100, without W&B, uploads or evaluation.
+They requested 40 training and 5 validation micro-batches through
+`train.steps` and `train.val_steps`. The reference loop stops after batch
+`steps + 1` and validation after its first batch, so they ran 42 and 1.
+Smoke runs now use a `smoke` block that bounds the loaders to exactly 40
+and 5, with a test that counts the batches (`20fa44c`).
+
+| Slurm job | Commit | Outcome |
+| --- | --- | --- |
+| 81932 | `dd50aaf` | Failed in 37 s: `train.steps` needed a `+` prefix as a new key. Fixed in `a3d6313`. |
+| 81949 | `a3d6313` | Failed: the extra loss names were registered before the harness created its tracker. Fixed in `d34026e`, with a regression test. |
+| — | `d34026e` | Completed: training, validation and checkpoint saving ran without errors. |
+
+First-batch terms of the completed run, at InfoNCE weight 10: reference
+VICReg 26.90, weighted InfoNCE 13.77, weighted persistence 38.84, weighted
+pooled terms 625.07, total 704.58.
+
+Review of PR #4 found that the persistence term averaged the two variance
+hinges after `std_cov_terms` had already halved each one, so its variance
+coefficient was 12.5, not 25. Almost all of the weighted persistence above
+is that hinge, so with the fix it is about 77 and the first-batch total
+about 743. Fixed in `2550dbf`, with a test against
+`regularizers.vicreg.VICReg(25, 25, 1)`. Runs started before that commit use
+a persistence variance coefficient of 12.5. They are reported separately
+as a pre-fix variant, not as the E008 result. A new smoke run is needed before
+the full runs.
+
+### Runs
+
+Pending. Record W&B run IDs, Slurm job IDs and the training commit here
+for every attempt.
+
+## Observations
+
+Pending.
+
+## Interpretation
+
+Pending.
+
+## Decision
+
+Pending.
+
+## Related Experiments
+
+- Related to [E004](../E004/E004.mdx): measures spread and α, ζ recovery
+  under VICReg in the H-JEPA.
+
+# Reproduction instructions
+
+Run from the repository root after [setup](../../README.md#setup).
+
+```bash
+bash scripts/active_matter/run_e008.sh --check   # parse the run file
+bash scripts/active_matter/run_e008.sh --smoke   # 40 training and 5 validation micro-batches, no tracking or uploads
+bash scripts/active_matter/run_e008.sh --submit  # full run on one A100 through Slurm
+```
+
+The [trainer](../../physics_jepa/train_contrastive.py) reads every setting
+from the [run file](../../configs/e008/contrastive-b64-seed1.yaml). The
+reference trainer cannot resume, so a requeued job trains again from the
+start.
+
+Read a checkpoint four ways and score it. A checkpoint is a harness snapshot
+folder holding `ConvEncoder.pth` and `config.yaml`, or a `restart.pt` from the
+earlier repository.
+
+```bash
+python -m eval.readouts <checkpoint> --out-dir <folder> --name <name>
+python -m eval.score <folder>/*.npz                  # validation
+python -m eval.score --test <folder>/<chosen>.npz    # test, once
+```
