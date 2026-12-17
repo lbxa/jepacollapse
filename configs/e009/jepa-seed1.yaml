@@ -1,0 +1,44 @@
+# E009. Run with index.E009.run to use the same optimizer boundaries as E004/E005.
+experiment: jepa-active-matter
+experiment_ids: [E009]
+
+dataset:
+  name: active_matter
+  num_frames: 16  # 16 observed frames followed by 16 target frames
+  num_frames_per_patch: 2
+  num_chans: 11
+  resolution: 224
+  offset: 1
+
+model:
+  name: cnn
+  objective: jepa
+  dims: [16, 32, 64, 128, 128]
+  num_res_blocks: [3, 3, 3, 9, 3]
+  loss: vicreg
+
+train:
+  seed: 1
+  device: cuda
+  required_gpu: A100
+  num_epochs: 30
+  expected_windows: 8750
+  batch_size: 2       # VICReg is evaluated separately for each pair of windows.
+  accumulation: 4     # 1,093 updates of eight windows, then one of six.
+  num_workers: 4
+  prefetch_factor: 2
+  noise_std: 0.0      # Match the clean inputs in E004 and E005.
+  sim_coeff: 2
+  std_coeff: 40
+  cov_coeff: 2
+  optimizer: adamw
+  betas: [0.9, 0.95]
+  weight_decay: 0.05
+  lr_scheduler: cosine
+  warmup_epochs: 2
+  lr: 0.001
+  min_lr: 0.000001
+  # Initialization, half epochs through epoch 2, epochs 3–6, then every five epochs.
+  evaluation_steps: [0, 547, 1094, 1641, 2188, 3282, 4376, 5470, 6564, 10940, 16410, 21880, 27350, 32820]
+  restart_every: 50
+  wandb: true

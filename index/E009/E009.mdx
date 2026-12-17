@@ -1,0 +1,194 @@
+---
+id: E009
+name: Reference JEPA on Active Matter for 30 epochs
+status: proposed
+outcome: pending
+link: ../../configs/e009/jepa-seed1.yaml
+description: Measure reference JEPA at the same early updates as H-JEPA, then follow its frozen probes and collapse diagnostics through 32,820 optimizer updates.
+seeds: [1]
+relations:
+  - type: related_to
+    experiment: E004
+    reason: Compare all six seed-1 H-JEPA readouts with the reference encoder at update 2,188.
+  - type: motivated_by
+    experiment: E005
+    reason: The early ranking changed during training. Measure the reference model at all five shared checkpoints.
+---
+
+# E009 · Reference JEPA on Active Matter for 30 epochs
+
+**Approved [configuration](../../configs/e009/jepa-seed1.yaml) for a 30-epoch run.**
+One seed, one A100, 1,094 optimizer updates per epoch. The early comparison
+ends at update 2,188. Training continues to 32,820 regardless of probe ranking.
+
+## Motivation
+
+On seed 1 in [E005](../E005/E005.mdx), Single 3 had a lower mean probe
+MSE than 3/3 at update 547 (0.6393 vs 0.9789). At 2,188 the order reversed
+(1.0390 vs 0.8867). Where does the original JEPA fall at those same
+updates, and do another 28 epochs improve its recovery of α and ζ?
+
+## Hypothesis
+
+Predicting the next full clip with the reference JEPA will preserve
+enough information about α and ζ for a linear probe to outperform 3/3
+after two epochs. Additional training may improve its neighborhood
+structure, which we measure with kNN.
+
+## Prediction
+
+At 2,188, compare JEPA's linear validation MSE with the seed-1 3/3
+score of 0.6734, using unrounded scores. A tie or higher error fails
+the first prediction. Compare JEPA's kNN MSE at 32,820 with its own
+score at 2,188. A tie or higher error fails the second. Report both
+probes and their mean at every checkpoint, including rejected ones.
+
+## Experimental Design
+
+### Experiment matrix
+
+Only the first row requires new training. Reuse seed 1 because it
+appears in both H-JEPA studies. Count the two shared runs once.
+
+| Model | Training objective | Frozen features | Comparison updates |
+| --- | --- | ---: | --- |
+| [JEPA](../../configs/e009/jepa-seed1.yaml) | Predict the next 16-frame block from the first 16 | 128 | 0 through 32,820 |
+| [Single 3](../../configs/e004_e005/0-single-3-seed1.yaml) and [3/3](../../configs/e004_e005/1-3-3-seed1.yaml) | Teacher-forced prediction at one or two levels | 1,024 | 0, 547, 1,094, 1,641, 2,188 |
+| [E004 remaining models](../E004/E004.mdx#experiment-matrix) | Single 11, 3/6, 11/3, 11/6 | 1,024 | 2,188 for probes |
+
+### What we hold fixed
+
+Use 11 Active Matter channels at 224 × 224, with consecutive window
+starts one frame apart. Use the same shuffled loader as E004 and E005,
+four workers and two prefetched batches per worker. Each epoch visits
+8,750 windows once. Two windows per microbatch give 4,375 microbatches.
+Average four microbatch gradients per full update and three in the last
+update. That gives 1,093 updates of eight windows and one of six, with
+no carry into the next epoch. Thirty epochs cover 262,500 window visits.
+
+| Setting | Proposed choice | Basis |
+| --- | --- | --- |
+| Encoder widths | 16, 32, 64, 128, 128 | Authors' Active Matter CNN |
+| Residual blocks | 3, 3, 3, 9, 3 | Same five stages as the release |
+| VICReg | Prediction 2, standard deviation 40, covariance 2 | Paper, released config and H-JEPA |
+| Statistics | Five shuffled chunks per microbatch, FP32 | Shared [VICReg implementation](../../regularizers/vicreg.py) |
+| Optimizer | AdamW, β₁ 0.9, β₂ 0.95, weight decay 0.05 | Both local trainers |
+| Learning rate | Linear warmup from 0.000001 to 0.001 over 2,188 updates, then cosine decay to 0.000001 | [Full H-JEPA preset](../../configs/train_activematter_hjepa.yaml) |
+| Input noise | None | Match the H-JEPA windows. The authors' preset adds Gaussian noise with σ = 1. |
+
+The [reference model](../../physics_jepa/model.py) encodes both clips
+with shared weights. The predictor receives the observed grid. Gradients
+flow through both encoder calls. The loss uses 392 spatial rows from
+two 128 × 14 × 14 grids per side before chunking. Gradient accumulation
+does not pool VICReg statistics. H-JEPA applies the same coefficients
+to different grids and sums the losses across its levels.
+
+### Measurement schedule
+
+| Optimizer updates | Purpose |
+| --- | --- |
+| 0 | Untrained control, excluded from checkpoint selection |
+| 547, 1,094, 1,641, 2,188 | Match E005 every half epoch and E004 at the two-epoch endpoint |
+| 3,282, 4,376, 5,470, 6,564 | Follow epochs 3–6, including the paper's pretraining duration |
+| 10,940, 16,410, 21,880, 27,350, 32,820 | Follow epochs 10, 15, 20, 25 and 30 |
+
+At each of the 14 checkpoints, freeze the model and average the
+observed grid over space. Use the [shared scorer](../../eval/score.py)
+on all 1,200 validation windows from 24 trajectories. Fit scalers on
+training data. Select the ridge penalty and neighbor count on validation
+data at each update. Report standardized α and ζ MSE separately, their
+average for each probe, and the mean of the two probes. The standard
+export includes test embeddings. Leave test scores untouched.
+
+Save weights, effective and relative covariance rank, RMS spread,
+temporal variation and forecast error against copying. Flag zero spread
+or rank one. Check training window IDs and the first 16 update hashes
+against the shared seed-1 runs, and compare validation IDs and labels
+before pairing scores. Plot measured points only, with separate panels
+for the first two epochs and the full run.
+
+### Compute budget
+
+The [Slurm job](../../scripts/active_matter/jepa_e009.slurm) requests one
+A100, eight CPUs, 64 GB of host memory and **36 hours**.
+This is a ceiling. We have no measured full-run JEPA throughput. Check
+Burst's partition and account limits before submission. Save restart
+state every 50 updates and at epoch boundaries for same-job requeues.
+
+## Evidence
+
+[Qu et al., Appendix B](https://arxiv.org/pdf/2603.13227v1#page=8)
+reports six pretraining epochs, 16 input frames, AdamW, cosine decay
+and the VICReg coefficients above. The authors' [Active Matter config](https://github.com/helenqu/physical-representation-learning/blob/bb77f7b5b506ba793ca7e746e1d0e3c12f70c0db/configs/train_activematter_small.yaml)
+specifies 30 epochs and eight windows per device. Their
+[trainer](https://github.com/helenqu/physical-representation-learning/blob/bb77f7b5b506ba793ca7e746e1d0e3c12f70c0db/physics_jepa/train.py)
+defaults to a target global batch of 256. We use the H-JEPA batch
+schedule to match updates and sample exposure.
+
+The local [reference loop](../../physics_jepa/train.py) steps on
+microbatch index zero and calculates epoch warmup only for iterable
+datasets. The [E009 runner](./run.py) keeps the reference encoder,
+predictor and loss intact and uses the [H-JEPA epoch loop](../../physics_hjepa/train_hjepa.py)
+for shuffling, accumulation, scheduling and restart. It supplies the
+encoder and predictor separately to the JEPA evaluation harness.
+
+## Observations
+
+Cluster measurements are pending.
+
+## Interpretation
+
+At matched updates, subtract each H-JEPA error from JEPA's error.
+Negative differences favor JEPA. The two-epoch H-JEPA runs warmed up
+for one epoch and ended at their minimum learning rate. JEPA reaches
+its peak rate at that same endpoint. The readouts and prediction targets
+also differ, so these comparisons cannot isolate the effect of hierarchy.
+The paper's attentive probe used 100 epochs of fine-tuning. Its reported
+MSE is not a target for these frozen ridge and kNN probes.
+
+## Decision
+
+Report fixed updates 547, 2,188, 6,564
+and 32,820 separately from the harness's best eligible trained checkpoint.
+Use only like-for-like update counts for model comparisons. One seed
+cannot establish a ranking across initializations.
+
+## Related Experiments
+
+[E004](../E004/E004.mdx) supplies the context comparisons.
+[E005](../E005/E005.mdx) supplies the early probe histories.
+
+# Reproduction instructions
+
+Inspect the plan locally without data, credentials, GPU allocation or training.
+
+```bash
+.venv/bin/python -m index.E009.run configs/e009/jepa-seed1.yaml --plan
+bash -n scripts/active_matter/jepa_e009.slurm
+```
+
+Use the committed revision on Burst. From the repository
+root, check the [environment](../../README.md#configure-experiment-tracking)
+and confirm the requested wall time fits the partition and account.
+
+```bash
+source scripts/env_setup.sh
+.venv/bin/python -m eval.environment
+unset SLURM_EXPORT_ENV SLURM_GET_USER_ENV SLURM_DEPENDENCY SBATCH_DEPENDENCY SBATCH_WAIT
+revision=$(git rev-parse HEAD)
+script=scripts/active_matter/jepa_e009.slurm
+scontrol show partition c12m85-a100-1
+sbatch --test-only --export=ALL "$script" "$revision"
+```
+
+Submit once after the checks pass, from the same shell.
+
+```bash
+sbatch --parsable --export=ALL "$script" "$revision"
+```
+
+Under `/scratch/$USER/jepacollapse/E009/<job>/`, retain `launch.json`,
+`updates.jsonl`, `restart.pt` and the run's `results.tsv`. Use
+`probes/jepa-e009-<job>-seed1/evaluations.jsonl` for fixed-update scores.
+The TSV summarizes the best eligible checkpoint. Keep intermediate
+comparisons in E009 and record each attempt with its ID and status.
