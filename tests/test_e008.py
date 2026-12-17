@@ -15,6 +15,7 @@ from physics_jepa.model import get_model_and_loss_cnn
 from physics_jepa.train import Trainer
 from physics_jepa.train_contrastive import LOGGED_TERMS, ContrastiveJepaTrainer, RunLevelProjector, parse_settings
 from physics_jepa.utils.hydra import compose
+from regularizers.vicreg import VICReg
 from regularizers.run_level import (ClipQueue, PooledQueueTerms, RunLevelTerms, info_nce, spatial_stats,
                                     std_cov_terms)
 
@@ -88,6 +89,19 @@ class RunLevelTermsTest(unittest.TestCase):
         terms(context.requires_grad_(), target)
         self.assertEqual(terms.queues["context"].values.shape, (4, 16))
 
+
+    def test_persistence_equals_reference_vicreg_on_low_variance_pairs(self):
+        # Nearly collapsed projections: the variance hinges are close to their maximum, 25 × (0.495 + 0.495).
+        torch.manual_seed(0)
+        context = 0.01 * torch.randn(32, 16)
+        target = context + 0.01 * torch.randn(32, 16)
+        terms = RunLevelTerms(contrastive_weight=3, temperature=0.1, queue_size=0, persistence_weight=0.2,
+                              accum_steps=1)
+        with torch.no_grad():
+            persistence = terms(context, target)["persistence_loss"]
+        reference = VICReg(sim_coeff=25, std_coeff=25, cov_coeff=1).feature_loss(context, target)[0]
+        self.assertGreater(reference.item(), 24)
+        torch.testing.assert_close(persistence, reference)
 
 class SettingsTest(unittest.TestCase):
     def test_run_file_parses(self):

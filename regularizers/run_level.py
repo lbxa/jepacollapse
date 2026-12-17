@@ -85,7 +85,8 @@ def info_nce(queries: torch.Tensor, keys: torch.Tensor, negatives: torch.Tensor 
 
 class RunLevelTerms:
     """InfoNCE between the projected statistics of a training item's two clips, plus a persistence term: VICReg's
-    agreement loss (mismatch 25, variance 25, covariance 1) on the same pair."""
+    loss (mismatch 25, variance 25, covariance 1) on the same pair, as regularizers.vicreg.VICReg computes it. Each
+    side's variance hinge is already halved by std_cov_terms, so the two sides are summed, not averaged."""
 
     def __init__(self, contrastive_weight: float, temperature: float, queue_size: int, persistence_weight: float,
                  accum_steps: int):
@@ -99,7 +100,7 @@ class RunLevelTerms:
         mismatch = F.mse_loss(context, target)
         std_c, cov_c = std_cov_terms(self.queues["context"].with_live(context))
         std_t, cov_t = std_cov_terms(self.queues["target"].with_live(target))
-        spread = self.accum_steps * (25 * (std_c + std_t) / 2 + (cov_c + cov_t))
+        spread = self.accum_steps * (25 * (std_c + std_t) + (cov_c + cov_t))
         persistence = 25 * mismatch + spread
         if torch.is_grad_enabled():
             self.queues["context"].push(context)
