@@ -95,10 +95,14 @@ frames of the same trajectory. They form the positive pair.
   two projections: mean squared difference 25, variance 25,
   covariance 1.
 
-Weight 10 comes from the synthetic test. The smoke run will log the
-contrastive and VICReg terms at initialization. If the contrastive term
-falls outside one tenth to one half of the total loss, rescale it
-before launch and record the change here.
+Weight 10 comes from the synthetic test. The smoke run prints each term at
+initialization. If the weighted InfoNCE term falls outside one tenth to one
+half of the reference VICReg loss, rescale it before launch and record the
+change here. The total loss is not the reference: at initialization the
+pooled variance hinge is fully active and multiplied by the 16
+accumulation steps, so it dominates the total until clip vectors spread.
+On the small encoder in the unit tests the pooled terms made up 87% of the
+first loss while weighted InfoNCE was 0.39 of the reference VICReg loss.
 
 **Readouts.** The evaluation harness probes the spatial mean of 16-frame
 clips, as for every reference JEPA run. For the reported number, a
@@ -109,9 +113,10 @@ two clips (256 numbers). It writes the course scorer's file format.
 **Baseline.** The pooled runs from our earlier repository: jobs 69379
 (seed 1) and 71143 (seed 2), trained with the same recipe minus the
 E008 additions. The data loader is byte-identical to this repository's.
-The VICReg loss moved into [`regularizers/`](../../regularizers/vicreg.py).
-A unit test will check that it returns the same values as the earlier
-implementation before launch. Both models are read with the same export,
+The VICReg loss moved into [`regularizers/`](../../regularizers/vicreg.py)
+and the pooled terms into [`regularizers/run_level.py`](../../regularizers/run_level.py).
+Both return the same values as the earlier implementations (see
+[Evidence](#evidence)). Both models are read with the same export,
 so readout changes appear in both rows.
 
 ### Experiment matrix
@@ -119,7 +124,7 @@ so readout changes appear in both rows.
 | Configuration | Question | Compare with | Pooled terms | InfoNCE weight | Persistence weight | Seed |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
 | `pooled-b64` | Baseline, existing checkpoints | — | yes | 0 | 0 | 1, 2 |
-| `contrastive-b64` | Do the run-level terms lower ζ error? | `pooled-b64` | yes | 10 | 0.2 | 1 |
+| [`contrastive-b64`](../../configs/e008/contrastive-b64-seed1.yaml) | Do the run-level terms lower ζ error? | `pooled-b64` | yes | 10 | 0.2 | 1 |
 
 Each configuration is read four ways: window of 16 or 32 frames, spatial
 mean or mean and spread. Compare the two configurations at the same
@@ -141,6 +146,24 @@ change. A seed-2 repeat follows only if seed 1 improves validation ζ MSE.
 baseline, plus about 30 minutes per export.
 
 ## Evidence
+
+### Checks before launch
+
+- VICReg: [`regularizers.vicreg_loss_3d`](../../regularizers/__init__.py)
+  and the earlier `physics_jepa.model.vicreg_loss_3d` (branch
+  `batch-size-bench` of `lbxa/anticollapse`) returned identical values for
+  every term on five random pairs of 4 × 128 × 1 × 14 × 14 grids with the
+  same random seed (largest difference 0.0).
+- Pooled terms: [`PooledQueueTerms`](../../regularizers/run_level.py) and
+  the earlier `pooled_queue.PooledQueueTerms` returned identical losses over
+  30 micro-batches of four clips, past the point where the 60-clip queue
+  fills (largest difference 0.0).
+- [`tests/test_e008.py`](../../tests/test_e008.py) checks the clip
+  statistics, the queues, InfoNCE, the trainer's loss (the reference VICReg
+  loss plus both terms, with gradients reaching the encoder and projector)
+  and the export's windows against the scorer's reference.
+
+### Runs
 
 Pending. Record W&B run IDs, Slurm job IDs and the training commit here
 for every attempt.
@@ -164,6 +187,25 @@ Pending.
 
 # Reproduction instructions
 
-Pending implementation. The run will launch with
-`scripts/active_matter/run_e008.sh` and the configuration linked in the
-matrix. The export and scorer commands will be listed here.
+Run from the repository root after [setup](../../README.md#setup).
+
+```bash
+bash scripts/active_matter/run_e008.sh --check   # parse the run file
+bash scripts/active_matter/run_e008.sh --smoke   # 40 micro-batches in a GPU session, no tracking or uploads
+bash scripts/active_matter/run_e008.sh --submit  # full run on one A100 through Slurm
+```
+
+The [trainer](../../physics_jepa/train_contrastive.py) reads every setting
+from the [run file](../../configs/e008/contrastive-b64-seed1.yaml). The
+reference trainer cannot resume, so a requeued job trains again from the
+start.
+
+Read a checkpoint four ways and score it. A checkpoint is a harness snapshot
+folder holding `ConvEncoder.pth` and `config.yaml`, or a `restart.pt` from the
+earlier repository.
+
+```bash
+python -m eval.readouts <checkpoint> --out-dir <folder> --name <name>
+python -m eval.score <folder>/*.npz                  # validation
+python -m eval.score --test <folder>/<chosen>.npz    # test, once
+```
