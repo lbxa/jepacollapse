@@ -36,7 +36,7 @@ case "$action" in
         python -c "from physics_jepa.utils.hydra import compose; from physics_jepa.train_contrastive import parse_settings; print(parse_settings(compose('$config')))" ;;
     --smoke)
         python -m eval.environment
-        python -m physics_jepa.train_contrastive "$config" train.num_epochs=1 train.steps=40 train.val_steps=5 \
+        python -m physics_jepa.train_contrastive "$config" train.num_epochs=1 +train.steps=40 +train.val_steps=5 \
             train.wandb=false +embeddings_bucket=null results_path=null out_path=agent_space/e008-smoke ;;
     --submit)
         python -m eval.environment
