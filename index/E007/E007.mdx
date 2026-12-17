@@ -34,6 +34,14 @@ SVReg follows [Ren et al., Eq. 1](https://arxiv.org/pdf/2611.35007#page=4). We e
 | 1 | sigreg | Gaussian matching, weight 1, 1024 slices |
 | 2 | svreg | Squared projected standard deviation shortfall on context and target, floor 1, weight 40, 1024 slices |
 
+### SIGReg batch size comparison
+
+Compare the batch-2 SIGReg run with a separate batch-8 run, keeping seed 1, 30 epochs and the target of 256 windows per optimizer update. Encode two windows at a time with activation checkpointing, then compute one SIGReg loss on all eight. Compare the saved representations using the same validation windows. Start after the original array finishes to respect the two-GPU limit.
+
+```bash
+sbatch --array=1 scripts/active_matter/e007.sbatch sigreg-b8
+```
+
 ## Evidence
 [W&B project](https://wandb.ai/noga-nyu/JEPA-anti-collapse), group E007.
 The Slurm launcher creates a Markdown run record here with its requested W&B link, seed,

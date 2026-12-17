@@ -20,7 +20,13 @@ export WANDB_PROJECT=JEPA-anti-collapse WANDB_RUN_GROUP=E007
 export WANDB_BASE_URL=https://api.wandb.ai
 export PYTHONHASHSEED=1
 variants=(no_reg sigreg svreg)
-variant=${variants[$SLURM_ARRAY_TASK_ID]}
+case "${1:-}" in
+  "") variant=${variants[$SLURM_ARRAY_TASK_ID]} ;;
+  sigreg-b8)
+    [[ "$SLURM_ARRAY_TASK_ID" == 1 && "$SLURM_ARRAY_TASK_COUNT" == 1 ]] || exit 2
+    variant=sigreg-b8 ;;
+  *) exit 2 ;;
+esac
 id="E007-$variant-full-s1-$SLURM_JOB_ID-${SLURM_RESTART_COUNT:-0}"
 export WANDB_RUN_ID="$id"
 export WANDB_DIR="$PWD/checkpoints/$id"
