@@ -127,7 +127,8 @@ class EvaluationHarness:
         self.encode, checkpoint = MODEL_FORMATS[architecture]
         if predictor is None and checkpoint.predictor:
             checkpoint = replace(checkpoint, predictor=None)
-        self.artifacts = RunArtifacts(cfg, self.run_id, run, checkpoint)
+        self.artifacts = RunArtifacts(cfg, self.run_id, run, checkpoint,
+                                      pending_steps=resume.get("pending_uploads", ()))
         self.output = self.artifacts.output
         self.schedule = EvaluationSchedule(cfg.train.get("probe_every"), cfg.train.get("collapse_every"))
         self.world_size = dist.get_world_size() if dist.is_initialized() else 1
@@ -147,6 +148,7 @@ class EvaluationHarness:
         return {
             "run_id": self.run_id, "steps": self.steps, "last_probe_step": self.last_probe_step,
             "total_eval_seconds": self.total_eval_seconds, "best": self.best, "untrained": self.untrained,
+            "pending_uploads": sorted(self.artifacts.pending_steps),
             "best_mean_mse": self.best_mean_mse, "totals": self.tracker.totals(self._peak_memory()),
         }
 

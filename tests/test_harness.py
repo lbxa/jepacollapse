@@ -86,6 +86,26 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(harness.steps, 0)
         self.assertEqual(previous_result(self.cfg.results_path, "example")["status"], "failed")
 
+    def test_resume_retries_failed_diagnostic_upload_without_selecting_it(self):
+        self.cfg.embeddings_bucket = "team/weights"
+        harness = self.harness({"run_id": "example", "steps": 2})
+        with (patch("eval.environment.HF_HUB_OFFLINE", False),
+              patch("eval.artifacts.batch_bucket_files", side_effect=[OSError(), OSError(), None]) as upload,
+              self.assertWarns(UserWarning)):
+            with self.assertRaises(KeyboardInterrupt), harness.training(self.optimizer):
+                with harness.artifacts.stage() as directory:
+                    harness.artifacts.save_step(2, directory, self.model, None)
+                state = harness.state_dict()
+                raise KeyboardInterrupt
+            self.assertEqual(state["pending_uploads"], [2])
+            resumed = self.harness(state)
+            with self.assertRaises(KeyboardInterrupt), resumed.training(self.optimizer):
+                raise KeyboardInterrupt
+        self.assertEqual(resumed.artifacts.pending_steps, set())
+        self.assertEqual(upload.call_count, 3)
+        upload.assert_called_with("team/weights", token="test", add=[
+            (harness.output / "checkpoints/2/model.pt", "example/checkpoints/2/model.pt")])
+
     def test_worker_propagates_primary_failure_without_writing_results(self):
         with (patch("eval.harness.dist.is_initialized", return_value=True),
               patch("eval.harness.dist.get_world_size", return_value=2),

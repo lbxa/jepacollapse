@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 from uuid import uuid4
 
 import h5py
@@ -351,6 +351,16 @@ class EmbeddingTests(unittest.TestCase):
         output = self.check_result("hjepa", steps=1)
         self.assertEqual((output / "model.pt").read_bytes(), (output / "checkpoints/1/model.pt").read_bytes())
 
+    def check_uploads(self, upload, output, steps, weights, *, selected=True, bucket="tests/archives"):
+        def batch(directory, names):
+            files = [(directory / name, (directory / name).relative_to(output.parent).as_posix()) for name in names]
+            return call(bucket, token="test-token", add=files)
+
+        calls = [batch(output / "checkpoints" / str(step), weights) for step in steps]
+        if selected:
+            calls.append(batch(output, ("embeddings.npz", *weights)))
+        self.assertEqual(upload.call_args_list, calls)
+
     def test_upload_failure_keeps_completed_run_and_local_archive(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
                           "train.warmup_epochs=0", "+run_id=local-run")
@@ -358,12 +368,23 @@ class EmbeddingTests(unittest.TestCase):
         with (patch("eval.environment.HF_HUB_OFFLINE", False),
               patch("eval.environment.dotenv_values", return_value={"HF_BUCKET": "tests/from-file"}),
               patch("eval.artifacts.batch_bucket_files", side_effect=OSError("offline")) as upload,
-              self.assertWarnsRegex(UserWarning, "Checkpoint and embedding upload.*failed")):
+              self.assertWarnsRegex(UserWarning, "Upload to tests/from-file/local-run/checkpoints/0 failed")):
             train(cfg)
         output = self.check_result("hjepa", steps=1)
-        upload.assert_called_once_with("tests/from-file", token="test-token",
-                                       add=[(output / "embeddings.npz", "local-run/embeddings.npz"),
-                                            (output / "model.pt", "local-run/model.pt")])
+        self.check_uploads(upload, output, [0, 1, 0, 1], ("model.pt",), bucket="tests/from-file")
+
+    def test_retry_only_failed_checkpoint_even_when_validation_fails(self):
+        cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
+                          "train.warmup_epochs=0", "+run_id=interrupted", "+embeddings_bucket=team/backups")
+        with (patch("eval.environment.HF_HUB_OFFLINE", False),
+              patch("eval.artifacts.batch_bucket_files", side_effect=[OSError("private"), None, None]) as upload,
+              patch("eval.harness.validation_scores", side_effect=ValueError("bad scores")),
+              self.assertWarnsRegex(UserWarning, "checkpoints/0 failed") as warning,
+              self.assertRaisesRegex(ValueError, "bad scores")):
+            train(cfg)
+        self.assertNotIn("private", str(warning.warning))
+        output = self.run_dir / "probes" / "interrupted"
+        self.check_uploads(upload, output, [0, 1, 0], ("model.pt",), selected=False, bucket="team/backups")
 
     @unittest.skipUnless(os.getenv("JEPA_TEST_HF_UPLOAD") == "1", "Opt-in private bucket round trip")
     def test_live_upload_hjepa(self):
@@ -384,14 +405,17 @@ class EmbeddingTests(unittest.TestCase):
         bucket, token = os.environ["HF_BUCKET"], os.environ["HF_TOKEN"]
         downloaded = self.run_dir / "download"
         downloaded.mkdir()
-        names = ("embeddings.npz", checkpoint, *extra_files)
+        names = ["embeddings.npz", checkpoint, *extra_files]
+        for step in (0, 1):
+            (downloaded / "checkpoints" / str(step)).mkdir(parents=True)
+            names.extend(f"checkpoints/{step}/{name}" for name in (checkpoint, *extra_files))
         files = [(f"{cfg.run_id}/{name}", downloaded / name) for name in names]
-        train_model(cfg)
         try:
+            train_model(cfg)
             local = self.check_result(architecture, steps=1)
             download_bucket_files(bucket, files, token=token, raise_on_missing_files=True)
             for key, path in files:
-                self.assertTrue((local / path.name).read_bytes() == path.read_bytes(), key)
+                self.assertTrue((local / path.relative_to(downloaded)).read_bytes() == path.read_bytes(), key)
             replay = export(downloaded / checkpoint, "cpu", output=downloaded / "replay.npz")
             with np.load(downloaded / "embeddings.npz") as saved, np.load(replay) as restored:
                 self.assertCountEqual(saved.files, restored.files)
@@ -620,9 +644,7 @@ class EmbeddingTests(unittest.TestCase):
         init.assert_called_once()
         legacy_logger.assert_not_called()
         output = self.run_dir / "probes" / run.id
-        names = ("embeddings.npz", "ConvEncoder.pth", "config.yaml", "ConvPredictor.pth")
-        upload.assert_called_once_with("tests/archives", token="test-token",
-                                       add=[(output / name, f"{run.id}/{name}") for name in names])
+        self.check_uploads(upload, output, [0, 2], ("ConvEncoder.pth", "config.yaml", "ConvPredictor.pth"))
         prefix = f"hf://buckets/tests/archives/{run.id}"
         self.assertEqual(run.summary["val/checkpoint_uri"], f"{prefix}/ConvEncoder.pth")
         self.assertEqual(run.summary["val/predictor_uri"], f"{prefix}/ConvPredictor.pth")
@@ -740,9 +762,7 @@ class EmbeddingTests(unittest.TestCase):
                 for param in model.levels[1].encoder.parameters():
                     param.zero_()
             optimizer.step()
-        upload.assert_called_once_with("tests/archives", token="test-token",
-                                       add=[(harness.output / "embeddings.npz", f"{run.id}/embeddings.npz"),
-                                            (harness.output / "model.pt", f"{run.id}/model.pt")])
+        self.check_uploads(upload, harness.output, [0, 1, 2, 3], ("model.pt",))
         self.assertEqual(run.summary["val/checkpoint_uri"],
                          f"hf://buckets/tests/archives/{run.id}/model.pt")
         self.assertNotIn("val/config_uri", run.summary)
@@ -781,7 +801,8 @@ class EmbeddingTests(unittest.TestCase):
                 for param in predictor.parameters():
                     param.zero_()
             optimizer.step()
-        upload.assert_not_called()
+        self.check_uploads(upload, harness.output, [0, 1, 2], ("ConvEncoder.pth", "config.yaml", "ConvPredictor.pth"),
+                           selected=False)
         self.assertFalse((harness.output / "embeddings.npz").exists())
         self.assertFalse((harness.output / "ConvEncoder.pth").exists())
         self.assertFalse((harness.output / "ConvPredictor.pth").exists())
