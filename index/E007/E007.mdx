@@ -42,6 +42,14 @@ Compare the batch-2 SIGReg run with a separate batch-8 run, keeping seed 1, 30 e
 sbatch --array=1 scripts/active_matter/e007.sbatch sigreg-b8
 ```
 
+### SVReg with a target of eight windows per update
+
+The separate `svreg-gb8` run follows the [E004/E005 control](../../configs/e004_e005/0-single-3-seed1.yaml) for two epochs with two windows per forward pass, four accumulation steps and collapse diagnostics every 547 updates. Keep the E007 seed, architecture and SVReg coefficients. The reference JEPA loop steps on batch index zero, so boundary updates differ from H-JEPA. Compare at epoch 2 and account for the shorter learning rate schedule.
+
+```bash
+sbatch --array=2 scripts/active_matter/e007.sbatch svreg-gb8
+```
+
 ## Evidence
 [W&B project](https://wandb.ai/noga-nyu/JEPA-anti-collapse), group E007.
 The Slurm launcher creates a Markdown run record here with its requested W&B link, seed,

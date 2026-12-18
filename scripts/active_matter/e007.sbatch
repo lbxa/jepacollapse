@@ -20,14 +20,21 @@ export WANDB_PROJECT=JEPA-anti-collapse WANDB_RUN_GROUP=E007
 export WANDB_BASE_URL=https://api.wandb.ai
 export PYTHONHASHSEED=1
 variants=(no_reg sigreg svreg)
-case "${1:-}" in
+mode=${1:-}
+set --
+case "$mode" in
   "") variant=${variants[$SLURM_ARRAY_TASK_ID]} ;;
   sigreg-b8)
     [[ "$SLURM_ARRAY_TASK_ID" == 1 && "$SLURM_ARRAY_TASK_COUNT" == 1 ]] || exit 2
     variant=sigreg-b8 ;;
+  svreg-gb8)
+    [[ "$SLURM_ARRAY_TASK_ID" == 2 && "$SLURM_ARRAY_TASK_COUNT" == 1 ]] || exit 2
+    variant=svreg
+    set -- train.batch_size=2 +train.target_global_batch_size=8 train.num_epochs=2 train.collapse_every=547
+    ;;
   *) exit 2 ;;
 esac
-id="E007-$variant-full-s1-$SLURM_JOB_ID-${SLURM_RESTART_COUNT:-0}"
+id="E007-${mode:-$variant}-full-s1-$SLURM_JOB_ID-${SLURM_RESTART_COUNT:-0}"
 export WANDB_RUN_ID="$id"
 export WANDB_DIR="$PWD/checkpoints/$id"
 mkdir -p "$WANDB_DIR"
@@ -43,7 +50,7 @@ cat "$record"
 "$python_bin" -m eval.environment
 "$python_bin" -u -m scripts.active_matter.train_e007 "$variant" \
   "train.run_name=$id" "out_path=$WANDB_DIR" \
-  "cache_path=$WANDB_DIR/cache" results_path=results.tsv
+  "cache_path=$WANDB_DIR/cache" results_path=results.tsv "$@"
 results=results.tsv
 awk -F '\t' -v id="$id" 'NR==1 || $1==id {print} $1==id && $6=="completed" {ok=1} END {exit !ok}' \
     "$results" > "index/E007/$id.tsv"
