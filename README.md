@@ -236,6 +236,7 @@ schedule and seed together.
 | E002 | [Timing workload](configs/e001/standard/l1-w2s2c11_l2-w1s2c6.yaml) | The benchmark measures individual training operations on the E001 model. |
 | E003 | [Four performance comparisons](configs/e003) | Data loading, frame batch size and encoder checkpointing |
 | E004 and E005 | [Eight runs](configs/e004_e005) | Context length, depth and seed. Two seed-1 runs serve both experiments. |
+| [E010](index/E010/E010.mdx#experiment-matrix) | [18 runs](configs/e010) | Compare L1 and L2 at five checkpoints for six configurations and seeds 3–5. |
 
 #### Run E004 or E005
 
@@ -528,6 +529,7 @@ accumulation cycle counts as one update.
 | Setting | Default | Other options |
 | --- | --- | --- |
 | `train.probe_every` | `null` scores initialization and the final update | A positive integer N also scores every N updates. The final update is scored once. |
+| `train.probe_all_levels` | `false` scores the final H-JEPA level | `true` fits both probes independently at every level on each probe pass. |
 | `train.collapse_every` | `probes` shares each probe pass, including initialization | A positive integer N checks at steps 0, N, 2N, … independently. `null` skips full diagnostics. |
 | `results_path` | The preset or launcher sets the TSV path | Supply another path or use `null` to skip automatic evaluation and the TSV row while retaining training and compute logs. |
 
@@ -638,6 +640,15 @@ embedding file fingerprint in the test run configuration.
 | MSE for ζ | `val/linear_mse_zeta` | `val/knn_mse_zeta` |
 | Mean MSE across α and ζ | `val/linear_mse` | `val/knn_mse` |
 | Selected penalty or neighbor count | `val/linear_lambda` | `val/knn_k` |
+
+With `train.probe_all_levels: true`, H-JEPA also logs the same fields for
+each readout under `untrained/level_N_` and `val/level_N_`. For example,
+`val/level_1_linear_mse_alpha` measures linear recovery of α at L1.
+`val/level_2_knn_mse_k10_zeta` holds k fixed at 10 for ζ at L2.
+`constant_mse` gives the error of predicting the training mean, with
+`_alpha` and `_zeta` for the individual targets. Each level uses the same
+windows and fits its own scalers and probes. The final level still supplies
+the eight scores above and the exported embeddings.
 
 Each trained probe event also records `selection/level_1_collapsed` (and the
 corresponding flag for every higher level) and `selection/eligible`.

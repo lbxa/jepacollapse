@@ -109,6 +109,13 @@ class ProbeResult:
         }
 
 
+def _level_metrics(lower, top, depth):
+    """Give every probed level the same keys, including single-level controls."""
+    scores = {**lower, depth: top}
+    return {f"level_{level}_{key}": value for level in range(1, depth + 1)
+            for key, value in scores[level].items()}
+
+
 class EvaluationHarness:
     """Own the optimizer hook, distributed coordination and resumable run state."""
 
@@ -231,17 +238,22 @@ class EvaluationHarness:
         snapshot = self.artifacts.save_step(self.steps, directory, model, predictor)
         check = collapse.CollapseCheck(self.cfg, self.steps) if event.diagnostics else None
         metrics = {"train/step": self.steps}
+        all_levels = event.probes and self.cfg.train.get("probe_all_levels", False)
+        lower = {} if all_levels else None
         if self.steps == 0:
             # The initial model is a reference only. Never export test rows or rank it.
-            arrays = encode_embeddings(model, self.cfg, self.encode, self.device, check=check, predictor=predictor)
-            self.untrained = untrained_scores(arrays)
+            arrays = encode_embeddings(model, self.cfg, self.encode, self.device, check=check,
+                                       predictor=predictor, lower_scores=lower)
+            self.untrained = untrained_scores(arrays, full_grid=all_levels)
+            if all_levels:
+                self.untrained.update(_level_metrics(lower, self.untrained, len(self.cfg.model.levels)))
             print(f"Untrained baseline  linear MSE {self.untrained['linear_mse']:.4f}  "
                   f"kNN MSE {self.untrained['knn_mse']:.4f}")
         else:
             path = directory / "embeddings.npz" if event.probes else None
             levels = {} if event.probes else None
             write_embeddings(model, self.cfg, self.encode, self.device, path, check=check,
-                             predictor=predictor, validation_stats=levels)
+                             predictor=predictor, validation_stats=levels, lower_scores=lower)
         if check is not None:
             scalars, arrays = check.finish()
             self.artifacts.save_collapse(self.steps, arrays)
@@ -249,7 +261,18 @@ class EvaluationHarness:
         if event.probes:
             metrics.update({f"untrained/{key}": value for key, value in self.untrained.items()})
         if event.probes and self.steps > 0:
-            result = ProbeResult(validation_scores(path), levels)
+            if all_levels:
+                top = validation_scores(path, full_grid=True)
+                fields = _level_metrics(lower, top, len(self.cfg.model.levels))
+                metrics.update({f"val/{key}": value for key, value in fields.items()})
+                # Keep the selection and final-test interface limited to the original eight scores.
+                scores = {key: top[key] for key in (
+                    "linear_mse", "linear_mse_alpha", "linear_mse_zeta", "linear_lambda",
+                    "knn_mse", "knn_mse_alpha", "knn_mse_zeta", "knn_k",
+                )}
+            else:
+                scores = validation_scores(path)
+            result = ProbeResult(scores, levels)
             self._consider_checkpoint(snapshot, directory, result)
             metrics.update(result.metrics())
         return metrics

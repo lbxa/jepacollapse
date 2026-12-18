@@ -12,6 +12,7 @@ from ruamel.yaml import YAML
 import torch
 
 from eval.score import MAX_DIM
+from eval.tracking import config_snapshot
 from physics_hjepa.export_embeddings import encode
 from physics_hjepa.hjepa import HierarchicalJEPA
 from physics_hjepa.run_config import load_run
@@ -66,9 +67,10 @@ class HierarchyTests(unittest.TestCase):
         configs = Path(__file__).resolve().parents[1] / "configs"
         single = Path(self.enterContext(TemporaryDirectory())) / "run.yaml"
         files = [*configs.glob("e001/*/*.yaml"), *configs.glob("e003/*.yaml"),
-                 *configs.glob("e004_e005/*.yaml"), configs / "train_activematter_hjepa.yaml",
+                 *configs.glob("e004_e005/*.yaml"), *configs.glob("e010/*.yaml"),
+                 configs / "train_activematter_hjepa.yaml",
                  configs / "hjepa_smoke.yaml"]
-        self.assertEqual(len(files), 34)
+        self.assertEqual(len(files), 52)
         outputs = set()
         for path in files:
             with self.subTest(path=path):
@@ -79,7 +81,8 @@ class HierarchyTests(unittest.TestCase):
                 self.assertNotIn("${", single.read_text())
                 if "experiment_ids" in raw:
                     cfg = load_run(single)
-                    self.assertEqual(cfg.model_dump(mode="json"), raw)
+                    self.assertEqual(config_snapshot(cfg), raw)
+                    self.assertEqual(cfg.train.probe_all_levels, raw["train"].get("probe_all_levels", False))
                     output = f"seed{cfg.train.seed}/{cfg.experiment}"
                 else:
                     cfg = compose(str(single))

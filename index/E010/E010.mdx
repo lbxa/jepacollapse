@@ -1,0 +1,226 @@
+---
+id: E010
+name: Where H-JEPA gains neighborhood recovery and loses linear recovery
+status: proposed
+outcome: pending
+link: ../../configs/e010
+description: Probe each level of six H-JEPA configurations on three fresh seeds to locate the kNN gain and linear loss for α and ζ.
+seeds: [3, 4, 5]
+relations:
+  - type: extends
+    experiment: E005
+    reason: Compare L1 and L2 from the same checkpoint to locate the opposing changes in kNN and linear error.
+  - type: replicates
+    experiment: E004
+    reason: Repeat the six context and depth configurations on three fresh seeds to test whether the context interaction recurs.
+  - type: motivated_by
+    experiment: E001
+    reason: The seed-0 screen first showed lower kNN error and higher linear error after adding L2 at context 3.
+---
+
+# E010 · Where H-JEPA gains neighborhood recovery and loses linear recovery
+
+**Does training with a second level change what L1 learns, or does the
+trade-off appear when L2 transforms those same states?** We will probe
+both levels of each two-level model and compare them with L1 from a
+single-level control. The primary comparison is Single 3 versus 3/3 at
+update 2,188 on fresh seeds 3, 4 and 5.
+
+## Motivation
+
+In [E005](../E005/E005.mdx#paired-probe-errors), adding L2 at context 3
+lowered kNN error and raised linear error on all three seeds. On seeds 1
+and 2, [ζ accounted for 80.7% and 85.6% of the kNN gain](../E005/E005.mdx#which-physical-parameter-improved).
+Both kNN probes still lost to [predicting the training mean](../E005/E005.mdx#does-the-knn-gain-survive-a-common-neighbor-count).
+The earlier comparison changed both the training objective and the
+representation given to the probe. We need to measure each contribution.
+
+## Hypothesis
+
+The learned L2 transformation brings windows with similar ζ values closer
+together while making ζ harder to recover with one linear map. If the
+trade-off starts at L1, the training of the shared encoder is the more
+promising place to investigate.
+
+## Prediction
+
+For 3/3, we expect lower kNN MSE and higher linear MSE at L2 than at its
+own L1, especially for ζ. From initialization to update 2,188 we expect
+the L2 minus L1 difference to become more negative for kNN and more
+positive for linear regression. The kNN gain should persist at a common
+neighbor count. If the trade-off is already present at L1 and L2 adds
+neither effect, the L2 transformation hypothesis fails. A gap present
+at initialization that stays unchanged would point to the architecture
+itself. The two probes may also change at different levels.
+
+## Experimental Design
+
+Train each model for two epochs on the same 8,750 Active Matter windows
+per epoch. Each window contains 16 observed and 16 target frames at
+224 × 224. Use teacher forcing, VICReg, AdamW, one warmup epoch, two
+windows per microbatch and four microbatches per full update. Keep the
+[E003 training settings](../E003/E003.mdx#decision) of four loader workers,
+encoder chunks of eight frames and activation checkpointing off.
+
+Evaluate before training and at **547, 1,094, 1,641 and 2,188 optimizer
+updates**. Test whether Single 3 has lower mean probe MSE at 547 and
+3/3 has lower mean probe MSE at 2,188, as in
+[E005](../E005/E005.mdx#how-probe-error-changed-during-training).
+Here the mean gives the linear and kNN probes equal weight. Compare
+these checkpoints even if a different one wins automatic selection.
+Use the intermediate points to locate any reversal. Reserve test scoring
+for final model selection.
+
+### Experiment matrix
+
+Each link opens the complete run file for that seed. Link numbers are
+Slurm array indices. In the run names, `w` is the window width, `s` is
+the stride and `c` is the training context in states. L1 processes frame
+pairs. L2 trains on every other L1 state. A context of c states spans
+2c frames at L1 and 2 + 4(c − 1) frames at L2.
+
+| Configuration | L1 states | L2 states | Comparison | Seed 3 | Seed 4 | Seed 5 |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| `l1-w2s2c3` | 3 | — | Single 3 control | [0](../../configs/e010/0-single-3-seed3.yaml) | [6](../../configs/e010/6-single-3-seed4.yaml) | [12](../../configs/e010/12-single-3-seed5.yaml) |
+| `l1-w2s2c3_l2-w1s2c3` | 3 | 3 | Add L2 to Single 3 | [1](../../configs/e010/1-3-3-seed3.yaml) | [7](../../configs/e010/7-3-3-seed4.yaml) | [13](../../configs/e010/13-3-3-seed5.yaml) |
+| `l1-w2s2c3_l2-w1s2c6` | 3 | 6 | Extend L2 in 3/3 | [2](../../configs/e010/2-3-6-seed3.yaml) | [8](../../configs/e010/8-3-6-seed4.yaml) | [14](../../configs/e010/14-3-6-seed5.yaml) |
+| `l1-w2s2c11` | 11 | — | Single 11 control | [3](../../configs/e010/3-single-11-seed3.yaml) | [9](../../configs/e010/9-single-11-seed4.yaml) | [15](../../configs/e010/15-single-11-seed5.yaml) |
+| `l1-w2s2c11_l2-w1s2c3` | 11 | 3 | Add L2 to Single 11 | [4](../../configs/e010/4-11-3-seed3.yaml) | [10](../../configs/e010/10-11-3-seed4.yaml) | [16](../../configs/e010/16-11-3-seed5.yaml) |
+| `l1-w2s2c11_l2-w1s2c6` | 11 | 6 | Extend L2 in 11/3 | [5](../../configs/e010/5-11-6-seed3.yaml) | [11](../../configs/e010/11-11-6-seed4.yaml) | [17](../../configs/e010/17-11-6-seed5.yaml) |
+
+### Three readouts for each comparison
+
+Pair scores by seed, update, L1 context, probe and target. A, B and C
+denote validation MSE. Negative differences mean better recovery.
+
+| Readout | Frozen representation | Difference to report |
+| --- | --- | --- |
+| A | L1 of the single-level control | Reference for that L1 context |
+| B | L1 of the two-level model | B − A measures the change already visible at L1 |
+| C | Dense L2 of that same two-level checkpoint | C − B measures what the L2 map changes for a fixed L1 |
+
+The full difference C − A equals (B − A) + (C − B). Report both terms
+and subtract each term's value at step zero to measure how it changed
+during training. B and C share weights up to L1 and see identical windows.
+A and B share a seed and data order. The extra objective and temporal
+crop draws can both change L1, so B − A alone cannot isolate their causes.
+Audit window order, learning rates and crop starts from the training traces.
+
+As a secondary test, compare 3/6 with 3/3 and 11/6 with 11/3 at each
+level. Subtract the first difference from the second to test whether the
+effect of extending L2 depends on L1 context. Check the
+[seed-1 reversal](../E004/E004.mdx#extending-both-contexts-erased-the-linear-gain-on-seed-1)
+directly. Did each single extension lower linear error relative to 3/3
+while extending both erased the improvement?
+
+### Measurements and controls
+
+- **Parameter recovery.** Flatten each observed 8 × 8 × 4 × 4 grid into
+  1,024 features. Fit independent ridge and kNN probes at each level on
+  the training split. Standardize features and targets using training
+  statistics. Use the same 1,200 validation windows from 24 trajectories
+  throughout. Report α and ζ MSE separately and their arithmetic mean.
+- **Probe settings.** Select λ from 0.001, 0.01, 0.1, 1, 10 and 100 and
+  k from 5, 10, 20 and 50 by mean validation MSE across both targets.
+  Compare all four fixed k values as well. Report the training-mean
+  predictor for each target to distinguish a relative gain from useful
+  recovery.
+- **Representation geometry.** Measure effective covariance rank, RMS
+  feature standard deviation, within-trajectory variance fraction, RMS
+  temporal change and temporal effective rank at each level. One prediction
+  step spans two frames at L1 and four at L2. Compare temporal changes
+  within each level and forecast MSE against copying the last state.
+  Check whether changes coincide with the probe divergence. Correlation
+  alone cannot establish a mechanism.
+- **Replication.** Report each paired difference, its mean and range across
+  seeds and the number of seeds agreeing in sign. Overlapping windows
+  share trajectories. The independent replications are the three seeds.
+  Flag zero spread or rank one at either level. Show failed or missing
+  checkpoints explicitly and keep the other tasks running.
+
+### Compute budget
+
+Submit all 18 tasks in one independent array with no dependencies. Each
+requests one A100, eight CPUs, 32 GB of host RAM and up to eight hours.
+The plan covers 39,384 optimizer updates, 90 checkpoints and 150 level
+evaluations including 30 at initialization. Three repeats of the
+[six E004 runs](../E004/results.tsv) would cost about 27 A100-hours before
+the additional evaluation passes and probe fits. Record actual evaluation
+time separately.
+
+## Evidence
+
+Proposed on `research/E010`. No Slurm or W&B IDs have been assigned.
+The [run files](../../configs/e010), [array launcher](../../scripts/active_matter/run_hjepa_e010.sh)
+and [batch script](../../scripts/active_matter/hjepa_e010.slurm) define
+the planned runs. For each attempt, record the training commit, GPU,
+Slurm IDs, seed, direct W&B link, outcome and checkpoint locations here.
+Keep intermediate tables and figures in this directory.
+
+## Observations
+
+Pending A100 runs. Evaluate the fixed checkpoints from `evaluations.jsonl`.
+The run summary contains the best eligible top-level checkpoint, which
+can differ from the planned endpoint.
+
+### Untrained baseline
+
+Use each run's saved step-zero weights with the same readout, windows,
+probe grid and labels. Report trained minus untrained MSE for each
+level, target and probe. Match k for fixed-k comparisons. Include the
+step-zero evaluation time. Show the matched reference as a line on each
+score history, paired points for endpoints and a labeled step zero on
+diagnostic plots. Keep step zero out of selection and the results ledger.
+
+## Interpretation
+
+Count the depth effect as replicated only if C − A at update 2,188 is
+negative for kNN and positive for linear regression on all three eligible
+seed pairs. Use each probe's tuned mean across α and ζ for this test.
+Report mixed signs or incomplete pairs separately. A consistent change in
+C − B after subtracting initialization would locate that change at
+the L2 readout. A change confined to B − A would locate it upstream.
+If the signs differ by seed or by k, report that dependence.
+
+## Decision
+
+If the trade-off arises at L2, next test its normalization and nonlinear
+mapping separately. If L1 already shows it, next isolate the added loss
+with matched crops. Require improvement over the matched untrained probe
+before crediting training, and over the training mean before claiming
+useful recovery. Defer scaling if the effect fails to replicate.
+
+## Related Experiments
+
+- Extends [E005](../E005/E005.mdx#decision) with paired probes inside each model.
+- Replicates the [E004 context matrix](../E004/E004.mdx#experiment-matrix) on fresh seeds.
+- Motivated by the [E001 depth comparison](../E001/E001.mdx#stride-and-number-of-levels).
+
+# Reproduction instructions
+
+From a clean checkout of the tested revision, follow the
+[repository setup](../../README.md#setup). Inspect the plan locally.
+
+```bash
+bash scripts/active_matter/run_hjepa_e010.sh --plan
+```
+
+On Burst, verify the checkout and environment, then test the allocation
+and submit the array. Append individual task numbers to retry only those
+configurations in a new array.
+
+```bash
+git rev-parse HEAD
+bash scripts/active_matter/run_hjepa_e010.sh --test-only
+bash scripts/active_matter/run_hjepa_e010.sh --submit
+```
+
+The default output directory is
+`/scratch/$USER/jepacollapse/E010/<array>/seed<seed>/<experiment>/`.
+Match `launch.json` and `updates.jsonl` with the W&B group
+`hjepa-e010-<array>`. Under `probes/<run_id>/`, read the
+[per-level scores](../../README.md#probe-scores-and-selection) and
+`collapse/level_N_*` metrics from `evaluations.jsonl` by `train/step`.
+Check validation IDs in `collapse_<step>.npz` and recover the corresponding
+weights from `checkpoints/<step>/model.pt`. Use each run's `results.tsv`
+only for the selected checkpoint and compute totals.
