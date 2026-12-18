@@ -39,6 +39,7 @@ before scaling up.
 | Does it raise final linear error? | [1 of 3 seeds](#where-the-knn-gain-appeared) |
 | Does 3/3 beat Single 3 on mean probe error? | [2 of 3 at the endpoint, 0 of 3 with checkpoint selection](#when-the-ranking-changed) |
 | Does training improve the linear probe at L2? | [2 of 12 runs across the context matrix](#untrained-baseline), both on seed 5 |
+| Did the embeddings collapse? | [All 30 final readouts had mean cosine above 0.999999](#collapse-and-effective-rank). Centered effective rank still ranged from 26.8 to 208.3. |
 
 ## Motivation
 
@@ -371,18 +372,51 @@ seed 3. The other two estimates are negative.
 | L2 | 11/6 − 11/3 | +0.2581 | −0.0321 | −0.1245 | +0.0338 |
 | L2 | Interaction | +0.3277 | −0.0374 | −0.0482 | +0.0807 |
 
+### Collapse and effective rank
+
+**By update 2,188, embeddings from different windows pointed in nearly
+the same direction.** All 30 final readouts had mean pairwise cosine
+similarity above 0.999999. This held for both single-level controls and
+both levels of every hierarchy. At initialization the means ranged from
+0.380 to 0.720. Each mean covers 719,400 distinct pairs of validation
+windows. The pairs share windows and trajectories, so we compare seeds
+as the independent replicates.
+
+The [collapse check](../../eval/collapse.py#L10-L12) flagged zero of 150
+evaluations. It tests for zero spread or effective covariance rank one.
+Effective rank measures how many directions carry the **remaining**
+variance after centering. It ignores the size of that variance and removes
+any vector common to all windows. Single 3 on seed 3 illustrates the
+distinction. Its rank rose from 137.3 to 208.3 while its RMS feature
+spread fell to 0.19% of its initial value.
+
+![Effective rank, spread relative to initialization and one minus mean cosine for the three context-3 readouts on seeds 3, 4 and 5. Rank often recovers as spread and directional differences shrink.](./collapse.png)
+
+**Figure 4.** The middle and bottom rows use logarithmic scales. The
+dashed line marks the initial spread. A smaller value in the bottom row
+means closer alignment of the uncentered vectors. The two L1 baselines
+coincide. [All four context comparisons](./collapse.pdf) · [All 150 measurements](./geometry.tsv)
+
 ### Representation spread and temporal variation
 
-No level reached zero spread or rank one. The lowest effective covariance
-rank was 24.2. Even so, variation contracted sharply. The table shows
-seed means from initialization to update 2,188. Temporal change spans
-two frames at L1 and four at L2.
+At context 3, Single 3 retained **1.10%** of its initial RMS feature
+spread. The 3/3 model retained **0.70% at L1** and **0.24% at L2**.
+We divided each seed's final spread by its own baseline before averaging.
+The table gives the separate means at initialization and update 2,188.
+Temporal change spans two frames at L1 and four at L2.
 
 | Readout | Covariance rank | RMS feature SD | Within-trajectory variance | RMS temporal change | Temporal rank |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | A · Single 3 | 135.0 → 118.6 | 0.04975 → 0.000566 | 84.1% → 85.5% | 0.0345 → 0.000368 | 89.8 → 47.7 |
 | B · 3/3 L1 | 135.0 → 88.1 | 0.04975 → 0.000345 | 84.1% → 86.1% | 0.0345 → 0.000242 | 89.8 → 44.1 |
 | C · 3/3 L2 | 135.0 → 87.7 | 0.13930 → 0.000324 | 84.6% → 86.1% | 0.1430 → 0.000334 | 62.0 → 32.8 |
+
+To check whether the whole vector simply shrank, we divided the RMS
+distance from the validation mean by RMS vector length. Across the 30
+readouts this ratio fell from 52.9–79.0% at initialization to
+0.007–0.090% at the endpoint. A uniform rescaling would leave the ratio
+unchanged. The differences between windows became small relative to
+the common component of the embeddings.
 
 Single 3 reached its best mean probe score at update 547 with an average
 covariance rank of 29.9. Its rank recovered to 118.6 while its mean
@@ -396,7 +430,66 @@ shrinking scale of the latent states makes a low absolute forecast loss
 easy to achieve. These probes standardize features, so a uniform change
 in scale alone cannot explain their rankings.
 
+### How much variance did the leading components explain?
+
+We examined the spectrum of the centered, unscaled validation embeddings
+after training. This retrospective analysis uses the same checkpoints as
+the probes. The table shows three-seed means from initialization to
+update 2,188. The last column counts the fewest principal components
+needed to explain 90% of the variance in all 1,024 features.
+
+| Readout | PC1 | First three PCs | PCs for 90% |
+| --- | ---: | ---: | ---: |
+| A · Single 3 | 8.3% → 9.0% | 16.1% → 19.3% | 164.7 → 147.0 |
+| B · 3/3 L1 | 8.3% → 9.5% | 16.1% → 22.8% | 164.7 → 118.3 |
+| C · 3/3 L2 | 7.1% → 11.8% | 15.7% → 25.2% | 165.0 → 127.3 |
+
+**The kNN gain did not require a shift toward fewer dimensions.**
+At the endpoint, the first three PCs at 3/3 L1 captured a larger share
+than Single 3 on seeds 3 and 4. On seed 5 the share fell from 20.3% in
+Single 3 to 17.4% at 3/3 L1, yet that seed had the largest kNN error
+reduction (0.2271). All three seeds improved on kNN.
+
+![Validation variance in PC1 and the first three principal components, and the number of components needed for 90% of variance. The seed-5 ordering differs from seeds 3 and 4.](./spectrum.png)
+
+**Figure 5.** Each spectrum uses all 1,200 validation windows at that
+checkpoint. For Single 3, the first three PCs captured 36.2% on average
+at update 547 and 19.3% by update 2,188. [All context comparisons](./spectrum.pdf)
+
+### Three-dimensional PCA projections
+
+Following [E004](../E004/E004.mdx), we used the first three axes fitted
+on **training** embeddings separately for each run, level and checkpoint.
+We projected the same 1,200 validation windows onto those axes. Figure 5
+instead measures how much variance the best three axes for the validation
+set itself can capture. That distinction explains the different percentages.
+
+![Seed 3 validation windows and trajectory means on training PCs at initialization and all four trained checkpoints for Single 3 and both levels of 3/3.](./projections.png)
+
+**Figure 6.** Seed 3, the first replication. Each dot is a window and
+each open circle is the mean of 50 windows from one trajectory. Percentages
+give the share of full validation variance captured by the three axes.
+For visibility we centered each projected cloud and divided all three
+coordinates by the same RMS distance from the mean in 1,024 dimensions.
+Independent fits can flip or rotate axes, so compare dispersion and
+variance shares across panels. The [24-page PDF](./projections.pdf)
+pairs each normalized view with a view in original units on a common
+scale across the five checkpoints, for all seeds and context comparisons.
+
+Across seeds, the three training axes captured **16.7%** of final
+validation variance for Single 3, **19.6%** for 3/3 L1 and **23.1%**
+for 3/3 L2. Of that projected variance, 59.2%, 62.2% and 60.6%,
+respectively, came from windows within the same trajectory. The
+projections therefore show substantial variation even where α and ζ
+are fixed. They omit most of the variance used by the probes.
+
 ## Interpretation
+
+The contraction also occurred in Single 3 and Single 11. Adding L2
+cannot be its sole cause. The probes center and standardize features
+before scoring, so they can still use small differences between nearly
+parallel vectors. The cosine measurements alone cannot establish why
+kNN recovery improved.
 
 Across [E005](../E005/E005.mdx#paired-probe-errors) and E010, 3/3 beat
 Single 3 on endpoint kNN recovery on **six of six seeds**. Its linear
@@ -439,13 +532,14 @@ and compare forecast error with persistence before crediting the predictor.
 
 ### Rebuild the comparisons and figures
 
-Use this results revision from the repository root. The checked-in
-[diagnostics](./diagnostics.tsv) suffice for both commands. Neither
-requires a GPU or a connection to Burst.
+From the repository root, use the checked-in [diagnostics](./diagnostics.tsv),
+[geometry](./geometry.tsv) and [PCA coordinates](./pca_scores.npz).
+These commands need no GPU or connection to Burst.
 
 ```bash
 .venv/bin/python -m index.E010.compare
 uv run --locked --isolated --only-group pca python -m index.E010.plot
+uv run --locked --isolated --only-group pca python -m index.E010.plot_geometry
 ```
 
 [compare.py](./compare.py) computes differences within each seed.
@@ -453,7 +547,29 @@ uv run --locked --isolated --only-group pca python -m index.E010.plot
 the matching initial difference for each seed. For the primary comparison
 it retains every update in the evaluation schedule. For the other
 configurations it retains initialization and update 2,188.
-[plot.py](./plot.py) renders the figures in PDF and PNG.
+[plot.py](./plot.py) renders Figures 1–3 and [plot_geometry.py](./plot_geometry.py)
+renders Figures 4–6 in PDF and PNG.
+
+### Verify the PCA coordinates
+
+The [Hugging Face bucket](https://huggingface.co/buckets/ds-ga-1008-fl26/jepacollapse)
+contains the selected top-level embeddings for each run. W&B stores the
+90 original `collapse_<step>.npz` artifacts, including step zero and both
+levels of every two-level checkpoint. With the project credentials set,
+retrieve both sources and rebuild the two geometry files with
+
+```bash
+.venv/bin/python -m index.E010.pca agent_space/e010 --fetch
+```
+
+[pca.py](./pca.py) matches step, window IDs and labels, checks the
+orthonormal axes and projected variances against each archived covariance
+matrix, and reconciles rank and spread with the run diagnostics. For all
+18 selected readouts, projecting the Hugging Face validation embeddings
+using the training mean and archived axes reproduced the W&B coordinates
+within an absolute tolerance of 1e-10. The `hf_verified` column identifies
+these rows. The other 132 readouts use W&B alone. Omit `--fetch` to reuse
+the downloaded archives.
 
 ### Audit the original measurements
 
