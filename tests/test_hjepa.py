@@ -63,6 +63,33 @@ class HierarchyTests(unittest.TestCase):
         self.assertFalse(first.checkpoint_encoder)
         self.assertEqual(first.encoder_batch_size, 8)
 
+    def test_latent_convolution_combines_windows_at_the_configured_stride(self):
+        cfg = _config(window=4, stride=2)
+        cfg.dataset.num_frames = 10
+        cfg.model.levels[1].encoder = "latent_conv"
+        cfg.model.levels[1].channels = 8
+        upper = HierarchicalJEPA(cfg).levels[1]
+        states = torch.randn(2, 10, 16, 4, 4)
+        self.assertEqual(upper.encode(states).shape, (2, 4, 8, 4, 4))
+
+    def test_unknown_encoder_is_a_configuration_error(self):
+        cfg = _config()
+        cfg.model.levels[1].encoder = "latent_typo"
+        with self.assertRaisesRegex(ValueError, "Unknown H-JEPA encoder 'latent_typo'"):
+            HierarchicalJEPA(cfg)
+
+    def test_unknown_prediction_mode_is_a_configuration_error(self):
+        with self.assertRaisesRegex(ValueError, "Set model.prediction_mode"):
+            HierarchicalJEPA(_config(mode="teacher_typo"))
+
+    def test_selected_cnn_windows_keep_their_original_positions(self):
+        upper = HierarchicalJEPA(_config(window=3, stride=2)).levels[1]
+        states = torch.randn(2, 9, 16, 2, 3)
+        selected = upper.encode(states, keep=[1, 3])
+        dense = upper.encode(states)
+        torch.testing.assert_close(selected[:, [1, 3]], dense[:, [1, 3]])
+        self.assertEqual(selected[:, [0, 2]].count_nonzero().item(), 0)
+
     def test_standalone_files_can_be_copied_and_renamed(self):
         configs = Path(__file__).resolve().parents[1] / "configs"
         single = Path(self.enterContext(TemporaryDirectory())) / "run.yaml"

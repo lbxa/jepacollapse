@@ -39,21 +39,22 @@ def labels(readouts):
 
 
 def histories(stats, readouts, spectrum):
+    # Keep the same axis limits for every context comparison in each PDF.
     metrics = (
-        ("pc1_fraction", "PC1 variance (%)"),
-        ("pc3_cumulative", "PCs 1–3 variance (%)"),
-        ("components_90", "PCs for 90% variance"),
+        ("pc1_fraction", "PC1 variance (%)", (0, 21)),
+        ("pc3_cumulative", "PCs 1–3 variance (%)", (0, 45)),
+        ("components_90", "PCs for 90% variance", (0, 280)),
     ) if spectrum else (
-        ("covariance_rank", "Effective rank"),
-        ("rms_std", "Spread / initial spread"),
-        ("mean_pairwise_cosine", "1 − mean cosine"),
+        ("covariance_rank", "Effective rank", (0, 220)),
+        ("rms_std", "Spread / initial spread", (.0007, 16)),
+        ("mean_pairwise_cosine", "1 − mean cosine", (2e-9, 1.2)),
     )
     fig = Figure(figsize=(7.3, 5.9))
     axes = fig.subplots(3, 3, sharex=True, sharey="row")
     fig.subplots_adjust(left=.115, right=.98, top=.865, bottom=.105, wspace=.11, hspace=.17)
     for col, seed in enumerate(SEEDS):
         axes[0, col].set_title(f"Seed {seed}", pad=8)
-        for row, (metric, label) in enumerate(metrics):
+        for row, (metric, label, limits) in enumerate(metrics):
             ax = axes[row, col]
             ax.set_xticks(STEPS, ("0", "547", "1,094", "1,641", "2,188"), fontsize=7)
             ax.grid(axis="y", color="#DDE4E9", lw=.55)
@@ -61,17 +62,20 @@ def histories(stats, readouts, spectrum):
                 ax.set_ylabel(label)
             if not spectrum and row:
                 ax.set_yscale("log")
-            else:
-                ax.set_ylim(bottom=0)
+                ax.tick_params(axis="y", which="minor", length=0)
+            if metric == "rms_std":
+                ax.axhline(1, ls="--", color=INK, lw=.7, zorder=1)
+            ax.set_ylim(*limits)
             for (model, level), (_, color, marker) in zip(readouts, READOUTS, strict=True):
                 y = np.array([stats[seed, model, level, t][metric] for t in STEPS])
                 if metric == "rms_std":
                     y /= y[0]
-                    ax.axhline(1, ls="--", color=INK, lw=.7, zorder=1)
                 elif metric == "mean_pairwise_cosine":
                     y = 1 - y
                 elif metric.endswith(("_fraction", "_cumulative")):
                     y *= 100
+                if not np.all((limits[0] <= y) & (y <= limits[1])):
+                    raise ValueError(f"Values outside the plotted range for {metric}")
                 ax.plot(STEPS, y, color=color, marker=marker, lw=1.2, ms=4, mew=.45, mec="white")
                 ax.plot(0, y[0], color=color, marker=marker, mfc="white", ms=4, mew=.9)
     handles = [Line2D([], [], marker=mark, color=color, label=name, lw=1.2, ms=4)
