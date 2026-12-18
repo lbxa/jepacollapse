@@ -58,8 +58,7 @@ on both fresh seeds. Report each direction even if the mean barely moves.
 
 ## Experimental Design
 
-Use the [four-worker preset](../../configs/train_hjepa_e003.yaml) and
-[long-context model](../../configs/screen/l1-w2s2c11_l2-w1s2c6.yaml)
+Use the [four-worker 11/6 configuration](../../configs/e003/workers4.yaml)
 for every run. Within a seed, vary only `model.levels.0.encoder_batch_size`,
 the maximum number of frames per L1 CNN call. Keep activation checkpointing
 **on**, as in both E003 chunk runs.
@@ -179,7 +178,7 @@ export OMP_NUM_THREADS=8
 export WANDB_RUN_GROUP=hjepa-e006
 export WANDB_RUN_ID="hjepa-e006-seed1-chunk28-${SLURM_JOB_ID:?}"
 out="/scratch/$USER/jepacollapse/perf/E006/$WANDB_RUN_ID"
-python -m physics_hjepa.train_hjepa configs/train_hjepa_e003.yaml \
+python -m physics_hjepa.train_hjepa configs/e003/workers4.yaml \
   train.seed=1 model.levels.0.encoder_batch_size=28 \
   "+run_id=$WANDB_RUN_ID" "out_path=$out" "results_path=$out/results.tsv"
 ```

@@ -1,0 +1,46 @@
+# E001 rapid run, one level with a three-state history.
+experiment: l1-w2s2c3
+
+dataset:
+  name: active_matter
+  num_frames: 16
+  num_frames_per_patch: 2
+  num_chans: 11
+  resolution: 224
+  offset: 8  # Start training windows eight frames apart.
+
+model:
+  dims: [16, 32, 64, 128, 128]
+  num_res_blocks: [3, 3, 3, 9, 3]
+  prediction_mode: teacher_forced
+  checkpoint_encoder: false
+  loss: vicreg
+  levels:
+    - encoder: frame_cnn
+      window: 2
+      stride: 2
+      context: 3
+      encoder_batch_size: 8
+      compression: [64, 8]
+
+train:
+  seed: 0
+  device: cuda
+  num_epochs: 2
+  warmup_epochs: 1
+  batch_size: 2
+  accumulation: 4
+  num_workers: 4
+  prefetch_factor: 2
+  lr: 0.001
+  min_lr: 0.000001
+  weight_decay: 0.05
+  sim_coeff: 2
+  std_coeff: 40
+  cov_coeff: 2
+  probe_every: null  # Evaluate both probes at the final update.
+  collapse_every: probes
+  wandb: true
+
+out_path: ./checkpoints/hjepa_rapid/l1-w2s2c3
+results_path: ./checkpoints/hjepa_rapid/results.tsv

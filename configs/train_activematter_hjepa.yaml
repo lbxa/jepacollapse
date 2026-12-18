@@ -1,9 +1,11 @@
-defaults:
-  - dataset: active_matter
-  - _self_
-
+# Active Matter H-JEPA, 30 epochs with three context states at each level.
 dataset:
+  name: active_matter
   num_frames: 16
+  num_frames_per_patch: 2
+  num_chans: 11
+  resolution: 224
+  offset: 1
 
 model:
   dims: [16, 32, 64, 128, 128]

@@ -12,7 +12,7 @@ if [[ ${1:-} == --submit || ${1:-} == --test-only ]]; then
     if [[ "$action" == --test-only ]]; then options+=(--test-only); fi
 fi
 
-mode=${1:?Expected smoke, rapid or screen followed by experiment names}
+mode=${1:?Expected smoke, rapid or standard followed by experiment names}
 shift
 python=.venv/bin/python
 if [[ ! -x "$python" ]]; then
@@ -26,12 +26,13 @@ case "$mode" in
             (( $# == 0 )) || { echo "Smoke takes no experiment names." >&2; exit 2; }
             exec sbatch "${options[@]}" scripts/active_matter/hjepa_smoke.slurm
         fi
-        config=configs/train_hjepa_rapid.yaml ;;
+        config=configs/hjepa_smoke.yaml ;;
     # Job 77881 took up to 37.5 min training + 6.7 min evaluating on A100.
     # Allow 50% slowdown plus startup, counting evaluation once even at full density.
-    rapid) config=configs/train_hjepa_rapid.yaml; minutes=75 ;;
-    screen) config=configs/train_hjepa_screen.yaml; minutes=480 ;;
-    *) echo "Expected smoke, rapid or screen." >&2; exit 2 ;;
+    rapid) directory=configs/e001/rapid; minutes=75 ;;
+    # Keep the original mode for existing job directories and W&B IDs.
+    standard|screen) directory=configs/e001/standard; minutes=480 ;;
+    *) echo "Expected smoke, rapid or standard." >&2; exit 2 ;;
 esac
 scratch=${HJEPA_SCRATCH:-/scratch/$USER}
 original_id=
@@ -41,15 +42,21 @@ if [[ ${1:-} == --resume ]]; then
         exit 2
     fi
     original_id=$2
+    if [[ $mode == standard && ! -e "$scratch/jepacollapse/standard/$original_id" &&
+          -f "$scratch/jepacollapse/screen/$original_id/experiments.txt" ]]; then
+        mode=screen
+    fi
     plan="$scratch/jepacollapse/$mode/$original_id/experiments.txt"
     [[ -s "$plan" ]] || { echo "No saved experiment list at $plan" >&2; exit 1; }
     set --
     while IFS= read -r experiment; do
         set -- "$@" "$experiment"
     done < "$plan"
+elif [[ $mode == smoke ]]; then
+    [[ $# == 1 && $1 == l1-w2s2c11_l2-w1s2c6 ]] || { echo "Unexpected smoke experiment." >&2; exit 2; }
 elif [[ $# == 1 && $1 == --all ]]; then
     set --
-    for file in configs/screen/*.yaml; do
+    for file in "$directory"/*.yaml; do
         label=${file##*/}
         set -- "$@" "${label%.yaml}"
     done
@@ -58,13 +65,13 @@ elif [[ "$mode" == rapid && $# == 0 ]]; then
         l1-w2s2c11_l2-w1s2c3 l1-w2s2c11_l2-w1s2c6
 fi
 if (( $# == 0 )); then
-    echo "Specify at least one experiment name from configs/screen/." >&2
+    echo "Specify at least one experiment name from $directory/." >&2
     exit 2
 fi
 seen=" "
 for label in "$@"; do
-    if [[ ! "$label" =~ ^[a-z0-9_-]+$ || ! -f "configs/screen/$label.yaml" ]]; then
-        echo "Unknown experiment: $label. See configs/screen/." >&2
+    if [[ $mode != smoke && ( ! "$label" =~ ^[a-z0-9_-]+$ || ! -f "$directory/$label.yaml" ) ]]; then
+        echo "Unknown experiment: $label. See $directory/." >&2
         exit 2
     fi
     if [[ "$seen" == *" $label "* ]]; then
@@ -80,7 +87,7 @@ if [[ "$action" == run ]]; then
 fi
 job="$scratch/jepacollapse/$mode/$original_id"
 results="$job/results.tsv"
-if [[ "$mode" == screen ]]; then results="$PWD/results.tsv"; fi
+if [[ $mode == standard || $mode == screen ]]; then results="$PWD/results.tsv"; fi
 
 experiment_finished() {
     [[ -f "$results" ]] && awk -F '\t' -v id="hjepa-$mode-$1-$original_id" '
@@ -105,13 +112,9 @@ if [[ "$action" != run ]]; then
     if [[ -n "$original_id" ]]; then set -- --resume "$original_id"; fi
     exec sbatch "${options[@]}" --job-name="hjepa-$mode" --time="$minutes" \
         --array="$indices" --output='/scratch/%u/slurm-%x-%A_%a.out' \
-        scripts/active_matter/hjepa_screen.slurm "$mode" "$@"
+        scripts/active_matter/hjepa_e001.slurm "$mode" "$@"
 fi
 
-if [[ ! -f "$config" ]]; then
-    echo "Missing training config: $config" >&2
-    exit 1
-fi
 source scripts/env_setup.sh
 data=$(cd "$THE_WELL_DATA_DIR" && pwd -P)
 if [[ "$mode" != smoke ]]; then
@@ -171,7 +174,6 @@ done
 extra=("results_path=$results")
 if [[ "$mode" == smoke ]]; then
     export THE_WELL_DATA_DIR="$job/subset"
-    extra+=(train.num_epochs=1 train.warmup_epochs=0 dataset.offset=32 train.wandb=false +embeddings_bucket=null)
 else
     extra+=(+train.restart_every=50)
 fi
@@ -179,6 +181,7 @@ fi
 echo "Active Matter: $THE_WELL_DATA_DIR/active_matter/data"
 echo "Results: $results"
 for label in "$@"; do
+    if [[ $mode != smoke ]]; then config="$directory/$label.yaml"; fi
     output="$job/$label"
     mkdir -p "$output"
     if [[ "$mode" != smoke ]]; then
@@ -194,7 +197,7 @@ for label in "$@"; do
         continue
     fi
     echo "Starting $label in $output"
-    "$python" -u -m physics_hjepa.train_hjepa "$config" "screen=$label" \
+    "$python" -u -m physics_hjepa.train_hjepa "$config" \
         "out_path=$output" "+run_id=$WANDB_RUN_ID" "${extra[@]}"
     if [[ "$mode" == smoke ]]; then
         probes=("$output"/probes/*/embeddings.npz)

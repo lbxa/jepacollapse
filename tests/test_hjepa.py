@@ -2,15 +2,19 @@
 
 from copy import deepcopy
 from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from omegaconf import OmegaConf
+from ruamel.yaml import YAML
 import torch
 
 from eval.score import MAX_DIM
 from physics_hjepa.export_embeddings import encode
 from physics_hjepa.hjepa import HierarchicalJEPA
+from physics_hjepa.run_config import load_run
 from physics_hjepa.train_hjepa import probe_shape, training_loader
 from physics_jepa.model import vicreg_loss_3d
 from physics_jepa.utils.hydra import compose
@@ -58,7 +62,34 @@ class HierarchyTests(unittest.TestCase):
         self.assertFalse(first.checkpoint_encoder)
         self.assertEqual(first.encoder_batch_size, 8)
 
-    def test_screen_matrix_and_rapid_schedule(self):
+    def test_standalone_files_can_be_copied_and_renamed(self):
+        configs = Path(__file__).resolve().parents[1] / "configs"
+        single = Path(self.enterContext(TemporaryDirectory())) / "run.yaml"
+        files = [*configs.glob("e001/*/*.yaml"), *configs.glob("e003/*.yaml"),
+                 *configs.glob("e004_e005/*.yaml"), configs / "train_activematter_hjepa.yaml",
+                 configs / "hjepa_smoke.yaml"]
+        self.assertEqual(len(files), 34)
+        outputs = set()
+        for path in files:
+            with self.subTest(path=path):
+                self.assertFalse(path.is_symlink())
+                shutil.copyfile(path, single)
+                raw = YAML(typ="safe").load(single)
+                self.assertNotIn("defaults", raw)
+                self.assertNotIn("${", single.read_text())
+                if "experiment_ids" in raw:
+                    cfg = load_run(single)
+                    self.assertEqual(cfg.model_dump(mode="json"), raw)
+                    output = f"seed{cfg.train.seed}/{cfg.experiment}"
+                else:
+                    cfg = compose(str(single))
+                    self.assertEqual(OmegaConf.to_container(cfg, resolve=True), raw)
+                    output = cfg.out_path
+                self.assertNotIn(output, outputs)
+                outputs.add(output)
+                self.assertEqual(len(HierarchicalJEPA(cfg).levels), len(raw["model"]["levels"]))
+
+    def test_e001_standard_and_rapid_schedules(self):
         # Lower window, lower context, upper stride, upper context, history in frames.
         cases = [
             (2, 3, 2, 3, [6, 10]), (2, 3, 2, 6, [6, 22]),
@@ -74,8 +105,10 @@ class HierarchyTests(unittest.TestCase):
             if stride is not None:
                 label += f"_l2-w1s{stride}c{upper_context}"
             with self.subTest(label=label):
-                cfg = compose(str(configs / "train_hjepa_screen.yaml"), [f"screen={label}"])
-                rapid = compose(str(configs / "train_hjepa_rapid.yaml"), [f"screen={label}"])
+                cfg = compose(str(configs / "e001/standard" / f"{label}.yaml"))
+                rapid = compose(str(configs / "e001/rapid" / f"{label}.yaml"))
+                self.assertEqual(cfg, compose(str(configs / "train_hjepa_screen.yaml"), [f"screen={label}"]))
+                self.assertEqual(rapid, compose(str(configs / "train_hjepa_rapid.yaml"), [f"screen={label}"]))
                 self.assertEqual((cfg.experiment, rapid.experiment), (label, label))
                 self.assertEqual((Path(cfg.out_path).name, Path(rapid.out_path).name), (label, label))
                 self.assertEqual((cfg.dataset.offset, rapid.dataset.offset), (1, 8))

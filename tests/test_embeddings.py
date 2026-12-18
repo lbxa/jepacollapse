@@ -23,6 +23,8 @@ from eval.harness import EvaluationHarness, log_test
 from eval.tracking import TrainingMetrics
 from physics_hjepa.export_embeddings import encode, encode_batches, export as export_hjepa
 from physics_hjepa.hjepa import FrameEncoder, HierarchicalJEPA
+from physics_hjepa.run import run as run_file
+from physics_hjepa.run_config import RunConfig, load_run
 from physics_hjepa.train_hjepa import train
 from physics_jepa.data import get_dataset
 from physics_jepa.export_embeddings import export as export_jepa
@@ -45,9 +47,7 @@ class EmbeddingTests(unittest.TestCase):
         self.offline.enter_context(patch("eval.environment.HF_HUB_OFFLINE", True))
         self.root = self.run_dir / "active_matter"
 
-    def config(self, name, *overrides, frames=None):
-        if frames is None:
-            frames = 8 if name == "train_activematter_hjepa.yaml" else 4
+    def prepare_data(self, frames):
         rng = np.random.default_rng(42)
         for split in score.FOLDERS.values():
             folder = self.root / "data" / split
@@ -61,6 +61,11 @@ class EmbeddingTests(unittest.TestCase):
                     shard["scalars/zeta"] = float(1 - i)
         with h5py.File(self.root / "data/valid/0.h5") as shard:
             self.context = torch.from_numpy(shard["t0_fields/x"][:, :frames]).unsqueeze(1)
+
+    def config(self, name, *overrides, frames=None):
+        if frames is None:
+            frames = 8 if name == "train_activematter_hjepa.yaml" else 4
+        self.prepare_data(frames)
         config = Path(__file__).resolve().parents[1] / "configs" / name
         return compose(str(config), [
             f"dataset.num_frames={frames}", "dataset.num_chans=1", "dataset.resolution=16", "dataset.offset=8",
@@ -189,6 +194,53 @@ class EmbeddingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "configuration changed"):
             train(cfg)
         self.assertEqual(json.loads(updates.read_text()), row)
+
+    def test_e004_e005_paired_training_and_five_diagnostic_passes(self):
+        # Four updates preserve the five checks and partial final batches for both seeds.
+        self.prepare_data(frames=16)
+        directory = Path(__file__).resolve().parents[1] / "configs/e004_e005"
+        orders = {}
+        run_ids = set()
+        for path in sorted(directory.glob("*.yaml")):
+            data = load_run(path).model_dump(mode="json")
+            data["train"].update(device="cpu", required_gpu=None, num_workers=0, prefetch_factor=None,
+                                 expected_windows=14, collapse_every=1, wandb=False)
+            data["dataset"].update(num_chans=1, resolution=16, offset=4)
+            data["model"].update(dims=[2, 4, 4, 8], num_res_blocks=[1, 1, 1, 1])
+            cfg = RunConfig.model_validate(data)
+            run_file(cfg, self.run_dir, "smoke", check_config=False)
+            seed = cfg.train.seed
+            out = self.run_dir / f"seed{seed}" / cfg.experiment
+            self.assertTrue((out / "restart.pt").is_file())
+            recorded = json.loads((out / "launch.json").read_text())["config"]
+            self.assertEqual({k: recorded[k] for k in data}, data)
+            self.assertEqual(torch.load(out / "model.pt", weights_only=True)["config"], recorded)
+            with (out / "results.tsv").open() as stream:
+                row, = csv.DictReader(stream, delimiter="\t")
+            self.assertEqual((row["seed"], row["steps"], row["status"]), (str(seed), "4", "completed"))
+            self.assertNotIn(row["run_id"], run_ids)
+            run_ids.add(row["run_id"])
+            updates = list(map(json.loads, (out / "updates.jsonl").read_text().splitlines()))
+            order = [update["windows"] for update in updates]
+            self.assertEqual([len(batch) for batch in order], [8, 6, 8, 6])
+            self.assertEqual(orders.setdefault(seed, order), order)
+            probes = out / "probes" / row["run_id"]
+            events = list(map(json.loads, (probes / "evaluations.jsonl").read_text().splitlines()))
+            self.assertEqual([row["train/step"] for row in events], list(range(5)))
+            self.assertEqual([row["train/step"] for row in events if "val/linear_mse" in row], [4])
+            self.assertIn("val/knn_mse", events[-1])
+            with np.load(probes / "embeddings.npz") as final:
+                for step, event in enumerate(events):
+                    self.assertTrue((probes / "checkpoints" / str(step) / "model.pt").is_file())
+                    with np.load(probes / f"collapse_{step}.npz") as arrays:
+                        np.testing.assert_array_equal(arrays["ids_val"], final["ids_val"])
+                        for level in range(1, len(cfg.model.levels) + 1):
+                            self.assertEqual(arrays[f"level_{level}/scores"].shape, (4, 3))
+                            for key in ("rms_std", "covariance_rank", "temporal_effective_rank",
+                                        "prediction_mse", "persistence_mse"):
+                                self.assertTrue(np.isfinite(event[f"collapse/level_{level}_{key}"]))
+        self.assertEqual(len(run_ids), 8)
+        self.assertNotEqual(orders[1], orders[2])
 
     def test_hjepa_restart_replays_partial_accumulation_and_preserves_training(self):
         cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "dataset.offset=1",

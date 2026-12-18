@@ -147,8 +147,8 @@ inputs. We record validation error and collapse for every completed run.
 
 ## Experimental Design
 
-We ran the [standard screen](../../configs/train_hjepa_screen.yaml) with
-[contexts 11 and 6](../../configs/screen/l1-w2s2c11_l2-w1s2c6.yaml).
+We ran four variants of the [11/6 model](../../configs/e001/standard/l1-w2s2c11_l2-w1s2c6.yaml).
+Each row below links to the complete configuration for that case.
 Each run uses seed 0, FP32, teacher forcing, per-microbatch VICReg and
 AdamW. Each epoch covers 8,750 windows in 4,375 microbatches of two.
 Four microbatches make one update, except the last update of each epoch,
@@ -156,10 +156,10 @@ which uses three. The total is 2,188 updates.
 
 | Case | Workers | Activation checkpointing | L1 chunk | Compare with |
 | --- | ---: | --- | ---: | --- |
-| `baseline` | 0 | On | 8 | Fresh serial control |
-| `workers4` | 4 | On | 8 | `baseline` |
-| `workers4-chunk32` | 4 | On | 32 | `workers4` |
-| `workers4-no-checkpoint` | 4 | Off | 8 | `workers4` |
+| [`baseline`](../../configs/e003/baseline.yaml) | 0 | On | 8 | Fresh serial control |
+| [`workers4`](../../configs/e003/workers4.yaml) | 4 | On | 8 | `baseline` |
+| [`workers4-chunk32`](../../configs/e003/workers4-chunk32.yaml) | 4 | On | 32 | `workers4` |
+| [`workers4-no-checkpoint`](../../configs/e003/workers4-no-checkpoint.yaml) | 4 | Off | 8 | `workers4` |
 
 The four-worker loader prefetched two batches per worker. Each planned
 screen requested one A100, eight CPUs and 32 GB of host memory for up to
@@ -323,8 +323,8 @@ MSE among the parallel runs.
 
 **Production decision.** The [H-JEPA preset](../../configs/train_activematter_hjepa.yaml)
 now uses four workers, two prefetched batches per worker, chunk 8 and
-activation checkpointing off. Standard and rapid screens inherit these
-settings. The [E003 control](../../configs/train_hjepa_e003.yaml) keeps
+activation checkpointing off. The standard and rapid files specify these
+settings directly. The [E003 control](../../configs/e003/workers4.yaml) keeps
 checkpointing on so the original comparisons remain reproducible.
 The speed gain justified the change. The cause of the validation gap
 remains open. Paired seeds and duplicate serial runs could distinguish
@@ -346,8 +346,8 @@ Use the [Burst setup](../../README.md#setup) and the
 [Slurm launcher](../../scripts/active_matter/run_hjepa_e003.sh) added
 in [4ab265b](https://github.com/lbxa/jepacollapse/tree/4ab265b28336c9940a9df27774281e3b8bf82ad1).
 The [trainer](../../physics_hjepa/train_hjepa.py) constructs its own
-loader on fresh starts and restarts using the [E003 preset](../../configs/train_hjepa_e003.yaml).
-The following commands launch four independent two-epoch screens and
+loader on fresh starts and restarts using the [file for each case](../../configs/e003).
+The following commands launch four independent two-epoch runs and
 one separate restart check. Each requests one A100.
 
 ```bash
