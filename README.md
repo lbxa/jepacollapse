@@ -237,6 +237,7 @@ schedule and seed together.
 | E003 | [Four performance comparisons](configs/e003) | Data loading, frame batch size and encoder checkpointing |
 | E004 and E005 | [Eight runs](configs/e004_e005) | Context length, depth and seed. Two seed-1 runs serve both experiments. |
 | [E010](index/E010/E010.mdx#experiment-matrix) | [18 runs](configs/e010) | Compare L1 and L2 at five checkpoints for six configurations and seeds 3–5. |
+| [E011](index/E011/E011.mdx#experiment-matrix) | [18 runs](configs/e011) | Isolate the effects of L2 gradients, the learned encoder, prediction and regularization on L1 across seeds 6–8. |
 
 #### Run E004 or E005
 

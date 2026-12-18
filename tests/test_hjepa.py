@@ -329,7 +329,7 @@ class HierarchyTests(unittest.TestCase):
         video = torch.randn(2, 2, 9, 16, 16)
         with patch("torch.randint", return_value=torch.tensor(5)) as draw:
             pred, _ = model(video)
-        draw.assert_called_once_with(6, ())
+        draw.assert_called_once_with(6, (), generator=None)
         lower, upper = model.encode(video)
         expected, _ = model.levels[1].forecast(upper)
         torch.testing.assert_close(pred, expected)

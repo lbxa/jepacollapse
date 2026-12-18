@@ -1,0 +1,161 @@
+---
+id: E011
+name: Does L1 need a learned second level?
+status: proposed
+outcome: pending
+link: null
+description: Test whether a second prediction timescale can improve L1 recovery without learning another representation.
+seeds: [6, 7, 8]
+relations:
+  - type: extends
+    experiment: E010
+    reason: Isolate the extra gradient reaching L1 while matching crops and VICReg partitions.
+  - type: motivated_by
+    experiment: E005
+    reason: Test whether the context-three kNN gain comes at a cost to linear recovery.
+---
+
+# E011 · Does L1 need a learned second level?
+
+## Motivation
+
+[E010](../E010/E010.mdx#interpretation) found better kNN recovery at L1
+on all three seeds after adding L2. The learned L2 map improved on its
+own L1 only once. The models also saw different prediction problems.
+Only 7.5% of L1 crop starts matched across the two architectures.
+
+Before adding another level, decide whether to learn a separate representation
+at each timescale or train one representation with multiple prediction heads.
+
+## Hypothesis
+
+Predicting farther ahead improves L1 recovery even when the second head
+reads L1 states directly. An extra variance and covariance penalty alone
+will explain less of the gain.
+
+## Prediction
+
+At update 2,188, B should have lower **L1 validation kNN MSE** than C.
+D and E should also beat A. If only B improves, the learned map merits
+further testing. If F matches D while E fails, investigate regularization
+before attributing the improvement to forecasting.
+
+## Experimental Design
+
+Use E010's original context-three comparison. L1 encodes frame pairs at
+stride two. L2 reads one L1 state every two L1 steps. Both predictors see
+teacher-forced histories of one, two and three states. One forecast step
+spans two frames at L1 and four at L2. Hold these intervals fixed.
+
+### Experiment matrix
+
+Each link opens a standalone run file. Numbers are independent array tasks.
+All runs retain the full L1 objective. The table shows what L2 contributes.
+
+| Run | L2 encoder | Prediction MSE | Variance and covariance | Updates L1 | Seed 6 | Seed 7 | Seed 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A · `single` | — | — | — | — | [0](../../configs/e011/0-single-seed6.yaml) | [6](../../configs/e011/6-single-seed7.yaml) | [12](../../configs/e011/12-single-seed8.yaml) |
+| B · `learned` | MLP | Yes | Yes | Yes | [1](../../configs/e011/1-learned-seed6.yaml) | [7](../../configs/e011/7-learned-seed7.yaml) | [13](../../configs/e011/13-learned-seed8.yaml) |
+| C · `stop` | MLP | Yes | Yes | No | [2](../../configs/e011/2-stop-seed6.yaml) | [8](../../configs/e011/8-stop-seed7.yaml) | [14](../../configs/e011/14-stop-seed8.yaml) |
+| D · `identity` | Identity | Yes | Yes | Yes | [3](../../configs/e011/3-identity-seed6.yaml) | [9](../../configs/e011/9-identity-seed7.yaml) | [15](../../configs/e011/15-identity-seed8.yaml) |
+| E · `prediction` | Identity | Yes | No | Yes | [4](../../configs/e011/4-prediction-seed6.yaml) | [10](../../configs/e011/10-prediction-seed7.yaml) | [16](../../configs/e011/16-prediction-seed8.yaml) |
+| F · `regularization` | Identity | No | Yes | Yes | [5](../../configs/e011/5-regularization-seed6.yaml) | [11](../../configs/e011/11-regularization-seed7.yaml) | [17](../../configs/e011/17-regularization-seed8.yaml) |
+
+C detaches L1 states before the L2 encoder. Its encoder and predictor
+still train. D–F keep the same predictor as B. Full VICReg weights
+prediction, variance and covariance by 2, 40 and 2. E sets the last two
+weights to zero. F sets only the first to zero and regularizes both the
+predictions and targets. Its predictor still receives gradients. Raw
+diagnostics include terms with zero weight.
+
+### Controls and budget
+
+- Train for two epochs on 8,750 Active Matter windows per epoch. Use 32
+  frames per window at 224 × 224, AdamW, one warmup epoch, two windows
+  per microbatch and four microbatches per full update. Each of 18 runs
+  requests one A100 for up to eight hours, a ceiling of 144 GPU-hours.
+- Pair by seed. The [model](../../physics_hjepa/hjepa.py) isolates MLP
+  initialization so all L2 predictors start alike. It keys crops and
+  [VICReg shuffles](../../regularizers/vicreg.py) by seed, stream, level and
+  absolute microbatch. The [trainer](../../physics_hjepa/train_hjepa.py)
+  preserves that index across restarts. Each arm encodes the full clip
+  in chunks of eight so L1 sees identical frame batches. Check peak memory
+  on A100 because this processes more frames than E010's crop optimization.
+- Compare window order, crop starts, learning rates and input hashes where
+  available in the update traces. Verify matching initial L1 probes.
+  A and C should have matching L1 losses and probe trajectories up to
+  numerical noise. Investigate drift before interpreting any advantage.
+  Keep failed, collapsed or unmatched runs visible.
+
+## Evidence
+
+Pending. Record the training revision, GPU, job IDs, direct W&B links for
+all attempts, trace checks and checkpoint locations here. Store per-level
+measurements beside this record. Keep the test split reserved.
+
+## Observations
+
+No training results yet.
+
+### Untrained baseline
+
+Probe each model at initialization and updates 547, 1,094, 1,641 and 2,188.
+Use the same frozen readout, validation windows and tuning grid at each
+point. Report evaluation cost and trained minus untrained MSE by seed,
+level, probe and target. Show each seed's baseline on every figure.
+Exclude step zero from selection. Dense identity readouts must equal L1.
+Use them as a consistency check and count each result only once.
+
+## Interpretation
+
+Compare L1 at the fixed endpoint, regardless of which top-level checkpoint
+the trainer selects. Report paired differences for all three seeds and
+their mean. Negative differences favor the first arm.
+
+| Difference | What it measures |
+| --- | --- |
+| B − C | Effect of letting the full learned L2 objective update L1 |
+| B − D | Contribution of learning a separate encoder at the same stride |
+| D − F and E − A | Prediction with and without upper regularization |
+| D − E and F − A | Regularization with and without upper prediction |
+| D − E − F + A | Interaction between the two loss components |
+
+Check linear MSE, α and ζ separately, fixed-k recovery, effective rank,
+spread and temporal variation. Compare kNN against predicting the training
+mean and forecast MSE against copying the previous state. A lower kNN
+error alone cannot establish useful forecasting or greater abstraction.
+
+## Decision
+
+Require the primary B − C improvement on all three eligible seeds before
+crediting gradient flow. Favor a learned hierarchy for follow-up if B also
+beats D consistently without increasing mean L1 linear error. If D or E
+matches or beats B across seeds, prioritize a shared encoder with a second
+head. Mixed results leave the choice open. To separate the longer horizon
+from the effect of another head, a follow-up must also test a same-stride head.
+
+## Related Experiments
+
+- [E010](../E010/E010.mdx#decision) located the gain at L1 and proposed the gradient control.
+- [E005](../E005/E005.mdx) found different effects on neighborhood and linear recovery.
+
+# Reproduction instructions
+
+Check the [controls](../../tests/test_hjepa_ablation.py) and inspect the
+array from the repository root.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_hjepa_ablation.py'
+.venv/bin/python -m unittest discover -s tests -k e011
+bash scripts/active_matter/run_hjepa_e011.sh --plan
+```
+
+On Burst, use a clean checkout of the recorded training revision.
+The [Slurm script](../../scripts/active_matter/hjepa_e011.slurm) runs each
+array task independently. Append task numbers for a partial submission.
+
+```bash
+source scripts/env_setup.sh
+bash scripts/active_matter/run_hjepa_e011.sh --test-only
+bash scripts/active_matter/run_hjepa_e011.sh --submit
+```

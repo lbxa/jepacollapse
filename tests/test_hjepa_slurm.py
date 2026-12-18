@@ -188,6 +188,18 @@ class BurstLauncherTests(unittest.TestCase):
                               f"--root {self.root}/jepacollapse/E010/42 --group hjepa-e010-42", log)
         self.launch("--submit", "18", script=E010, success=False)
 
+    def test_e011_submits_independent_tasks_and_preserves_sparse_indices(self):
+        self.paired_checkout("e011")
+        launcher = "scripts/active_matter/run_hjepa_e011.sh"
+        batch = "scripts/active_matter/hjepa_e011.slurm"
+        submission = self.preflight("--test-only", script=launcher, SBATCH_DEPENDENCY="afterok:123").stdout
+        self.assertIn(f"--array={','.join(map(str, range(18)))} {batch} HEAD", submission)
+        self.assertNotIn("--dependency", submission)
+        self.assertIn("--array=17,2", self.preflight("--submit", "17", "2", script=launcher).stdout)
+        log = self.launch("HEAD", script=batch, SLURM_ARRAY_JOB_ID="42", SLURM_ARRAY_TASK_ID="17")
+        self.assertIn("physics_hjepa.run configs/e011/17-regularization-seed8.yaml "
+                      f"--root {self.root}/jepacollapse/E011/42 --group hjepa-e011-42", log)
+
     def test_e004_e005_submission_and_sparse_retry(self):
         runs = self.paired_checkout()
         plan = self.preflight("--plan").stdout

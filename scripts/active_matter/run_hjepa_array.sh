@@ -7,6 +7,7 @@ shift
 case "$study" in
     e004_e005) directory=E004-E005; tasks=8 ;;
     e010) directory=E010; tasks=18 ;;
+    e011) directory=E011; tasks=18 ;;
     *) echo "Unknown H-JEPA array: $study" >&2; exit 2 ;;
 esac
 launcher=scripts/active_matter/run_hjepa_$study.sh

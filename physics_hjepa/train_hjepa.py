@@ -169,7 +169,10 @@ def _train_epochs(cfg, model, loader, optimizer, scheduler, output, harness, tra
                 group_size = min(settings.accumulation, len(loader) - i)
                 optimizer.zero_grad(set_to_none=True)
             video = torch.cat((batch["context"], batch["target"]), dim=2).to(settings.device)
-            _, metrics = model(video)
+            if model.paired_seed is None:
+                _, metrics = model(video)
+            else:
+                _, metrics = model(video, microbatch=epoch * len(loader) + i)
             if trace is not None:
                 trace.record_crops(model.last_crop_starts)
             harness.tracker.observe(metrics, len(video))
