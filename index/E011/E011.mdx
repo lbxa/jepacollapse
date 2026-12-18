@@ -89,9 +89,27 @@ diagnostics include terms with zero weight.
 
 ## Evidence
 
-Pending. Record the training revision, GPU, job IDs, direct W&B links for
-all attempts, trace checks and checkpoint locations here. Store per-level
-measurements beside this record. Keep the test split reserved.
+### A100 preflight
+
+**A and C matched exactly through three optimizer updates on each of
+seeds 6, 7 and 8.** The [preflight](./preflight.py) fed both models the
+same 12 Active Matter microbatches per seed, with two windows per
+microbatch. It compared initial L1 weights, L1 crop starts and losses
+on every microbatch, then accumulated L1 gradients and updated weights
+at each optimizer step. The detached L2 encoder and predictor both
+received finite, nonzero gradients.
+
+Burst job `84563` ran [revision e0d7bd2](https://github.com/lbxa/jepacollapse/commit/e0d7bd2aa0331cdaf743a5ac5f48000b53b8ea5a)
+on an NVIDIA A100-SXM4-40GB with PyTorch 2.15.0+cu132. Slurm requeued
+the job three times during node startup. It completed on `b-19-64` in
+105 seconds with exit code 0. Peak allocated memory was 17.519 GiB
+with both models resident for each seed. The log is
+`/scratch/$USER/slurm-e011-preflight-84563.out`.
+
+Slurm accepted all 18 tasks in a dry run. The preflight used one
+shared loader and skipped evaluation, checkpointing and W&B logging.
+Independent data order and L1 probe agreement over 2,188 updates still
+require the full runs.
 
 ## Observations
 
@@ -150,7 +168,14 @@ array from the repository root.
 bash scripts/active_matter/run_hjepa_e011.sh --plan
 ```
 
-On Burst, use a clean checkout of the recorded training revision.
+On Burst, use a clean checkout and run the [paired GPU check](../../scripts/active_matter/hjepa_e011_preflight.slurm)
+separately from the training array.
+
+```bash
+source scripts/env_setup.sh
+sbatch --export=ALL scripts/active_matter/hjepa_e011_preflight.slurm "$(git rev-parse HEAD)"
+```
+
 The [Slurm script](../../scripts/active_matter/hjepa_e011.slurm) runs each
 array task independently. Append task numbers for a partial submission.
 
