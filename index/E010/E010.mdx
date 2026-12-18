@@ -1,7 +1,7 @@
 ---
 id: E010
 name: Where H-JEPA gains neighborhood recovery and loses linear recovery
-status: proposed
+status: running
 outcome: pending
 link: ../../configs/e010
 description: Probe each level of six H-JEPA configurations on three fresh seeds to locate the kNN gain and linear loss for α and ζ.
@@ -150,16 +150,38 @@ time separately.
 
 ## Evidence
 
-Proposed on `research/E010`. No Slurm or W&B IDs have been assigned.
-The [run files](../../configs/e010), [array launcher](../../scripts/active_matter/run_hjepa_e010.sh)
-and [batch script](../../scripts/active_matter/hjepa_e010.slurm) define
-the planned runs. For each attempt, record the training commit, GPU,
-Slurm IDs, seed, direct W&B link, outcome and checkpoint locations here.
-Keep intermediate tables and figures in this directory.
+Burst accepted all 18 tasks in Slurm array **83765** on December 18,
+2026 at 10:26:18 UTC. The [array launcher](../../scripts/active_matter/run_hjepa_e010.sh)
+submitted the [batch script](../../scripts/active_matter/hjepa_e010.slurm)
+from [training revision `306ef0b`](https://github.com/lbxa/jepacollapse/commit/306ef0b498d4d8bfeb689c5dd7582ed93959fcc8)
+on `research/E010`. Each task requested one GPU on `c12m85-a100-1`
+with no dependencies. Slurm allocated nodes to tasks 0–4 first and
+queued tasks 5–17 under the account's GPU-minute limit.
+
+The [matrix](#experiment-matrix) maps each array index to its YAML.
+Tasks `83765_0` through `83765_5` use seed 3, tasks 6–11 use seed 4
+and tasks 12–17 use seed 5. The launcher assigns W&B group
+`hjepa-e010-83765` and run IDs of the form
+`hjepa-e010-83765-seed<seed>-<experiment>`. Each run writes to
+`/scratch/$USER/jepacollapse/E010/83765/seed<seed>/<experiment>/`.
+Slurm logs are in `/scratch/$USER/slurm-hjepa-e010-83765_<task>.out`.
+
+At 10:29 UTC the first five trainers reported **NVIDIA A100-SXM4-40GB**
+devices and had begun the untrained evaluation on 8,750 training windows.
+The W&B links below match their saved `launch.json` records. Tasks 5–17
+were still queued and had no W&B records at that check.
+
+| Array task | Slurm job | Seed | W&B run |
+| --- | ---: | ---: | --- |
+| `83765_0` | 83766 | 3 | [Single 3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e010-83765-seed3-l1-w2s2c3) |
+| `83765_1` | 83767 | 3 | [3/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e010-83765-seed3-l1-w2s2c3_l2-w1s2c3) |
+| `83765_2` | 83768 | 3 | [3/6](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e010-83765-seed3-l1-w2s2c3_l2-w1s2c6) |
+| `83765_3` | 83769 | 3 | [Single 11](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e010-83765-seed3-l1-w2s2c11) |
+| `83765_4` | 83770 | 3 | [11/3](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e010-83765-seed3-l1-w2s2c11_l2-w1s2c3) |
 
 ## Observations
 
-Pending A100 runs. Evaluate the fixed checkpoints from `evaluations.jsonl`.
+Results are pending. Evaluate the fixed checkpoints from `evaluations.jsonl`.
 The run summary contains the best eligible top-level checkpoint, which
 can differ from the planned endpoint.
 
