@@ -11,7 +11,8 @@ from typing import List, Sequence
 def _legacy_hjepa_selection(config_file, overrides):
     """Translate old E001 commands to a single file, keeping historical run IDs usable."""
     path = Path(config_file)
-    if path.name not in {"train_hjepa_screen.yaml", "train_hjepa_rapid.yaml"} or not path.is_symlink():
+    schedule = {"train_hjepa_screen.yaml": "standard", "train_hjepa_rapid.yaml": "rapid"}.get(path.name)
+    if schedule is None or not (path.parent / "e001" / schedule).is_dir():
         return config_file, overrides
     selections = [arg for arg in overrides if arg.startswith("screen=")]
     if not selections:
@@ -19,7 +20,7 @@ def _legacy_hjepa_selection(config_file, overrides):
     label = selections[0].removeprefix("screen=")
     if len(selections) != 1 or not label or Path(label).name != label:
         raise ValueError("Expected one E001 configuration name")
-    selected = path.resolve().with_name(f"{label}.yaml")
+    selected = path.parent / "e001" / schedule / f"{label}.yaml"
     if not selected.is_file():
         raise ValueError(f"Unknown E001 configuration {label!r}")
     return str(selected), [arg for arg in overrides if arg != selections[0]]
