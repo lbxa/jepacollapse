@@ -50,6 +50,12 @@ The separate `svreg-gb8` run follows the [E004/E005 control](../../configs/e004_
 sbatch --array=2 scripts/active_matter/e007.sbatch svreg-gb8
 ```
 
+The separate `svreg-gb8-30ep` run starts from seed 1 with a 30-epoch cosine schedule and the same accumulation and diagnostic settings. Compare it with the original SVReg run at matching epochs. Check the partition time limit before requesting two days.
+
+```bash
+sbatch --array=2 --time=2-00:00:00 scripts/active_matter/e007.sbatch svreg-gb8-30ep
+```
+
 ## Evidence
 [W&B project](https://wandb.ai/noga-nyu/JEPA-anti-collapse), group E007.
 The Slurm launcher creates a Markdown run record here with its requested W&B link, seed,

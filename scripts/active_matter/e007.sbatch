@@ -27,10 +27,12 @@ case "$mode" in
   sigreg-b8)
     [[ "$SLURM_ARRAY_TASK_ID" == 1 && "$SLURM_ARRAY_TASK_COUNT" == 1 ]] || exit 2
     variant=sigreg-b8 ;;
-  svreg-gb8)
+  svreg-gb8|svreg-gb8-30ep)
     [[ "$SLURM_ARRAY_TASK_ID" == 2 && "$SLURM_ARRAY_TASK_COUNT" == 1 ]] || exit 2
     variant=svreg
-    set -- train.batch_size=2 +train.target_global_batch_size=8 train.num_epochs=2 train.collapse_every=547
+    epochs=2
+    if [[ "$mode" == svreg-gb8-30ep ]]; then epochs=30; fi
+    set -- train.batch_size=2 +train.target_global_batch_size=8 "train.num_epochs=$epochs" train.collapse_every=547
     ;;
   *) exit 2 ;;
 esac
