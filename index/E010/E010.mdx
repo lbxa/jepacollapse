@@ -54,8 +54,15 @@ difference appears before and after the L2 map.
 
 The learned L2 transformation brings windows with similar ζ values closer
 together while making ζ harder to recover with one linear map. If the
-trade-off starts at L1, the training of the shared encoder is the more
-promising place to investigate.
+trade-off already appears at L1, we should test whether gradients from
+the L2 loss change what L1 learns.
+
+In the [3/3 model](../../configs/e010/1-3-3-seed3.yaml), each level has
+its own encoder. [L1’s frame CNN and temporal compressor](https://github.com/lbxa/jepacollapse/blob/306ef0b498d4d8bfeb689c5dd7582ed93959fcc8/physics_hjepa/hjepa.py#L87-L95)
+produce the states that [L2’s MLP](https://github.com/lbxa/jepacollapse/blob/306ef0b498d4d8bfeb689c5dd7582ed93959fcc8/physics_hjepa/hjepa.py#L103-L120)
+takes as input. [The model passes those states to L2 and sums the two VICReg losses](https://github.com/lbxa/jepacollapse/blob/306ef0b498d4d8bfeb689c5dd7582ed93959fcc8/physics_hjepa/hjepa.py#L284-L302).
+When the [trainer backpropagates that sum](https://github.com/lbxa/jepacollapse/blob/306ef0b498d4d8bfeb689c5dd7582ed93959fcc8/physics_hjepa/train_hjepa.py#L171-L179),
+both losses can update L1’s weights.
 
 ## Prediction
 
