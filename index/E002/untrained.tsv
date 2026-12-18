@@ -1,0 +1,3 @@
+chunk	reference	seed	source	job	linear_mse	knn_mse	mean_mse
+8	hjepa-screen-l1-w2s2c11_l2-w1s2c6-78036	0	reconstructed	83001	0.4030210433359538	1.5264031650674017	0.9647121042016777
+32	hjepa-e003-LQpiOzIC-workers4-chunk32	0	reconstructed	83009	0.40302890803767133	1.526767283719774	0.9648980958787228

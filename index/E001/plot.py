@@ -8,7 +8,7 @@ from string import ascii_uppercase
 
 import matplotlib as mpl
 from matplotlib.figure import Figure
-from matplotlib.ticker import LogLocator, NullFormatter, NullLocator
+from matplotlib.lines import Line2D
 
 
 HERE = Path(__file__).resolve().parent
@@ -99,75 +99,59 @@ def load_screen():
     return runs, levels
 
 
-def layout(left_title, right_title):
-    """Keep the two figures aligned at their final, double-column print size."""
-    fig = Figure(figsize=(180 / 25.4, 76 / 25.4))
-    left, right = fig.subplots(1, 2, width_ratios=(1.2, 1))
-    fig.subplots_adjust(left=.090, right=.973, bottom=.18, top=.855, wspace=.48)
-    for x, letter, title in [(.017, "A", left_title), (.511, "B", right_title)]:
-        fig.text(x, .937, letter, fontsize=11, weight="bold", va="center")
-        fig.text(x + .034, .937, title, fontsize=9, weight="bold", va="center")
-    right.spines["left"].set_visible(False)
-    right.tick_params(axis="y", length=0, pad=6)
-    right.set_axisbelow(True)
-    right.grid(axis="y", lw=.5, color="#DFE3E6", linestyle=(0, (1.5, 2)))
-    return fig, left, right
+def load_initial():
+    ids = {f"hjepa-screen-{key}-78036": label for key, label in LABELS.items()}
+    runs, levels = {}, {}
+    for row in records("untrained.tsv"):
+        label = ids[row["run_id"]]
+        if row["source"] != "reconstructed" or row["seed"] != "0" or label in runs:
+            raise ValueError(f"Unexpected E001 reference for {label}")
+        for level in (1, 2):
+            if row[f"l{level}_covariance_rank"]:
+                levels[label, level] = Level(*(float(row[f"l{level}_{key}"]) for key in
+                    ("covariance_rank", "rms_std", "prediction_mse", "persistence_mse")))
+        top = levels[label, 2] if (label, 2) in levels else levels[label, 1]
+        runs[label] = Run(float(row["linear_mse"]), float(row["knn_mse"]), top.rank, top.spread)
+    return runs, levels
 
 
-def scatter(ax, points, offsets):
-    """Offsets in print points keep labels clear without moving measurements."""
-    for label, xy in points.items():
-        focus = label in (SINGLE, BASE)
-        color = BLUE if focus else GRAY
-        ax.plot(*xy, marker="D" if label == BASE else "o", ms=5.1 if focus else 4,
-                mfc="white" if label == SINGLE else color, mec=color,
-                mew=1.2 if label == SINGLE else 0, linestyle="none")
-        dx, dy = offsets[label]
-        align = "center" if dx == 0 else "right" if dx < 0 else "left"
-        ax.annotate(label, xy, xytext=(dx, dy), textcoords="offset points",
-                    ha=align, va="center", color=color,
-                    weight="bold" if focus else "normal", size=8 if focus else 7.5)
+def legend(fig):
+    handles = [Line2D([], [], marker="o", mfc="white", mec=INK, ms=4.6, ls="none"),
+               Line2D([], [], marker="s", color=BLUE, ms=4, ls="none")]
+    fig.legend(handles, ["Untrained baseline", "Update 2,188"], ncol=2, frameon=False,
+               loc="upper center", handlelength=1, handletextpad=.5, columnspacing=1.4)
 
 
-def paired_points(ax, rows, series):
-    """Connect only observations from the same comparison. A missing L2 stays blank."""
-    positions = range(len(rows))
-    ax.set_yticks(positions, [label for label, _, _ in rows])
-    ax.set_ylim(len(rows) - .4, -.6)
-    # Separate close markers vertically. The quantitative x positions stay exact.
-    pt = ax.figure.dpi / 72
-    row_height = ax.bbox.height / len(rows)
-    first_y, second_y = [], []
-    for y, (_, first, second) in enumerate(rows):
-        offset = 0
-        if second is not None:
-            x1, x2 = ax.transData.transform([(first, y), (second, y)])[:, 0]
-            if abs(x2 - x1) < 5.5 * pt:
-                offset = 2.7 * pt / row_height
-            ax.plot([first, second], [y - offset, y + offset], color=RULE, lw=.8, zorder=1)
-        first_y.append(y - offset)
-        second_y.append(y + offset)
-    ax.plot([a for _, a, _ in rows], first_y, "o", ms=4.1, mew=.9,
-            mec=INK, mfc="white", label=series[0])
-    ax.plot([b for _, _, b in rows], second_y, "s", ms=3.9, mew=0,
-            color=BLUE, label=series[1])
-    ax.legend(ncol=2, frameon=False, loc="center right",
-              bbox_to_anchor=(.982, .937), bbox_transform=ax.figure.transFigure,
-              borderpad=0, borderaxespad=0, columnspacing=1.2, handlelength=1,
-              handletextpad=.4)
+def paired_axes(axes, labels, panels):
+    for ax, (title, scale, values) in zip(axes, panels, strict=True):
+        ax.set_title(title, pad=7, weight="bold", fontsize=8.5)
+        ax.set(yscale="linear", xscale=scale, yticks=range(len(labels)), yticklabels=labels,
+               ylim=(len(labels) - .5, -.5))
+        ax.spines["left"].set_visible(False)
+        ax.grid(axis="y", color="#DEE3E7", lw=.55)
+        ax.set_axisbelow(True)
+        ax.tick_params(axis="y", length=0, pad=6)
+        ax.tick_params(axis="x", labelsize=7)
+        ax.margins(x=.09)
+        for pos, pair in enumerate(values):
+            if pair is None:
+                continue
+            start, end = pair
+            ax.plot([start, end], [pos, pos], color=RULE, lw=1.1)
+            ax.plot(start, pos, "o", ms=5.5, mec=INK, mfc="white", mew=.9)
+            ax.plot(end, pos, "s", color=BLUE, ms=3.5, mew=0)
 
 
-def probe_figure(runs):
-    fig, ax, change = layout("Validation error by L1/L2 context", "Matched comparisons")
-    ax.set(xlim=(.4, .93), ylim=(.98, 1.51), xticks=[.4, .5, .6, .7, .8, .9],
-           yticks=[1, 1.1, 1.2, 1.3, 1.4, 1.5], xlabel="Linear MSE", ylabel="kNN MSE")
-    scatter(ax, {k: (v.linear, v.knn) for k, v in runs.items()}, {
-        SINGLE: (0, -9), BASE: (7, 0), "Single 11": (-5, 5), "11/3": (5, -3),
-        "11/6": (5, 1), "3/2": (5, 0), "3/5": (-5, 0), "3/6": (5, -2),
-        STRIDE: (5, 4), WIDE: (5, 0),
-    })
-
-    # Only the stride-4 model has a matched wide-window variant.
+def probe_figure(runs, initial):
+    fig = Figure(figsize=(180 / 25.4, 135 / 25.4))
+    top, bottom = fig.subplots(2, 2, sharey="row")
+    fig.subplots_adjust(left=.215, right=.978, top=.862, bottom=.069, hspace=.42, wspace=.14)
+    labels = list(LABELS.values())
+    panels = []
+    for metric, title in (("linear", "Linear MSE"), ("knn", "kNN MSE")):
+        pairs = [(getattr(initial[k], metric), getattr(runs[k], metric)) for k in labels]
+        panels.append((title, "linear", pairs))
+    paired_axes(top, labels, panels)
     contrasts = [(f"Add L2 to {ref}", ref, alt) for ref, alt in DEPTH_PAIRS.values()] + [
         ("L1 context  3 → 11", BASE, "11/3"),
         ("L2 context  3 → 2", BASE, "3/2"),
@@ -176,42 +160,36 @@ def probe_figure(runs):
         ("L2 stride  2 → 4", *STRIDE_PAIR),
         ("L1 window  2 → 6", STRIDE, WIDE),
     ]
-    rows = []
-    for name, ref, alt in contrasts:
-        before, after = runs[ref], runs[alt]
-        rows.append((name, after.linear - before.linear, after.knn - before.knn))
-    change.set(xlim=(-.29, .46), xlabel="Change in MSE")
-    change.set_xticks([-.2, 0, .2, .4], ["−0.2", "0", "+0.2", "+0.4"])
-    change.axvline(0, color=GRAY, lw=.7, ls=(0, (3, 2)), zorder=0)
-    paired_points(change, rows, ("Linear", "kNN"))
+    panels = []
+    for ax, metric, title in zip(bottom, ("linear", "knn"), ("Linear", "kNN"), strict=True):
+        ax.axvline(0, lw=.8, color=GRAY, ls="--", zorder=1)
+        pairs = [tuple(getattr(data[b], metric) - getattr(data[a], metric) for data in (initial, runs))
+                 for _, a, b in contrasts]
+        panels.append((f"{title} MSE difference", "linear", pairs))
+    paired_axes(bottom, [name for name, _, _ in contrasts], panels)
+    legend(fig)
     return fig
 
 
-def collapse_figure(runs, levels):
-    fig, ax, errors = layout("Final embedding by L1/L2 context", "Next-state prediction")
-    ax.set(yscale="log", xlim=(40, 177), ylim=(95, 1200), xticks=[50, 75, 100, 125, 150, 175],
-           xlabel="Effective covariance rank", ylabel=r"RMS spread ($\times 10^{-6}$, log scale)")
-    ax.set_yticks([100, 200, 400, 800], ["100", "200", "400", "800"])
-    ax.yaxis.set_minor_locator(NullLocator())
-    scatter(ax, {k: (v.rank, 1e6 * v.spread) for k, v in runs.items()}, {
-        SINGLE: (-7, 3), BASE: (6, 0), "Single 11": (5, 0), "11/3": (5, 0),
-        "11/6": (5, -3), "3/2": (-5, -4), "3/5": (5, 0), "3/6": (-5, -1),
-        STRIDE: (-5, -1), WIDE: (0, 10),
-    })
-
-    rows = []
-    for label in LABELS.values():
-        lower, upper = levels[label, 1], levels.get((label, 2))
-        rows.append((label, lower.error_ratio, upper.error_ratio if upper else None))
-    errors.set(xscale="log", xlim=(1000, 170000), xlabel="Predictor MSE / copy MSE (log scale)")
-    errors.set_xticks([1e3, 1e4, 1e5], ["1,000", "10,000", "100,000"])
-    errors.xaxis.set_minor_locator(LogLocator(subs=(2, 5)))
-    errors.xaxis.set_minor_formatter(NullFormatter())
-    paired_points(errors, rows, ("L1", "L2"))
+def collapse_figure(runs, levels, initial, initial_levels):
+    fig = Figure(figsize=(180 / 25.4, 93 / 25.4))
+    axes = fig.subplots(1, 4, sharey=True)
+    fig.subplots_adjust(left=.182, right=.978, bottom=.12, top=.80, wspace=.19)
+    labels = list(LABELS.values())
+    panels = []
+    for metric, title, scale in (("rank", "Effective rank", "linear"), ("spread", "RMS spread", "log")):
+        pairs = [(getattr(initial[k], metric), getattr(runs[k], metric)) for k in labels]
+        panels.append((title, scale, pairs))
+    for level in (1, 2):
+        pairs = [(initial_levels[k, level].error_ratio, levels[k, level].error_ratio)
+                 if (k, level) in levels else None for k in labels]
+        panels.append((f"L{level} forecast / copy", "log", pairs))
+    paired_axes(axes, labels, panels)
+    legend(fig)
     return fig
 
 
-def matched_figure(runs, comparisons):
+def matched_figure(runs, initial, comparisons):
     """Use the same physical scale for the stride and depth comparisons."""
     metrics = [
         ("Linear MSE", "linear"),
@@ -223,32 +201,36 @@ def matched_figure(runs, comparisons):
     rows = [0, 1, 2, 3.5, 4.5]
     n = len(comparisons)
     width = 27 + n * 51  # mm, including the shared metric labels
-    fig = Figure(figsize=(width / 25.4, 55 / 25.4))
+    fig = Figure(figsize=(width / 25.4, 77 / 25.4))
     axes = fig.subplots(1, n, sharey=True, squeeze=False)[0]
-    fig.subplots_adjust(left=26 / width, right=1 - 1 / width, bottom=.055, top=.745, wspace=0)
+    fig.subplots_adjust(left=26 / width, right=1 - 1 / width, bottom=.055, top=.72, wspace=0)
+    fig.text(.5, .965, "Untrained baseline (gray) and update 2,188 (blue)", ha="center", va="top", size=8)
     for letter, ax, (title, setting, pair) in zip(ascii_uppercase, axes, comparisons):
-        before, after = (runs[label] for label in pair)
-        # Compute each run's mean MSE before taking the percentage change.
-        changes = [100 * (getattr(after, key) / getattr(before, key) - 1) for _, key in metrics]
-        bars = ax.barh(rows, changes, height=.48, color=[BLUE] * 3 + [GRAY] * 2)
-        ax.bar_label(bars, labels=[f"{v:+.1f}%".replace("-", "−") for v in changes],
-                     padding=3, fontsize=8)
+        for data, offset, color in ((initial, -.20, GRAY), (runs, .20, BLUE)):
+            before, after = (data[label] for label in pair)
+            changes = [100 * (getattr(after, key) / getattr(before, key) - 1) for _, key in metrics]
+            bars = ax.barh([y + offset for y in rows], changes, height=.31, color=color)
+            ax.bar_label(bars, labels=[f"{v:+.1f}%".replace("-", "−") if abs(v) >= .05 else "0.0%"
+                                       for v in changes], padding=2, fontsize=7.4)
         ax.axvline(0, color=INK, lw=.65, zorder=0)
-        ax.set(xlim=(-64, 76), ylim=(5.1, -.6), xticks=[])
+        ax.set(xlim=(-78, 152), ylim=(5.1, -.6), xticks=[])
         ax.set_yticks(rows, [label for label, _ in metrics])
         ax.tick_params(axis="y", length=0, pad=5)
         ax.spines[:].set_visible(False)
-        ax.text(0, 1.22, title, transform=ax.get_xaxis_transform(), ha="center", va="center",
+        ax.text(.5, 1.18, title, transform=ax.transAxes, ha="center", va="center",
                 weight="bold", fontsize=9)
-        ax.text(0, 1.07, setting, transform=ax.get_xaxis_transform(), ha="center", va="center", color=GRAY)
+        ax.text(.5, 1.07, setting, transform=ax.transAxes, ha="center", va="center", color=GRAY)
         if n > 1:
-            ax.text(.045, 1.22, letter, transform=ax.transAxes, va="center",
+            ax.text(.045, 1.18, letter, transform=ax.transAxes, va="center",
                     fontsize=11, weight="bold")
     return fig
 
 
 def main():
     runs, levels = load_screen()
+    initial, initial_levels = load_initial()
+    if initial.keys() != runs.keys() or initial_levels.keys() != levels.keys():
+        raise ValueError("Missing initial model or level")
     with mpl.rc_context({
         "font.family": "sans-serif", "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"],
         "mathtext.default": "regular",
@@ -265,11 +247,11 @@ def main():
             for context, pair in DEPTH_PAIRS.items()
         ]
         figures = {
-            "probes": probe_figure(runs),
-            "collapse": collapse_figure(runs, levels),
-            "stride_depth": matched_figure(runs, stride + depth),
-            "stride": matched_figure(runs, stride),
-            "depth": matched_figure(runs, depth),
+            "probes": probe_figure(runs, initial),
+            "collapse": collapse_figure(runs, levels, initial, initial_levels),
+            "stride_depth": matched_figure(runs, initial, stride + depth),
+            "stride": matched_figure(runs, initial, stride),
+            "depth": matched_figure(runs, initial, depth),
         }
         for name, fig in figures.items():
             fig.savefig(HERE / f"{name}.pdf", metadata={"CreationDate": None})

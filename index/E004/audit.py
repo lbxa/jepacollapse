@@ -92,8 +92,10 @@ def checkpoint_rows(probes, launch, status, reference):
                 metrics = level_metrics(stats, archive[f"level_{level}/scores"], groups)
                 spread = metrics["relative_spread"]
                 base = initial.setdefault(level, spread)
-                top = final and level == depth
-                errors = {k: event[f"val/{k}"] if top else None for k in PROBES}
+                initial_probe = step == 0 and "untrained/linear_mse" in event
+                top = (final or initial_probe) and level == depth
+                group = "untrained" if initial_probe else "val"
+                errors = {k: event[f"{group}/{k}"] if top else None for k in PROBES}
                 mean = (errors["linear_mse"] + errors["knn_mse"]) / 2 if top else None
                 yield dict(run_id=cfg["run_id"], job=launch["job"], git_commit=launch["git_commit"],
                            seed=cfg["train"]["seed"], experiment=cfg["experiment"],

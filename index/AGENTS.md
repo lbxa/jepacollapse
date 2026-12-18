@@ -39,6 +39,20 @@ Copy [the MDX template](template/template.mdx) into the new directory. The direc
 filename stem, frontmatter `id` and heading must match, as in [E001](E001/E001.mdx).
 Use only existing IDs in relations and leave `relations: []` when none apply.
 
+## Untrained baseline
+
+Report the **Untrained baseline** for every model and seed. Fit the same
+probes on frozen step-zero features and use the same validation windows,
+readout, labels and tuning grid. For a fixed-k comparison, match k as well.
+Keep step zero out of checkpoint selection and the root results ledger.
+
+Show the matched reference on every figure. Use a horizontal line for a
+score history, paired marks for endpoints and a labeled step zero for
+diagnostics. Keep model quality separate from time and memory axes.
+Report trained minus untrained MSE for each probe. Label reconstructed
+references and identify missing checkpoints. Never fill gaps in a trajectory
+with a different seed. Include the source and the cost of baseline evaluation.
+
 ## Run audit
 
 Link every W&B run directly from its results row or a run list in Evidence.

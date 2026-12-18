@@ -88,8 +88,9 @@ class BurstLauncherTests(unittest.TestCase):
         out = job / label
         probes = out / "probes/one"
         probes.mkdir(parents=True)
-        # The fake trainer only echoes its command. Stand in for the four nonempty files.
-        for path in (out / "model.pt", job / "results.tsv", probes / "embeddings.npz", probes / "collapse_1.npz"):
+        # The fake trainer only echoes its command. Supply initial and trained diagnostics.
+        for path in (out / "model.pt", job / "results.tsv", probes / "embeddings.npz",
+                     probes / "collapse_0.npz", probes / "collapse_1.npz"):
             path.symlink_to(ROOT / "configs/hjepa_smoke.yaml")
         log = self.launch(script="scripts/active_matter/hjepa_smoke.slurm")
         self.assertIn("configs/hjepa_smoke.yaml ", log)
@@ -274,7 +275,7 @@ class BurstLauncherTests(unittest.TestCase):
                 schedule = EvaluationSchedule(cfg.train.probe_every, cfg.train.collapse_every)
                 passes = [(s, event.probes) for s in range(2189)
                           if (event := schedule.at_step(s, 2188)) and event.diagnostics]
-                self.assertEqual(passes, [(0, False), (547, False), (1094, False),
+                self.assertEqual(passes, [(0, True), (547, False), (1094, False),
                                           (1641, False), (2188, True)])
 
     def test_e004_e005_requeue_preserves_run_identity(self):

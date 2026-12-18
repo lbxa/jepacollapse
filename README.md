@@ -108,7 +108,7 @@ gitignored `.env` file or export them in the shell. Use
 | --- | --- |
 | `WANDB_API_KEY` | Online W&B logging. A cached login alone does not satisfy the check. |
 | `HF_TOKEN` | Write access to the destination bucket |
-| `HF_BUCKET` | Hugging Face bucket ID in `owner/name` form. The project uses [`lbxa/jepacollapse`](https://huggingface.co/buckets/lbxa/jepacollapse). |
+| `HF_BUCKET` | Hugging Face bucket ID in `owner/name` form. The project uses the private [`ds-ga-1008-fl26/jepacollapse`](https://huggingface.co/buckets/ds-ga-1008-fl26/jepacollapse) bucket. |
 
 Shell values take precedence, including empty values. Keep credentials out of
 training configs and command arguments. Check the environment before running
@@ -140,10 +140,12 @@ evaluation and the TSV summary. The Burst smoke job uses these overrides.
 
 ### Store checkpoints and embeddings
 
-At every probe or collapse check, the harness saves the model weights and
-configuration in `<out_path>/probes/<run_id>/checkpoints/<step>/`. These
-local snapshots include rejected checkpoints and fully collapsed runs.
-H-JEPA stores its predictors in `model.pt`. JEPA saves them separately.
+At every probe or collapse check, the primary worker saves the weights and
+configuration in `<out_path>/probes/<run_id>/checkpoints/<step>/` and uploads
+them to `hf://buckets/<HF_BUCKET>/<run_id>/checkpoints/<step>/` before scoring.
+The step counts optimizer updates. Step 0 holds the untrained model. Rejected
+checkpoints and fully collapsed runs keep their snapshots too. H-JEPA stores
+its predictors in `model.pt`. JEPA saves them separately when present.
 
 After a successful run, the primary worker uploads the [selected checkpoint](#checkpoint-selection)
 and its matching embeddings to `hf://buckets/<HF_BUCKET>/<run_id>/`.
@@ -163,8 +165,48 @@ training restart state and collapse arrays.
 
 Use `+embeddings_bucket=null` to disable uploads or `HF_HUB_OFFLINE=1` to
 run Hugging Face offline. Use `+embeddings_bucket=owner/name`
-to redirect both. If a transfer fails, the harness warns and retains the local
-files and completed TSV row. A failed batch may leave partial files in the bucket.
+to redirect all uploads. If a transfer fails, the harness warns and keeps the
+local files and TSV result. It retries failed step uploads once when the run
+ends. H-JEPA carries pending steps across restarts.
+
+<details>
+<summary>Back up existing checkpoints or repair a failed upload on Burst</summary>
+
+The [backfill command](scripts/active_matter/backfill_checkpoints.py) previews
+the files for `hf buckets sync`. Check the destination and run IDs first.
+It uses the bucket and token from the environment or the project `.env`.
+
+```bash
+source scripts/env_setup.sh
+root="/scratch/$USER/jepacollapse"
+python -m dotenv run --no-override -- python scripts/active_matter/backfill_checkpoints.py "$root"
+python -m dotenv run --no-override -- python scripts/active_matter/backfill_checkpoints.py "$root" \
+  --apply --receipt "$root/checkpoint-backup-$(date +%s).tsv"
+```
+
+For a large archive, use the [CPU batch job](scripts/active_matter/backfill_checkpoints.slurm)
+from the same checkout. Pass the same paths and options after the revision.
+
+```bash
+sbatch scripts/active_matter/backfill_checkpoints.slurm "$(git rev-parse HEAD)" "$root" \
+  --apply --receipt "$root/checkpoint-backup-$(date +%s).tsv"
+```
+
+The command copies selected and per-step weights and their configurations.
+It transfers files in batches of up to 96 MiB, sending larger files individually.
+It skips existing objects and never deletes files. It downloads every target,
+including skipped objects, and writes the receipt only if every SHA-256 hash
+matches. A mismatch leaves the bucket unchanged at that key. Use a directory
+with enough space for two copies of the files as `TMPDIR`.
+
+For finished runs with one run ID per output directory, `--include-training`
+also saves the last epoch and the model from restart state under
+`<run_id>/last-epoch/` and `<run_id>/restart-weights/`. For older Active Matter
+jobs, `--legacy-root "/scratch/$USER/checkpoints"` preserves job paths under
+`legacy/`. Files ending in `.weights.pt` contain only `config` and `models`
+from the original bundle. Neither option sends optimizer state.
+
+</details>
 
 <details>
 <summary>Verify a bucket upload on CPU</summary>
@@ -355,6 +397,10 @@ the slowest run spent 37.5 minutes training and 6.7 minutes evaluating
 before the production settings changed. We have no updated rapid timing.
 The standard timing comes from [job 80591](index/E003/LQpiOzIC/workers4-no-checkpoint/summary.json)
 with seed 0, four workers, chunk 8 and activation checkpointing off.
+Those runs predate automatic step-zero probing. A separate train and
+validation pass took a median of 6 minutes 32 seconds across the
+[19 A100 baseline evaluations](index/E004/82998.tsv). Runs that already
+check collapse at step zero reuse the same encoding pass.
 Other context lengths and the 30-epoch preset may have different runtimes
 and memory requirements. The limits above cover the two-epoch presets only.
 
@@ -456,16 +502,36 @@ selected checkpoint when probing throughout training.
 
 ### Evaluation schedule
 
+**Untrained baseline** is the validation score of the frozen encoder before
+the first optimizer update. The probes still fit on the training split.
+Both JEPA and H-JEPA use the same windows, readout, standardization and
+hyperparameter grids at initialization and after training. The initial pass
+skips the test split. Only trained checkpoints enter selection and `results.tsv`.
+
+Compare each checkpoint with its own model and seed. Report the change as
+trained MSE minus untrained MSE for each probe. Negative values mean training
+improved recovery. Plot the baseline on each figure and distinguish it from
+the constant predictor that always returns the training mean. See the
+[18-run comparison](index/E005/overview.pdf) and the
+[per-seed probe histories](index/E005/probe_history.pdf).
+
+The baseline charts show each run's change in validation MSE for the
+[architecture screen](index/E001/untrained.pdf), [training optimizations](index/E003/untrained.pdf),
+[context sweep](index/E004/untrained.pdf) and [three-seed depth comparison](index/E005/untrained.pdf).
+The [timing study](index/E002/untrained.pdf) has only step-zero scores.
+[Rebuild the five charts](index/E004/E004.mdx#reproduce-the-untrained-baselines)
+from the archived A100 measurements.
+
 Intervals count optimizer updates across epoch boundaries. One gradient
 accumulation cycle counts as one update.
 
 | Setting | Default | Other options |
 | --- | --- | --- |
-| `train.probe_every` | `null` scores only the final update | A positive integer N also scores every N updates. The final update is scored once. |
-| `train.collapse_every` | `probes` shares each probe pass, with no initial check | A positive integer N checks at steps 0, N, 2N, … independently. `null` skips full diagnostics. |
+| `train.probe_every` | `null` scores initialization and the final update | A positive integer N also scores every N updates. The final update is scored once. |
+| `train.collapse_every` | `probes` shares each probe pass, including initialization | A positive integer N checks at steps 0, N, 2N, … independently. `null` skips full diagnostics. |
 | `results_path` | The preset or launcher sets the TSV path | Supply another path or use `null` to skip automatic evaluation and the TSV row while retaining training and compute logs. |
 
-Every probe checks the validation spectrum at every level, even with full
+Every trained candidate checks the validation spectrum at every level, even with full
 diagnostics disabled. Collapse-only checks use training windows for principal
 component analysis (PCA) and validation windows for diagnostics. They skip
 the test split. The reference JEPA trainer also computes its usual validation
@@ -474,7 +540,7 @@ loss each epoch separately.
 For short runs, keep the defaults. For longer comparisons, set a common
 `train.probe_every` and leave `train.collapse_every=probes`. To keep evaluation
 near 10% of elapsed time, allow at least nine times the measured pass duration
-in training between evaluations, including the final pass in the budget.
+in training between evaluations. Budget for both initial and final passes.
 
 ### Final test
 
@@ -555,7 +621,14 @@ to distinguish the summed H-JEPA objective from older runs.
 
 ### Probe scores and selection
 
-Each probe pass logs eight validation fields. The [final test](#final-test)
+The step-zero pass logs the eight fields below under `untrained/`, plus
+`untrained/mean_mse` and the kNN errors at each k, such as `untrained/knn_mse_k5`.
+Each later probe log repeats this reference for plotting in W&B and
+`evaluations.jsonl`. Resuming a new run restores the scores. Older restarts
+without them leave the baseline missing. The initial weights live in
+`checkpoints/0/` alongside the other local snapshots.
+
+Each trained probe pass logs eight validation fields. The [final test](#final-test)
 uses the same fields under `test/` and records the training run ID and
 embedding file fingerprint in the test run configuration.
 
@@ -566,7 +639,7 @@ embedding file fingerprint in the test run configuration.
 | Mean MSE across α and ζ | `val/linear_mse` | `val/knn_mse` |
 | Selected penalty or neighbor count | `val/linear_lambda` | `val/knn_k` |
 
-Each probe event also records `selection/level_1_collapsed` (and the
+Each trained probe event also records `selection/level_1_collapsed` (and the
 corresponding flag for every higher level) and `selection/eligible`.
 Only eligible checkpoints receive a `selection/mean_mse`. All eight raw
 probe fields remain available for rejected checkpoints in the history.
@@ -642,7 +715,7 @@ including when `train.wandb=false`.
 | --- | --- |
 | `evaluations.jsonl` | One record per evaluation with optimizer step, timing and the scalars measured in that pass |
 | `collapse_<step>.npz` | Arrays from one full collapse check, also logged as one W&B artifact when enabled |
-| `checkpoints/<step>/` | [Weights and configuration](#store-checkpoints-and-embeddings) for each evaluation, retained locally |
+| `checkpoints/<step>/` | [Weights and configuration](#store-checkpoints-and-embeddings) for each evaluation, saved locally and mirrored to Hugging Face when enabled |
 | `model.pt` (H-JEPA) or `ConvEncoder.pth`, `ConvPredictor.pth` and `config.yaml` (JEPA) | Selected weights and configuration |
 | [`embeddings.npz`](#store-checkpoints-and-embeddings) | Selected checkpoint's `num_frames` and, for each of `train`, `val` and `test`, embeddings `X_<split>`, raw labels `y_<split>` and window IDs `ids_<split>` |
 

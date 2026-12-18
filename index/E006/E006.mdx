@@ -69,7 +69,9 @@ AdamW and the same learning-rate schedule. Compute VICReg on microbatches
 of two examples. Accumulate four microbatches per update, except the last
 update of each epoch, which uses three. Save restart state every 50 updates
 and at epoch boundaries. Train for two epochs, 17,500 windows and 2,188
-updates. Evaluate once at the end. Leave the test split unscored.
+updates. Measure the **Untrained baseline** before the first update and
+score the trained model at update 2,188. Leave the test split unscored.
+Budget one extra train/validation encoding pass per run.
 
 ### Experiment matrix
 
@@ -96,8 +98,9 @@ Run all six rows on seeds 0, 1 and 2 from one committed revision. Seed 0
 repeats the original comparison. Seeds 1 and 2 are fresh. Start all 18
 jobs independently on NYU Burst, each requesting one 40 GB A100, eight
 CPUs and 32 GB of host memory. Randomize submission order within each
-seed and record node assignments. At the E003 control time of 90.57
-minutes per run, budget about 27.2 A100-hours. This is a planning estimate.
+seed and record node assignments. The E003 control took 90.57 minutes.
+Adding the 6.53-minute median [baseline evaluation](../E004/E004.mdx#reproduce-the-untrained-baselines)
+gives a planning estimate of 29.1 A100-hours for 18 runs.
 No result or failure blocks another job.
 
 ### Paired analysis
@@ -106,7 +109,7 @@ No result or failure blocks another job.
    learning rates and the first 16 updates of input hashes within each
    seed. Record the first loss difference and check all losses for finite
    values. Flag mismatches before interpreting paired differences.
-2. Subtract final evaluation seconds from trainer wall time. Report
+2. Subtract both initial and final evaluation seconds from trainer wall time. Report
    training seconds per update, windows per training second, batch wait,
    peak GPU allocation, evaluation time and total time. Compute time saved
    as `100 × (1 − variant training time / chunk8 training time)`.
@@ -114,6 +117,8 @@ No result or failure blocks another job.
    Record linear and kNN MSE separately for α and ζ, the selected ridge
    penalty and neighbor count, and the mean of the two probe MSEs.
    Check effective covariance rank, RMS spread and collapse at both levels.
+   Show each seed and chunk size's untrained baseline on every plot. Report
+   final minus untrained MSE for each probe alongside the chunk comparison.
 4. Subtract the same-seed `chunk8` score from each variant's score. Show
    each seed and the median and range of paired differences. Compare the
    changes with the absolute difference between the two chunk 8 runs.
