@@ -32,14 +32,15 @@ def probe_epochs(name):
 
 
 @torch.inference_mode()
-def evaluate(source, device):
+def evaluate(source, device, *, ablation=False):
     configs = list(source.glob("*/config.yaml"))
     if not configs:
         print("Skipping run without a saved config:", source)
         return
     config, = configs
     folder = config.parent
-    epochs = probe_epochs(source.name)
+    epochs = (2, 4, 6, 8) if ablation else probe_epochs(source.name)
+    label = "batch-ablation" if ablation else "eval"
     available = {}
     for epoch in range(2, max(epochs) + 1, 2):
         weights = folder / f"ConvEncoder_{epoch - 1}.pth"
@@ -60,11 +61,11 @@ def evaluate(source, device):
     encode, fmt = MODEL_FORMATS["jepa"]
     require_environment()
     with wandb.init(project=project(), group="E007", job_type="evaluation",
-                    name=f"{source.name}-eval",
+                    name=f"{source.name}-{label}",
                     config={"source_run": source.name, "probe_epochs": epochs, "seed": cfg.seed,
                             "training_batch_size": cfg.train.batch_size}) as run:
         print("Evaluation", run.url)
-        artifacts = RunArtifacts(cfg, f"{source.name}-eval-{run.id}", run, fmt)
+        artifacts = RunArtifacts(cfg, f"{source.name}-{label}-{run.id}", run, fmt)
         out = artifacts.output
         out.mkdir(parents=True, exist_ok=False)
         print("Saving to", out)
@@ -92,11 +93,25 @@ def evaluate(source, device):
                             head = restore(predictor, weights).to(device)
                         else:
                             print("Missing predictor, skipping forecasts and upload:", weights)
+                    path = directory / "embeddings.npz"
+                    cached = None
+                    if ablation and not final:
+                        for archive in sorted(out.parent.glob(f"{source.name}-*/epoch-{epoch}/embeddings.npz")):
+                            if archive.with_name("validation.json").exists() and archive.stat().st_mtime >= available[epoch].stat().st_mtime:
+                                cached = archive
+                                break
                     levels = {}
-                    path = write_embeddings(encoder, cfg, encode, device, directory / "embeddings.npz",
-                                            check=check, predictor=head, validation_stats=levels)
+                    if cached is None:
+                        write_embeddings(encoder, cfg, encode, device, path, check=check,
+                                         predictor=head, validation_stats=levels)
+                    else:
+                        directory.mkdir(exist_ok=True)
+                        print("Reusing", cached)
+                        path = cached
                     with np.load(path) as archive:
                         np.testing.assert_array_equal(ids, archive["ids_val"])
+                        if cached is not None:
+                            levels[1], _ = collapse.spectrum(archive["X_val"])
                     stats = levels[1]
                     result = ProbeResult(validation_scores(path), levels)
                     row.update(result.metrics())
@@ -125,4 +140,6 @@ def evaluate(source, device):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    evaluate(parser.parse_args().source, torch.device("cuda:0"))
+    parser.add_argument("--batch-ablation", action="store_true")
+    args = parser.parse_args()
+    evaluate(args.source, torch.device("cuda:0"), ablation=args.batch_ablation)

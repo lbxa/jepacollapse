@@ -14,6 +14,11 @@ export THE_WELL_DATA_DIR="${THE_WELL_DATA_DIR:-/scratch/$USER/well}"
 export WANDB_ENTITY=noga-nyu WANDB_PROJECT=JEPA-anti-collapse WANDB_MODE=online HF_HUB_OFFLINE=0
 export OMP_NUM_THREADS=4
 runs=(E007-no_reg-full-s1-81660-0 E007-sigreg-full-s1-81661-0 E007-svreg-full-s1-81659-0)
+if [[ ${1:-} == svreg-ablation ]]; then
+    runs=(E007-svreg-gb8-30ep-full-s1-83445-0 E007-svreg-full-s1-81659-0)
+    [[ "$SLURM_ARRAY_TASK_ID" == [01] ]] || exit 2
+    exec .venv/bin/python -u -m scripts.active_matter.eval_e007 "checkpoints/${runs[$SLURM_ARRAY_TASK_ID]}" --batch-ablation
+fi
 if (( $# )); then
     [[ $# == 1 && "$SLURM_ARRAY_TASK_COUNT" == 1 ]] || exit 2
     source_dir=$1
