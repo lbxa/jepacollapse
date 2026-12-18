@@ -97,7 +97,7 @@
 
 % Planning copy. Replace prompts with team-written prose before submission.
 \begin{abstract}
-\textbf{TODO} In four to six sentences, introduce the Active Matter task and the collapse problem. Lead with pooled VICReg, then introduce optical flow and hierarchy. Give the strongest verified probe result with its split and comparator. End with what the evidence supports about preserving useful information.
+\textbf{TODO - when paper is finished} In four to six sentences, introduce the Active Matter task and the collapse problem. Lead with pooled VICReg, then introduce optical flow and hierarchy. Give the strongest verified probe result with its split and comparator. End with what the evidence supports about preserving useful information.
 \end{abstract}
 
 \section{Introduction}
@@ -111,108 +111,90 @@ Because the encoder also produces the prediction targets, the model can achieve 
 
 We investigate how different regularization strategies and architectural choices affect these forms of collapse. To evaluate whether the learned representations preserve information about $\alpha$ and $\zeta$, we freeze the encoder and fit linear and $k$-nearest neighbor ($k$-NN) regression probes to predict both parameters.
 
-\section{Related Work [TODO]}
+\section{Related Work}
 % Replace each list with one short paragraph. Verify original sources before citing them.
-\subsection{JEPA for Active Matter [TODO]}
-\begin{itemize}
-  \item Cite the paper behind the provided JEPA baseline. How does it predict future embeddings from observed simulation frames?
-  \item Which parts of that model did we retain for the prediction-only baseline?
-\end{itemize}
+\subsection{JEPA for Active Matter}
+In his paper \textit{A Path Towards Autonomous Machine Intelligence}, \citet{lecun2022path} introduced the Joint-Embedding Predictive Architecture (JEPA), which learns to predict the latent representation of one input from that of another. In the context of temporal data, JEPA predicts the latent representation of future frames from observed frames without requiring reconstruction in pixel space.
 
-\subsection{SIGReg, VICReg and Representation Collapse [TODO]}
-\begin{itemize}
-  \item Cite the original SIGReg and VICReg papers. Which statistics does each regularizer constrain?
-  \item How does SIGReg's use of random projections relate to the variance floor we tested in SVReg?
-  \item What can per-position VICReg miss when the probe uses clip averages? Connect this question to pooled VICReg.
-\end{itemize}
+Later, \citet{qu2026representation} applied JEPA to physical simulations and researched whether the learned representations could be used to recover the underlying physical parameters. Their findings showed that methods operating in latent space outperformed those optimizing pixel-level prediction objectives on downstream parameter estimation tasks. Their implementation serves as the baseline for our experiments.
 
-\subsection{Measuring Collapse and Parameter Recovery [TODO]}
-\begin{itemize}
-  \item Cite RankMe. Compare effective rank, RMS spread and the number of principal components needed to explain 90\% of the variance.
-  \item How do frozen linear and $k$-NN probes test whether embeddings retain information about $\alpha$ and $\zeta$?
-\end{itemize}
+\subsection{SIGReg, VICReg and Representation Collapse}
+Since JEPA computes its prediction loss in embedding space, the encoder can map all inputs to the same representation, allowing the model to achieve zero prediction loss. This makes JEPA susceptible to representation collapse. Several regularization methods have been implemented to address this issue.
 
-\subsection{Optical Flow and H-JEPA [TODO]}
-\begin{itemize}
-  \item Cite Farnebäck's optical-flow method. How did we use flow between concentration frames to measure motion?
-  \item Which prediction targets distinguish the JEPA baseline from the frame and block predictions in our H-JEPA experiments?
-\end{itemize}
+\citet{balestriero2025lejepa} introduced Sketched Isotropic Gaussian Regularization (SIGReg), which encourages embeddings to follow an isotropic Gaussian distribution by matching their projections onto random directions to a standard normal distribution.
 
-\section{Methods [TODO]}
-\subsection{JEPA Baseline [TODO]}
-\textit{Slide 2.} Diagram context, target, encoder and predictor. Define the prediction loss and show where collapse can occur.
+\citet{bardes2022vicreg} introduced Variance-Invariance-Covariance Regularization (VICReg), which encourages agreement between representations of different views of the same input while maintaining sufficient variance across samples and reducing redundancy between embedding dimensions.
 
-\textit{Evaluation.} Track prediction loss and clip-level RMS spread together to check whether lower loss coincides with collapse.
+\subsection{H-JEPA [TODO - Lucas idk if you wanna introduce it here or in methods]}
 
-\subsection{SIGReg Baseline [TODO]}
-Describe how SIGReg compares random one-dimensional projections with a standard Gaussian. Specify the features, projection count and loss weight used in the baseline.
 
-\textit{Evaluation.} Compare clip-level spread and effective rank with prediction alone at the same checkpoint.
+\section{Methods [TODO - shared]}
+As part of this study, we first evaluated three baselines: JEPA without anti-collapse regularization, JEPA with SIGReg, and JEPA with VICReg. We then explored several alternative approaches to preventing representation collapse through modifications to the regularization objective and model architecture.
 
-\subsection{VICReg [TODO]}
-Describe the variance and covariance penalties on individual positions. Specify which positions enter the statistics and how the terms are weighted.
+\subsection{SIGReg Baseline}
+We used the SIGReg implementation provided in the baseline codebase \citep{qu2026representation}. The predicted and target embeddings were each flattened into a single vector per clip before applying the regularization term. We combined the SIGReg loss with the JEPA prediction loss using a regularization coefficient of [Fill] and [Fill] random projections. We trained the model for [Fill] epochs with a batch size of [Fill] and an input resolution of [Fill]. We evaluated the resulting representations for signs of collapse using the metrics described in Section~5.
 
-\textit{Evaluation.} Compare variation across positions with variation across clip averages. Compare frozen probe errors with both baselines.
+\subsection{VICReg Baseline}
+We used the VICReg implementation provided in the baseline codebase \citep{qu2026representation}. We treated each spatial and temporal position in the predicted and target embeddings as a separate feature vector. We combined the JEPA prediction loss with the variance and covariance penalties using coefficients of [Fill] and [Fill], respectively. We trained the model for [Fill] epochs with a batch size of [Fill] and an input resolution of [Fill]. We evaluated the resulting representations for signs of collapse using the metrics described in Section~5.
 
-\subsection{Pooled VICReg [TODO]}
-\textit{Presentation, slides 3 and 9.} Use the repeated feature maps to illustrate how positions can vary within a clip while different clips share the same average. Which representation does the frozen probe see?
+\subsection{Pooled VICReg [TODO - George (or replace with new one)]}
+\label{sec:pooled-vicreg}
+The VICReg baseline computes its variance and covariance terms over every spatial position of each clip. The probes only sees one 128-dimensional vector per clip, which we get by averaging the encoder's $14\times14$ feature map over space. This leads to the problem of average collapse, as a model can satisfy the variance term with multiple copies of the same $14\times14$ feature map. Suppose the encoder produces the same map for every clip, with large positive values on the left half and equally large negative values on the right. Each channel varies strongly across positions, which passes the variance term, yet every clip averages to zero. The probe then receives these average maps that are all identical. 
 
-Diagram the two training paths. Keep the original per-position objective and add variance and covariance penalties across the batch of clip averages. Specify the pooling axes and loss weights. Distinguish this training change from averaging features for evaluation.
+We can use the law of total variance. Let $h_{ip}$ be the value of one channel at position $p$ of clip $i$, and let $\bar h_i$ be its average over positions. Then
+\[
+\operatorname{Var}_{i,p}(h_{ip}) = \mathbb{E}_i\!\left[\operatorname{Var}_p(h_{ip})\right] + \operatorname{Var}_i(\bar h_i).
+\]
+VICReg constrains the total on the left. The probe depends on the last term on the right, which measures how much the clip averages differ from each other. Our change is also including the first term on the right side of this equation in our regularizer. 
 
-\textit{Evaluation.} Hold batch size at 64 and compare VICReg with and without pooled penalties on the same seeds. Evaluate the batch-size change separately.
+In other words, we kept the original loss and added variance and covariance penalties on the clip averages, using the same weights as the original terms (40 and 2). We computed the penalties separately for the predicted and target embeddings and added them together. The clusters GPU memory limited us to four clips per micro-batch, which is too few to make an estimate for a $128\times128$ covariance matrix. As a way around this, we stored the averages of the previous 60 clips in a queue and computed the statistics over the total 64 clips (4 current + 60 previous), but with gradients flowing only through the current four. The trainer then divides each loss by the 16 accumulation steps, so we multiplied the pooled terms by 16 to keep their weights comparable to a single batch of 64. The architecture and the evaluation did not change from the baseline.
 
-\subsection{Sliced Variance Regularization (SVReg) [TODO]}
+
+\subsection{Sliced Variance Regularization (SVReg - Lucas? or remove ) [TODO]}
 \textit{Slide 4.} Explain the sampled projections and variance floor. How can an encoder satisfy every sampled constraint while concentrating variance in a few directions?
 
 \textit{Evaluation.} Measure the fraction of projections below the floor and the number of principal components explaining 90\% of variance. Compare with VICReg.
 
 \subsection{Optical Flow as a Training Signal}
-VICReg encourages embeddings to vary across clips but leaves open which properties of the input they preserve. Since $\alpha$ controls the strength of the forces that particles exert on the fluid and $\zeta$ controls their tendency to align, we hypothesized that motion in the concentration field could help us recover these parameters.
+One direction we wanted to explore was whether encouraging the encoder to preserve differences in motion between clips would improve the prediction of $\alpha$ and $\zeta$. Since both parameters influence the dynamics of the system, we hypothesized that the magnitude of motion in the concentration field could provide useful information about their values.
 
-We added a penalty for pairs of clips whose concentration patterns move at substantially different speeds but whose embeddings lie close together. To measure motion, we estimated optical flow between consecutive concentration frames in each four-frame context clip using the method of \citet{farneback2003flow}. For each frame pair, we took the median flow magnitude across grid cells. We averaged the three medians and converted the resulting score to a percentile $p_i \in [0,1]$ relative to the sampled training clips.
+We estimated optical flow between consecutive frames of each observed clip using the method of \citet{farneback2003flow}. We averaged the median flow magnitudes across frame pairs and converted each clip’s score to a percentile $p_i\in[0,1]$ among training clips.
 
-For each clip $i$, we averaged the last 16 channels of its context embedding over space and time and normalized the resulting vector to unit length, giving $z_i$. Within each batch, we considered pairs separated by at least 25 percentile points. Writing $d_{ij}=|p_i-p_j|$, we defined
+For each clip, we pooled the last 16 context channels over space and time and normalized the resulting vector $z_i$ to unit length. For pairs in the same batch with $d_{ij}=|p_i-p_j|\geq 0.25$, we penalized embeddings that were too close:
 \[
-\mathcal P=\{(i,j):i<j,\ d_{ij}\geq 0.25\}.
+\ell_{ij}=\max(0,\,0.5d_{ij}-\|z_i-z_j\|_2)^2.
 \]
-For each eligible pair, the minimum distance between embeddings was half the percentile gap. We penalized only the shortfall below this margin:
-\[
-\mathcal L_{\mathrm{motion}} =
-\frac{\displaystyle\sum_{(i,j)\in\mathcal P}
-[0.5d_{ij}-\lVert z_i-z_j\rVert_2]_+^2}
-{\max(1,|\mathcal P|)},
-\]
-where $[x]_+=\max(0,x)$.
+We added twice the mean penalty over eligible pairs to the JEPA objective with VICReg.
 
-The encoder could satisfy this constraint by representing motion speed in just a few dimensions. We therefore retained VICReg and trained with the combined objective
-\[
-\mathcal L_{\mathrm{total}} =
-\mathcal L_{\mathrm{JEPA+VICReg}} + 2\mathcal L_{\mathrm{motion}}.
-\]
-JEPA still predicts the future embedding. The motion term acts on the observed context alone. We used optical flow only to compute the loss, leaving the encoder inputs unchanged. Pretraining required no $\alpha$ or $\zeta$ labels.
+Across several training runs, we observed signs that the model struggled to incorporate the motion loss. The low effective rank (RankMe) and a decline in singular values suggested that the representations were undergoing dimensional collapse. Although we believe motion-based regularization has potential, we decided to focus on other approaches and leave further investigation of this method for future work.
 
-To test whether preserving motion differences improved parameter recovery, we compared frozen linear and $k$-NN probes at matched training steps with and without the motion term.
-
-\subsection{Hierarchical JEPA [TODO]}
+\subsection{Hierarchical JEPA [TODO - Lucas]}
 \textit{Slide 8.} Sketch next-frame prediction at level 1 and prediction of eight-frame blocks up to 32 frames ahead at level 2.
 
 \textit{Evaluation.} Compare frozen level 1 features with flat JEPA using the same observed frames. Report linear probe MSE separately for $\alpha$ and $\zeta$.
 
 \section{Experimental Setup [TODO]}
-\subsection{Data and Training [TODO]}
+\subsection{Data and Training [TODO - Noga]}
 Separate pretraining from frozen evaluation. Give the data split, resolution, observed frames, updates and seeds for each experiment.
 
-\subsection{Shared Evaluation Protocol [TODO]}
-Define RMS spread, effective rank and the PCA variance threshold on centered training embeddings. Define frozen linear and k-NN evaluation for $\alpha$ and $\zeta$. Report the pooling rule, target standardization and neighbor count for each comparison. Identify the checkpoint selection rule before reporting test performance.
+\subsection{Shared Evaluation Protocol [TODO - Lucas]}
+Define frozen linear and k-NN evaluation for $\alpha$ and $\zeta$. Report the pooling rule, target standardization and neighbor count for each comparison. Identify the checkpoint selection rule before reporting test performance.
 
-\section{Collapse Analysis [TODO]}
+\section{Collapse Analysis [TODO - Lucas \& george]}
+\subsection{Measuring Collapse [TODO]}
+\begin{itemize}
+  \item Describe how the training embeddings are pooled and centered. Define RMS spread as a measure of their absolute scale.
+  \item Introduce the singular value spectrum and define effective rank using RankMe \citep{garrido2023rankme}. Explain why rank alone can miss scale collapse.
+  \item Explain how PCA measures the concentration of variance. Report how many principal components account for 90\% of the variance.
+\end{itemize}
+
 \subsection{Scale Collapse [TODO]}
 \textit{Slides 5--7.} Plot RMS spread alongside effective rank (RankMe) for prediction alone, SIGReg and VICReg. How can prediction-only JEPA retain an effective rank near 54 as its spread shrinks roughly 340-fold?
 
 \subsection{Dimensional Collapse [TODO]}
 \textit{Slides 6--7.} Compare centered clip averages from the same 175 training clips for each seed 0 encoder. Show the leading component's variance share (81\% for SVReg and 26\% for VICReg) and the number of components needed for 90\% (4 and 33, respectively). Relate these findings to the sampled variance floor.
 
-\section{Results and Ablations [TODO]}
+\section{Results and Ablations [TODO - George? ]}
 \subsection{Separating Pooling from Batch Size [TODO]}
 \begin{table}[ht]
 \caption{Epoch 5 test MSE averaged over seeds 1 and 2. Lower is better. Bold marks the lowest mean in each column.}
@@ -232,16 +214,6 @@ Batch 64 + pooled terms & \textbf{0.234} & 0.224 \\
 
 Use the last two rows of Table~\ref{tab:pooling} to quantify the roughly 18\% reduction in k-NN error and the increase in linear error. Compare both seeds and the smaller validation change ($0.233$ to $0.224$). Discuss the batch-size change separately.
 
-\subsection{Which Parameters Benefit? [TODO]}
-Reproduce the seed 1 comparison from slide 9. Highlight pooled VICReg's lowest errors in that comparison for linear $\alpha$ ($0.0527$), k-NN $\alpha$ ($0.0418$) and k-NN $\zeta$ ($0.4559$). Contrast with SVReg for linear $\zeta$ ($0.3108$). Keep these single-seed results separate from Table~\ref{tab:pooling} and the final export receipt.
-
-\subsection{Does Optical Flow Improve Parameter Recovery? [TODO]}
-First report the held-out flow-feature diagnostic separately from learned probes. Then compare each available backbone with and without motion at matched updates, seeds, observed frames and probe settings. Identify missing controls and any changes in batch sampling.
-
-\textbf{Table plan.} One row per run, with motion variant, seed, step, linear and nearest-neighbor MSE by parameter. Report paired changes where possible. Does the effect differ for $\alpha$ and $\zeta$?
-
-\subsection{H-JEPA and Parameter Recovery [TODO]}
-\textit{Slide 8.} Show the change in linear $\zeta$ error from $0.342$ to $0.233$. Identify the baseline and which representation was probed.
 
 \subsection{Final Test Evaluation [TODO]}
 Identify the selected encoder and export. Copy frame count, dimension, linear and kNN MSE from the receipt matching the submitted file. Keep test results separate from validation ablations.
@@ -264,7 +236,7 @@ Return to the questions on clip-level pooling, spread, motion and temporal conte
 
 \textbf{LLM use.} Document assistance with this outline and LaTeX formatting, any other uses, and how the team verified results, references and claims.
 
-\renewcommand{\refname}{References [TODO]}
+\renewcommand{\refname}{References [TODO - add as we go]}
 \bibliography{main}
 \bibliographystyle{icml2026}
 
