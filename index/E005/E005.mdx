@@ -29,6 +29,24 @@ linear MSE had risen 45.4% while kNN MSE had fallen 30.2%.
 
 [Untrained baseline](#untrained-baseline) · [Probe history](#how-probe-error-changed-during-training) · [All 18 runs](#did-the-linear-loss-extend-beyond-33) · [Run summaries](./results.tsv) · [Level diagnostics](./diagnostics.tsv)
 
+## Findings across E001, E004 and E005
+
+These comparisons use validation MSE at update 2,188. Lower MSE means
+better recovery. Mean recovery averages the linear and kNN errors.
+
+| Finding | Evidence | Confidence |
+| --- | --- | --- |
+| Adding L2 improves kNN recovery at context 3 | [3/3 seeds](#paired-probe-errors) | Strongest |
+| Adding L2 worsens linear recovery at context 3 | [3/3 seeds](#paired-probe-errors) | Strongest |
+| Increasing L2 context from 3 to 6 worsens mean recovery | [4/4 comparisons](../E004/E004.mdx#longer-l2-history-raised-mean-probe-error-at-both-l1-contexts) | Encouraging |
+| Extending one context improves linear recovery, while extending both reverses it | [1/2 seeds](../E004/E004.mdx#extending-both-contexts-erased-the-linear-gain-on-seed-1) | Exploratory |
+| Training worsens linear recovery relative to initialization | [13/13 two-level runs](#did-the-linear-loss-extend-beyond-33) | Concerning |
+
+The four context comparisons cover L1 contexts 3 and 11 on
+[seed 0](../E001/E001.mdx#untrained-baseline) and [seed 1](../E004/E004.mdx#untrained-baseline).
+Only seed 1 showed the reversal. The 13 two-level runs share three seeds.
+We reconstructed the initial weights for seed 0 and used saved weights for seeds 1 and 2.
+
 ## Motivation
 
 In [E001](../E001/E001.mdx#stride-and-number-of-levels), adding a second
