@@ -19,7 +19,8 @@ def project():
 def config_snapshot(cfg: BaseModel | DictConfig) -> dict:
     """Serialize the settings for checkpoints, traces and W&B, including older presets."""
     if isinstance(cfg, BaseModel):
-        return cfg.model_dump(mode="json")
+        # Keep older restart snapshots identical when a new optional setting is absent.
+        return cfg.model_dump(mode="json", exclude_unset=True)
     return OmegaConf.to_container(cfg, resolve=True)
 
 

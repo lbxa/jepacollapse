@@ -85,6 +85,7 @@ class Training(Settings):
     std_coeff: Coefficient
     cov_coeff: Coefficient
     probe_every: Count | None
+    probe_all_levels: StrictBool = False
     collapse_every: Count | Literal["probes"] | None
     restart_every: Count | None
     trace: StrictBool

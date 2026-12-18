@@ -28,10 +28,10 @@ def probe_shape(cfg, resolution):
     with torch.device("meta"):
         model = HierarchicalJEPA(cfg).eval()
         context = torch.empty(1, cfg.dataset.num_chans, cfg.dataset.num_frames, *resolution)
-        readout, _ = list(encode(model, context))[-1]
-        shape = readout.shape[1:]
-    check_embedding_dim(prod(shape))
-    return tuple(shape)
+        shapes = [tuple(grid.shape[1:]) for grid, _ in encode(model, context)]
+    for shape in shapes if cfg.train.get("probe_all_levels") else shapes[-1:]:
+        check_embedding_dim(prod(shape))
+    return shapes[-1]
 
 
 def _save(path, state):

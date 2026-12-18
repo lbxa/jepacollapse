@@ -34,11 +34,11 @@ def plan_runs(paths: list[Path]) -> tuple[dict[Path, RunConfig], list[str]]:
 
 def show_plan(paths: list[Path]) -> None:
     runs, errors = plan_runs(paths)
-    print("file\tseed\texperiments\tcontexts\tcollapse_every")
+    print("file\tseed\texperiments\tcontexts\tcollapse_every\tprobe_every\tprobe_all_levels")
     for path, spec in runs.items():
         contexts = "/".join(str(level.context) for level in spec.model.levels)
         print(path, spec.train.seed, ",".join(spec.experiment_ids), contexts,
-              spec.train.collapse_every, sep="\t")
+              spec.train.collapse_every, spec.train.probe_every, spec.train.probe_all_levels, sep="\t")
     if errors:
         raise ValueError("\n".join(errors))
 

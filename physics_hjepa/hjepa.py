@@ -1,5 +1,8 @@
 """Hierarchical convolutional JEPA model for video sequences."""
 
+from enum import StrEnum
+from typing import assert_never
+
 from omegaconf import DictConfig
 import torch
 from torch import nn
@@ -57,8 +60,20 @@ class SpatiotemporalEncoder(nn.Module):
         return self.layers(states.transpose(1, 2)).transpose(1, 2)
 
 
+class _EncoderType(StrEnum):
+    CNN = "cnn"
+    FRAME_CNN = "frame_cnn"
+    LATENT_CONV = "latent_conv"
+    LATENT_MLP = "latent_mlp"
+
+
+class _PredictionMode(StrEnum):
+    SLIDING = "sliding"
+    TEACHER_FORCED = "teacher_forced"
+
+
 class _JepaLevel(nn.Module):
-    def __init__(self, settings, in_channels, dims, blocks, cfg):
+    def __init__(self, settings, in_channels, dims, blocks, cfg, prediction_mode: _PredictionMode) -> None:
         super().__init__()
         for key in ("window", "stride", "context"):
             value = getattr(settings, key)
@@ -68,68 +83,76 @@ class _JepaLevel(nn.Module):
         self.window = settings.window
         self.stride = settings.stride
         self.context = settings.context
-        self.prediction_mode = cfg.model.get("prediction_mode", "sliding")
+        self.prediction_mode = prediction_mode
         self.checkpoint_encoder = cfg.model.get("checkpoint_encoder", False)
-        self.encoder_frames = 16 if len(dims) == 5 else 4
-        encoder_type = settings.get("encoder", "cnn")
+        name = settings.get("encoder", "cnn")
+        try:
+            self.encoder_type = _EncoderType(name)
+        except ValueError:
+            raise ValueError(f"Unknown H-JEPA encoder {name!r}.") from None
         self.dense_readout = settings.get("dense_readout", False)
-        if self.dense_readout and encoder_type != "latent_mlp":
+        if self.dense_readout and self.encoder_type != _EncoderType.LATENT_MLP:
             raise ValueError("A dense readout requires a single-state latent MLP.")
-        if encoder_type == "cnn" and self.window > self.encoder_frames:
-            raise ValueError(f"This ConvEncoder supports windows up to {self.encoder_frames} input states.")
-        self.min_side = 2 ** (len(dims) - 1)
-        if self.encoder_frames == 4 and len(dims) > 4:
-            # In the spatial-only stages, ConvEncoder still squeezes dimension 2.
-            self.min_side *= 2
         channels = dims[-1]
-        encoder = None
+        encoder: nn.Module
         self.compression = None
-        if encoder_type == "frame_cnn":
-            encoder = FrameEncoder(in_channels, dims, blocks)
-            if settings.get("compression"):
-                if len(settings.compression) != 2 or any(type(c) is not int or c < 1 for c in settings.compression):
-                    raise ValueError("Frame compression needs two positive channel counts.")
-                hidden, channels = settings.compression
-                self.compression = SpatiotemporalEncoder(
-                    dims[-1], channels, self.window, self.stride, hidden=hidden,
+        match self.encoder_type:
+            case _EncoderType.CNN:
+                self.encoder_frames = 16 if len(dims) == 5 else 4
+                self.min_side = 2 ** (len(dims) - 1)
+                if self.encoder_frames == 4 and len(dims) > 4:
+                    # In the spatial-only stages, ConvEncoder still squeezes dimension 2.
+                    self.min_side *= 2
+                if self.window > self.encoder_frames:
+                    raise ValueError(f"This ConvEncoder supports windows up to {self.encoder_frames} input states.")
+                encoder = ConvEncoder(
+                    dims=dims,
+                    num_res_blocks=blocks,
+                    num_frames=self.encoder_frames,
+                    in_chans=in_channels,
                 )
-            elif self.window != 1:
-                raise ValueError("Multi-frame windows require learned frame compression.")
-        elif encoder_type == "latent_conv":
-            channels = settings.channels
-            if type(channels) is not int or channels < 1:
-                raise ValueError("The latent convolution needs a positive channel count.")
-            encoder = SpatiotemporalEncoder(in_channels, channels, self.window, self.stride)
-        elif encoder_type == "latent_mlp":
-            if self.window != 1:
-                raise ValueError(f"The {encoder_type} encoder requires window=1.")
-            self.encoder_frames = None
-            channels = settings.get("channels", channels)
-            hidden = settings.get("hidden", channels)
-            if any(type(c) is not int or c < 1 for c in (hidden, channels)):
-                raise ValueError("Latent MLP hidden and output widths must be positive integers.")
-            # A shared MLP at each grid location keeps spatial coordinates intact.
-            layers = []
-            if settings.get("input_norm", False):
-                layers.append(LayerNorm(in_channels, data_format="channels_first"))
-            encoder = nn.Sequential(
-                *layers,
-                nn.Conv2d(in_channels, hidden, kernel_size=1),
-                nn.GELU(),
-                nn.Conv2d(hidden, channels, kernel_size=1),
-            )
-        elif encoder_type != "cnn":
-            raise ValueError(f"Unknown H-JEPA encoder {encoder_type!r}.")
+            case _EncoderType.FRAME_CNN:
+                encoder = FrameEncoder(in_channels, dims, blocks)
+                if compression := settings.get("compression"):
+                    if len(compression) != 2 or any(type(c) is not int or c < 1 for c in compression):
+                        raise ValueError("Frame compression needs two positive channel counts.")
+                    hidden, channels = compression
+                    self.compression = SpatiotemporalEncoder(
+                        dims[-1], channels, self.window, self.stride, hidden=hidden,
+                    )
+                elif self.window != 1:
+                    raise ValueError("Multi-frame windows require learned frame compression.")
+            case _EncoderType.LATENT_CONV:
+                channels = settings.channels
+                if type(channels) is not int or channels < 1:
+                    raise ValueError("The latent convolution needs a positive channel count.")
+                encoder = SpatiotemporalEncoder(in_channels, channels, self.window, self.stride)
+            case _EncoderType.LATENT_MLP:
+                if self.window != 1:
+                    raise ValueError("The latent_mlp encoder requires window=1.")
+                channels = settings.get("channels", channels)
+                hidden = settings.get("hidden", channels)
+                if any(type(c) is not int or c < 1 for c in (hidden, channels)):
+                    raise ValueError("Latent MLP hidden and output widths must be positive integers.")
+                # A shared MLP at each grid location keeps spatial coordinates intact.
+                layers = []
+                if settings.get("input_norm", False):
+                    layers.append(LayerNorm(in_channels, data_format="channels_first"))
+                encoder = nn.Sequential(
+                    *layers,
+                    nn.Conv2d(in_channels, hidden, kernel_size=1),
+                    nn.GELU(),
+                    nn.Conv2d(hidden, channels, kernel_size=1),
+                )
+            case _:
+                assert_never(self.encoder_type)
+
         self.encoder_batch_size = settings.get("encoder_batch_size")
-        if self.encoder_batch_size is not None:
-            if type(self.encoder_batch_size) is not int or self.encoder_batch_size < 1:
-                raise ValueError("encoder_batch_size must be a positive integer.")
-        self.encoder = encoder if encoder is not None else ConvEncoder(
-            dims=dims,
-            num_res_blocks=blocks,
-            num_frames=self.encoder_frames,
-            in_chans=in_channels,
-        )
+        if self.encoder_batch_size is not None and (
+            type(self.encoder_batch_size) is not int or self.encoder_batch_size < 1
+        ):
+            raise ValueError("encoder_batch_size must be a positive integer.")
+        self.encoder = encoder
         self.channels = channels
         self.predictor = ConvPredictor(dims=[channels])
         self.vicreg = VICReg(
@@ -143,9 +166,27 @@ class _JepaLevel(nn.Module):
             if self.context > 1 else nn.Identity()
         )
 
-    def encode_frames(self, windows):
-        """Run the independent encoder on a batch of frames or temporal windows."""
-        batch = windows.size(0)
+    def _pad_cnn_windows(self, windows: torch.Tensor) -> torch.Tensor:
+        """Match the CNN's temporal size and center small latent grids."""
+        frames, height, width = windows.shape[-3:]
+        pad_height = max(0, self.min_side - height)
+        pad_width = max(0, self.min_side - width)
+        pad_frames = self.encoder_frames - frames
+        if not (pad_frames or pad_height or pad_width):
+            return windows
+        return F.pad(windows, (
+            pad_width // 2, pad_width - pad_width // 2,
+            pad_height // 2, pad_height - pad_height // 2,
+            pad_frames, 0,
+        ))
+
+    def encode_frames(self, windows, *, keep=None):
+        """Encode selected frames or windows and preserve their time coordinates."""
+        batch, steps = windows.shape[:2]
+        if keep is not None:
+            windows = windows[:, keep]
+        if self.encoder_type is _EncoderType.CNN:
+            windows = self._pad_cnn_windows(windows)
         chunks = windows.flatten(0, 1).split(self.encoder_batch_size or batch * windows.size(1))
         encoded = [
             checkpoint(self.encoder, chunk, use_reentrant=False)
@@ -153,7 +194,12 @@ class _JepaLevel(nn.Module):
             for chunk in chunks
         ]
         states = encoded[0] if len(encoded) == 1 else torch.cat(encoded)
-        return states.unflatten(0, (batch, -1))
+        states = states.unflatten(0, (batch, -1))
+        if keep is None:
+            return states
+        full = states.new_zeros(batch, steps, *states.shape[2:])
+        full[:, keep] = states
+        return full
 
     def frame_states(self, frames):
         """Align temporal filters to the start of this observation window."""
@@ -161,41 +207,22 @@ class _JepaLevel(nn.Module):
             return self.compression(frames)
         return frames[:, ::self.stride]
 
-    def encode(self, states, *, keep=None):
+    def encode(self, states: torch.Tensor, *, keep: list[int] | None = None) -> torch.Tensor:
         """Encode strided windows of a (batch, time, channel, height, width) stream."""
-        if isinstance(self.encoder, SpatiotemporalEncoder):
-            return self.encoder(states)
-        framewise = isinstance(self.encoder, FrameEncoder)
-        if framewise:
-            windows = states
-            if keep is not None:
-                keep = sorted({t * self.stride + k for t in keep for k in range(self.window)})
-        elif self.encoder_frames is None:
-            windows = states[:, ::self.stride]
-        else:
-            windows = states.unfold(1, self.window, self.stride).movedim(-1, 3)
-        batch, steps = windows.shape[:2]
-        if keep is not None:
-            windows = windows[:, keep]
-        if windows.ndim == 6:
-            frames, height, width = windows.shape[-3:]
-            # Match the original CNN's temporal size and center its smallest latent grids.
-            pad_height = max(0, self.min_side - height)
-            pad_width = max(0, self.min_side - width)
-            pad_frames = self.encoder_frames - frames
-            if pad_frames or pad_height or pad_width:
-                windows = F.pad(windows, (
-                    pad_width // 2, pad_width - pad_width // 2,
-                    pad_height // 2, pad_height - pad_height // 2,
-                    pad_frames, 0,
-                ))
-        states = self.encode_frames(windows)
-        if keep is not None:
-            # Preserve time coordinates for the temporal filters and upper-level windows.
-            full = states.new_zeros(batch, steps, *states.shape[2:])
-            full[:, keep] = states
-            states = full
-        return self.frame_states(states) if framewise else states
+        match self.encoder_type:
+            case _EncoderType.CNN:
+                windows = states.unfold(1, self.window, self.stride).movedim(-1, 3)
+                return self.encode_frames(windows, keep=keep)
+            case _EncoderType.FRAME_CNN:
+                if keep is not None:
+                    keep = sorted({t * self.stride + k for t in keep for k in range(self.window)})
+                return self.frame_states(self.encode_frames(states, keep=keep))
+            case _EncoderType.LATENT_CONV:
+                return self.encoder(states)
+            case _EncoderType.LATENT_MLP:
+                return self.encode_frames(states[:, ::self.stride], keep=keep)
+            case _:
+                assert_never(self.encoder_type)
 
     def predict(self, states):
         """Predict the state following each complete context in the input."""
@@ -205,12 +232,21 @@ class _JepaLevel(nn.Module):
         return self.predictor(self.context_projection(contexts)).unflatten(0, (batch, steps))
 
     def forecast(self, states):
-        """Pair predictions with targets selected by the configured temporal alignment."""
-        if self.prediction_mode == "teacher_forced":
-            # Give the predictor successive prefixes of the initial context.
-            context = F.pad(states[:, :self.context], (0, 0, 0, 0, 0, 0, self.context - 1, 0))
-            return self.predict(context), states[:, 1:self.context + 1]
-        return self.predict(states[:, :-1]), states[:, self.context:]
+        """Return the prediction and target used by the training loss."""
+        return self.forecast_with_persistence(states)[:2]
+
+    def forecast_with_persistence(self, states: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Align each prediction with its target and the state immediately before it."""
+        match self.prediction_mode:
+            case _PredictionMode.TEACHER_FORCED:
+                # Give the predictor successive prefixes of the initial context.
+                previous = states[:, :self.context]
+                context = F.pad(previous, (0, 0, 0, 0, 0, 0, self.context - 1, 0))
+                return self.predict(context), states[:, 1:self.context + 1], previous
+            case _PredictionMode.SLIDING:
+                return self.predict(states[:, :-1]), states[:, self.context:], states[:, self.context - 1:-1]
+            case _:
+                assert_never(self.prediction_mode)
 
 
 class HierarchicalJEPA(nn.Module):
@@ -220,9 +256,10 @@ class HierarchicalJEPA(nn.Module):
         super().__init__()
         if cfg.model.get("loss", "vicreg") != "vicreg":
             raise ValueError("H-JEPA requires model.loss=vicreg.")
-        self.prediction_mode = cfg.model.get("prediction_mode", "sliding")
-        if self.prediction_mode not in ("sliding", "teacher_forced"):
-            raise ValueError("Set model.prediction_mode to sliding or teacher_forced.")
+        try:
+            self.prediction_mode = _PredictionMode(cfg.model.get("prediction_mode", "sliding"))
+        except ValueError:
+            raise ValueError("Set model.prediction_mode to sliding or teacher_forced.") from None
         dims = list(cfg.model.dims)
         blocks = list(cfg.model.num_res_blocks)
         if len(dims) < 4 or len(dims) != len(blocks):
@@ -234,7 +271,7 @@ class HierarchicalJEPA(nn.Module):
         self.levels = nn.ModuleList()
         channels = self.video_channels
         for settings in cfg.model.levels:
-            level = _JepaLevel(settings, channels, dims, blocks, cfg)
+            level = _JepaLevel(settings, channels, dims, blocks, cfg, self.prediction_mode)
             self.levels.append(level)
             channels = level.channels
         if self.levels[0].dense_readout:
@@ -249,7 +286,7 @@ class HierarchicalJEPA(nn.Module):
             num_frames = state_count(
                 number, num_frames, level.window, level.stride,
                 minimum=level.context + 1 if require_context else 1,
-                cover_all=level.compression is not None or isinstance(level.encoder, SpatiotemporalEncoder),
+                cover_all=level.compression is not None or level.encoder_type is _EncoderType.LATENT_CONV,
             )
             counts.append(num_frames)
         return counts
@@ -289,7 +326,7 @@ class HierarchicalJEPA(nn.Module):
         return hierarchy
 
     def forward(self, video: torch.Tensor):
-        sample = self.training and self.prediction_mode == "teacher_forced"
+        sample = self.training and self.prediction_mode is _PredictionMode.TEACHER_FORCED
         hierarchy = self.encode(video, require_context=True, sample_crops=sample)
         metrics = {}
         losses = []

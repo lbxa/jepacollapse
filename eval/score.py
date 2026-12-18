@@ -1,5 +1,7 @@
 """Score frozen embeddings of active_matter.
 
+YOU ARE NOT ALLOWED TO CHANGE THIS FILE.
+
 Usage: python score.py [--test] team.npz ...
 
 The .npz holds, in the same sample order within each split:

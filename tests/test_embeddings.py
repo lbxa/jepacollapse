@@ -18,7 +18,7 @@ from omegaconf import OmegaConf
 import torch
 
 from eval import score
-from eval.embeddings import untrained_scores
+from eval.embeddings import untrained_scores, write_embeddings
 from eval.environment import check_training_environment, require_environment
 from eval.harness import EvaluationHarness, log_test
 from eval.tracking import TrainingMetrics
@@ -265,6 +265,64 @@ class EmbeddingTests(unittest.TestCase):
                                 self.assertTrue(np.isfinite(event[f"collapse/level_{level}_{key}"]))
         self.assertEqual(len(run_ids), 8)
         self.assertNotEqual(orders[1], orders[2])
+
+    def test_e010_probes_each_level_at_initialization_and_every_checkpoint(self):
+        self.prepare_data(frames=16)
+        directory = Path(__file__).resolve().parents[1] / "configs/e010"
+        for name in ("0-single-3-seed3.yaml", "1-3-3-seed3.yaml"):
+            # Four small CPU updates retain the five evaluation passes of the real schedule.
+            data = load_run(directory / name).model_dump(mode="json")
+            data["train"].update(device="cpu", required_gpu=None, num_workers=0, prefetch_factor=None,
+                                 expected_windows=14, probe_every=1, wandb=False)
+            data["dataset"].update(num_chans=1, resolution=16, offset=4)
+            data["model"].update(dims=[2, 4, 4, 8], num_res_blocks=[1, 1, 1, 1])
+            cfg = RunConfig.model_validate(data)
+            depth = len(cfg.model.levels)
+            with patch("eval.embeddings.get_dataset", wraps=get_dataset) as dataset:
+                run_file(cfg, self.run_dir, "smoke", check_config=False)
+            self.assertEqual([c.kwargs["split"] for c in dataset.call_args_list],
+                             ["train", "val"] + ["train", "val", "test"] * 4)
+            out = self.run_dir / "seed3" / cfg.experiment
+            probes = out / "probes" / f"smoke-seed3-{cfg.experiment}"
+            events = list(map(json.loads, (probes / "evaluations.jsonl").read_text().splitlines()))
+            self.assertEqual([e["train/step"] for e in events], list(range(5)))
+            self.assertNotIn("selection/eligible", events[0])
+            for step, event in enumerate(events):
+                self.assertTrue((probes / "checkpoints" / str(step) / "model.pt").is_file())
+                prefix = "val" if step else "untrained"
+                for level in range(1, depth + 1):
+                    key = f"{prefix}/level_{level}_"
+                    for target in ("alpha", "zeta"):
+                        for probe in ("linear", "knn", "constant"):
+                            field = f"{probe}_mse_{target}"
+                            self.assertTrue(np.isfinite(event[key + field]))
+                            ref = f"untrained/level_{level}_{field}"
+                            self.assertEqual(event[ref], events[0][ref])
+                            if level == depth and probe != "constant":
+                                self.assertEqual(event[key + field], event[f"{prefix}/{field}"])
+                        k = event[key + "knn_k"]
+                        self.assertEqual(event[key + f"knn_mse_{target}"], event[key + f"knn_mse_k{k}_{target}"])
+                    for field in ("rms_std", "covariance_rank", "temporal_variance_ratio", "temporal_delta_rms"):
+                        self.assertTrue(np.isfinite(event[f"collapse/level_{level}_{field}"]))
+            best = min((e for e in events[1:] if e["selection/eligible"]),
+                       key=lambda e: e[f"val/level_{depth}_mean_mse"])
+            # Independently export each selected grid as the final layer and use the official scorer.
+            model = HierarchicalJEPA(cfg)
+            model.load_state_dict(torch.load(probes / "model.pt", weights_only=True)["model"])
+            for level in range(1, depth + 1):
+                if level == depth:
+                    path = probes / "embeddings.npz"
+                else:
+                    single = cfg.model_copy(update={"model": cfg.model.model_copy(update={
+                        "levels": cfg.model.levels[:level],
+                    })})
+                    path = write_embeddings(model, single, encode_batches, "cpu", self.run_dir / "lower.npz")
+                _, linear, knn = score.score(path, self.root)
+                for probe, (setting, errors) in (("linear", linear), ("knn", knn)):
+                    key = f"val/level_{level}_"
+                    self.assertEqual(best[key + ("knn_k" if probe == "knn" else "linear_lambda")], setting)
+                    for target, error in zip(("alpha", "zeta"), errors, strict=True):
+                        self.assertAlmostEqual(best[key + f"{probe}_mse_{target}"], error)
 
     def test_hjepa_restart_replays_partial_accumulation_and_preserves_training(self):
         cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "dataset.offset=1",
