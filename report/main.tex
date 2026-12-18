@@ -188,13 +188,15 @@ Define frozen linear and k-NN evaluation for $\alpha$ and $\zeta$. Report the po
   \item Explain how PCA measures the concentration of variance. Report how many principal components account for 90\% of the variance.
 \end{itemize}
 
-\subsection{Scale Collapse [TODO]}
+\subsection{Scale Collapse [TODO -George]}
 \textit{Slides 5--7.} Plot RMS spread alongside effective rank (RankMe) for prediction alone, SIGReg and VICReg. How can prediction-only JEPA retain an effective rank near 54 as its spread shrinks roughly 340-fold?
 
 \subsection{Dimensional Collapse [TODO]}
 \textit{Slides 6--7.} Compare centered clip averages from the same 175 training clips for each seed 0 encoder. Show the leading component's variance share (81\% for SVReg and 26\% for VICReg) and the number of components needed for 90\% (4 and 33, respectively). Relate these findings to the sampled variance floor.
 
-\section{Results and Ablations [TODO - George? ]}
+\subsection{Average Collapse [TODO - George]}
+
+\section{Results and Ablations (add to appendix) [TODO - George? ]}
 \subsection{Separating Pooling from Batch Size [TODO]}
 \begin{table}[ht]
 \caption{Epoch 5 test MSE averaged over seeds 1 and 2. Lower is better. Bold marks the lowest mean in each column.}
