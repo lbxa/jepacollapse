@@ -1,0 +1,99 @@
+---
+id: E007
+name: Active Matter JEPA controls and SVReg
+status: proposed
+outcome: pending
+link: https://wandb.ai/noga-nyu/JEPA-anti-collapse
+description: Compare prediction alone, SIGReg and sliced variance regularization.
+seeds: [1]
+relations: []
+---
+
+# E007 · Active Matter JEPA controls and SVReg
+
+## Motivation
+Measure whether enforcing variance along random directions preserves physical information.
+
+## Hypothesis
+SVReg can prevent low variance without requiring Gaussian embeddings.
+
+## Prediction
+SVReg should improve validation probe MSE and effective rank over prediction alone.
+
+## Experimental Design
+[Shared run settings](../../configs/train_e007.yaml) use the reference 16-frame CNN JEPA, one GPU, batch size 2, seed 1 and 30 epochs.
+Keep prediction weight 2. Compare frozen validation probes and collapse metrics.
+A teammate handles VICReg separately. Check matching budgets before combining results.
+
+SVReg follows [Ren et al., Eq. 1](https://arxiv.org/pdf/2611.35007#page=4). We estimate projected standard deviations over pooled context and target grid positions. The 1024 directions and weight 40 with prediction weight 2 come from our seed-1 configuration.
+
+### Experiment matrix
+| Array | Variant | Additional objective |
+| --- | --- | --- |
+| 0 | no_reg | None |
+| 1 | sigreg | Gaussian matching, weight 1, 1024 slices |
+| 2 | svreg | Squared projected standard deviation shortfall on context and target, floor 1, weight 40, 1024 slices |
+
+### SIGReg batch size comparison
+
+Compare the batch-2 SIGReg run with a separate batch-8 run, keeping seed 1, 30 epochs and the target of 256 windows per optimizer update. Encode two windows at a time with activation checkpointing, then compute one SIGReg loss on all eight. Compare the saved representations using the same validation windows. Start after the original array finishes to respect the two-GPU limit.
+
+```bash
+sbatch --array=1 scripts/active_matter/e007.sbatch sigreg-b8
+```
+
+### SVReg with a target of eight windows per update
+
+The separate `svreg-gb8` run follows the [E004/E005 control](../../configs/e004_e005/0-single-3-seed1.yaml) for two epochs with two windows per forward pass, four accumulation steps and collapse diagnostics every 547 updates. Keep the E007 seed, architecture and SVReg coefficients. The reference JEPA loop steps on batch index zero, so boundary updates differ from H-JEPA. Compare at epoch 2 and account for the shorter learning rate schedule.
+
+```bash
+sbatch --array=2 scripts/active_matter/e007.sbatch svreg-gb8
+```
+
+The separate `svreg-gb8-30ep` run starts from seed 1 with a 30-epoch cosine schedule and the same accumulation and diagnostic settings. Compare it with the original SVReg run at matching epochs. Check the partition time limit before requesting two days.
+
+```bash
+sbatch --array=2 --time=2-00:00:00 scripts/active_matter/e007.sbatch svreg-gb8-30ep
+```
+
+## Evidence
+[W&B project](https://wandb.ai/noga-nyu/JEPA-anti-collapse), group E007.
+The Slurm launcher creates a Markdown run record here with its requested W&B link, seed,
+commit and job ID. Check the link against W&B after launch. An early failure may
+have no remote record. Check Slurm accounting for attempts missing an exit code.
+Completed runs copy their row from the root results.tsv here.
+
+### Results review checklist
+
+- [ ] Before interpreting final scores, run the repository's collapse diagnostics on every available encoder checkpoint for No Reg, SIGReg and SVReg. Use identical validation windows and pooling across runs. Expect epochs 2, 4, …, 30 (15 per run). Filenames use zero-based epoch indices, so `ConvEncoder_1.pth` represents epoch 2. Record any missing checkpoints.
+- [ ] Plot covariance effective rank and RMS standard deviation against completed epoch for all three variants. Note when collapse first appears and whether the representations recover.
+
+## Observations
+[The initial SIGReg attempt](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/E007-sigreg-full-s1-81650-0) exhausted GPU memory during encoding at batch size 8. Retries use 2 windows per forward pass across all variants. The optimizer's target remains 256 windows through accumulation. Regularizer statistics are computed within each microbatch.
+
+## Interpretation
+Pending validation metrics.
+
+## Decision
+Compare all three runs after training.
+
+## Related Experiments
+None registered.
+
+# Reproduction instructions
+From the repository root with the locked environment, credentials and Active Matter data available:
+
+```bash
+export WANDB_ENTITY=noga-nyu WANDB_PROJECT=JEPA-anti-collapse WANDB_RUN_GROUP=E007
+export WANDB_MODE=online HF_HUB_OFFLINE=0 PYTHONHASHSEED=1
+python -m scripts.active_matter.train_e007 no_reg
+python -m scripts.active_matter.train_e007 sigreg
+python -m scripts.active_matter.train_e007 svreg
+```
+
+To submit all three variants as a Slurm array instead, run from the repository root.
+
+```bash
+mkdir -p logs
+sbatch scripts/active_matter/e007.sbatch
+```

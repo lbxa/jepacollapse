@@ -84,6 +84,8 @@ def _loss_names(cfg):
     names["sim_loss"] = "repr_loss"
     if cfg.train.get("bcs_coeff", 1):
         names.update(bcs_loss="sigreg_loss", sigreg_loss="sigreg_loss")
+    if cfg.model.get("loss") == "svreg":
+        names.update(svreg_loss="svreg_loss", projected_std_mean="projected_std_mean")
     return names
 
 
