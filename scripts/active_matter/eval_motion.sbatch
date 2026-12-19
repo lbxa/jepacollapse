@@ -9,7 +9,7 @@
 #SBATCH --output=logs/motion-eval-%j.log
 set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
-case "${1:-best}" in
+case "${1:-continuous16}" in
     best) run=vicreg-motion-seed1-55179 ;;
     continuous16) run=vicreg-continuous16-seed1-8ep-56780 ;;
     *) echo "Choose best or continuous16" >&2; exit 2 ;;
