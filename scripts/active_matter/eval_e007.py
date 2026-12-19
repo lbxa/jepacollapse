@@ -19,7 +19,9 @@ from physics_jepa.model import get_model_and_loss_cnn
 
 
 def restore(module, path):
-    module.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+    weights = torch.load(path, map_location="cpu", weights_only=True)
+    torch.nn.modules.utils.consume_prefix_in_state_dict_if_present(weights, "module.")
+    module.load_state_dict(weights)
     return module.eval().requires_grad_(False)
 
 
@@ -31,28 +33,62 @@ def probe_epochs(name):
     return (4, 10, 16, 20)
 
 
+MOTION_RUNS = {
+    "vicreg-motion-seed1-55179": (5, "vicreg_motion_margin"),
+    "vicreg-continuous16-seed1-8ep-56780": (8, "vicreg_continuous_motion_16"),
+}
+
+
+def motion_config(source):
+    epoch, loss = MOTION_RUNS[source.name]
+    cfg = OmegaConf.load(source / "config.yaml")
+    actual = (cfg.dataset.num_frames, cfg.train.seed, cfg.train.num_epochs, cfg.model.loss)
+    print("Saved motion settings (frames, seed, epochs, objective)", actual)
+    if actual != (4, 1, epoch, loss):
+        raise ValueError(f"Unexpected motion configuration in {source}")
+    if epoch == 8 and (cfg.train.motion_channels, cfg.train.motion_min_percentile_gap) != (16, 0.25):
+        raise ValueError("Expected the last-16-channel percentile objective")
+    weights = source / f"ConvEncoder_{epoch - 1}.pth"
+    if not weights.is_file():
+        raise FileNotFoundError(weights)
+    OmegaConf.set_struct(cfg, False)
+    cfg.seed = cfg.train.seed
+    cfg.out_path = str(Path("checkpoints").resolve() / source.name)
+    return cfg, epoch, weights
+
+
 @torch.inference_mode()
-def evaluate(source, device, *, ablation=False):
-    configs = list(source.glob("*/config.yaml"))
-    if not configs:
-        print("Skipping run without a saved config:", source)
-        return
-    config, = configs
-    folder = config.parent
-    epochs = (2, 4, 6, 8) if ablation else probe_epochs(source.name)
-    label = "batch-ablation" if ablation else "eval"
-    available = {}
-    for epoch in range(2, max(epochs) + 1, 2):
-        weights = folder / f"ConvEncoder_{epoch - 1}.pth"
-        if weights.is_file():
-            available[epoch] = weights
-        else:
-            print(f"Skipping missing epoch {epoch}: {weights}")
-    if not available:
-        return
-    cfg = OmegaConf.load(folder / "config.yaml")
-    if cfg.train.run_name != source.name:
-        raise ValueError("The saved run name must match the checkpoint directory")
+def evaluate(source, device, *, ablation=False, motion=False):
+    if motion:
+        cfg, epoch, weights = motion_config(source)
+        folder = source
+        epochs = (epoch,)
+        available = {epoch: weights}
+        label = f"motion-eval-ep{epoch}"
+    else:
+        configs = list(source.glob("*/config.yaml"))
+        if not configs:
+            print("Skipping run without a saved config:", source)
+            return
+        config, = configs
+        folder = config.parent
+        epochs = (2, 4, 6, 8) if ablation else probe_epochs(source.name)
+        label = "batch-ablation" if ablation else "eval"
+        available = {}
+        for epoch in range(2, max(epochs) + 1, 2):
+            weights = folder / f"ConvEncoder_{epoch - 1}.pth"
+            if weights.is_file():
+                available[epoch] = weights
+            else:
+                print(f"Skipping missing epoch {epoch}: {weights}")
+        if not available:
+            return
+        cfg = OmegaConf.load(folder / "config.yaml")
+        if cfg.train.run_name != source.name:
+            raise ValueError("The saved run name must match the checkpoint directory")
+    training_batch = cfg.train.batch_size
+    if motion:
+        cfg.train.batch_size = 2
     torch.manual_seed(cfg.seed)
     encoder, predictor, _ = get_model_and_loss_cnn(
         cfg.model.dims, cfg.model.num_res_blocks, cfg.dataset.num_frames,
@@ -63,7 +99,7 @@ def evaluate(source, device, *, ablation=False):
     with wandb.init(project=project(), group="E007", job_type="evaluation",
                     name=f"{source.name}-{label}",
                     config={"source_run": source.name, "probe_epochs": epochs, "seed": cfg.seed,
-                            "training_batch_size": cfg.train.batch_size}) as run:
+                            "training_batch_size": training_batch, "objective": getattr(cfg.model, "loss", None)}) as run:
         print("Evaluation", run.url)
         artifacts = RunArtifacts(cfg, f"{source.name}-{label}-{run.id}", run, fmt)
         out = artifacts.output
@@ -124,8 +160,10 @@ def evaluate(source, device, *, ablation=False):
                     if final:
                         run.summary.update({f"epoch{epoch}/{k}": v for k, v in result.metrics().items()})
                         if result.eligible and head is not None:
+                            cfg.train.batch_size = training_batch
                             fmt.save(out, encoder, cfg, head)
-                            artifacts._publish_selected()
+                            if not motion:
+                                artifacts._publish_selected()
                 else:
                     batches = encode(encoder, val, device, cfg.train.batch_size, False)
                     rows = [next(batch)[0].mean(dim=(1, 3, 4)).cpu().numpy() for batch in batches]
@@ -140,6 +178,8 @@ def evaluate(source, device, *, ablation=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("--batch-ablation", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--batch-ablation", action="store_true")
+    modes.add_argument("--motion", action="store_true")
     args = parser.parse_args()
-    evaluate(args.source, torch.device("cuda:0"), ablation=args.batch_ablation)
+    evaluate(args.source, torch.device("cuda:0"), ablation=args.batch_ablation, motion=args.motion)
