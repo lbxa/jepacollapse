@@ -1,0 +1,278 @@
+% =====================================================================================================
+% George's sections: EXAMPLE DRAFT, not for direct pasting.
+% report/AGENTS.md: "as an agent you are allowed to make structural changes, updating plots, tables,
+% appendices etc. but you are NOT ALLOWED TO AUTHOR ANY CONTENT, that is the chief task of the humans."
+% The prose below was drafted by an LLM (Claude) from the experiment records. Rewrite it in your own
+% words before it goes into Overleaf, and keep the LLM-use statement accurate. Figures, tables and
+% numbers can be used as they are (every number is traced in SOURCES.md).
+%
+% Needs: \usepackage{todonotes} (already in main.tex) and the entries in george_refs.bib.
+% Figures: copy figures/*.pdf into the Overleaf project's figures/ folder.
+% Structure follows the team outline: 3.3, 5.1-5.4, 6.1-6.2, 8. Material that is not in the outline
+% (readouts, run-level terms / E008, validation by epoch) is in the appendix at the end; keep or drop it.
+% Figure average_collapse.pdf spans both columns (figure*).
+% Remaining \todo[inline]{} notes: split and rank choice (5.1), PC1 values (5.3, RUN_THIS.md step 4), submitted file,
+% compute label, flow items in Section 8.
+% =====================================================================================================
+
+
+% -----------------------------------------------------------------------------------------------------
+% SECTION 3.3 (Methods): replaces "Pooled VICReg [TODO - George (or replace with new one)]"
+% -----------------------------------------------------------------------------------------------------
+\subsection{Pooled VICReg}
+\label{sec:pooled-vicreg}
+The VICReg baseline computes its variance and covariance terms over all spatial positions of all clips in a batch. The evaluation probes instead receive one 128-dimensional vector per clip, obtained by averaging the $14\times14$ feature map over space. The two quantities can disagree. An encoder that outputs the same feature map for every clip, with large positive values on one half of the map and large negative values on the other, satisfies the variance criterion, while all clips have the same spatial mean.
+
+Let $h_{ip}$ denote one channel at position $p$ of clip $i$, and $\bar h_i$ its spatial mean. With uniform weights over clips and positions, the law of total variance gives
+\begin{equation}
+\operatorname{Var}_{i,p}(h_{ip}) \;=\; \underbrace{\mathbb{E}_i\!\left[\operatorname{Var}_p(h_{ip})\right]}_{\text{within clips}} \;+\; \underbrace{\operatorname{Var}_i(\bar h_i)}_{\text{between clips}} .
+\label{eq:total-variance}
+\end{equation}
+VICReg constrains the left-hand side. A probe on spatial means only has access to the second term on the right. We say that an encoder is \emph{average collapsed} when the between-clip term is a negligible fraction of the total (\cref{sec:average-collapse}).
+
+To constrain the between-clip term, we add the VICReg variance and covariance penalties, computed on the clip means $\bar{\mathbf h}_i\in\mathbb{R}^{128}$ with the baseline coefficients (40 and 2), to the unchanged baseline loss. The penalties are computed separately for the predicted and target maps and summed. Due to GPU memory, each micro-batch contains four clips, which is too few to estimate a $128\times128$ covariance matrix. Each branch therefore maintains a queue of the 60 most recent clip means, stored without gradients as in MoCo~\citep{he2020momentum}, and the statistics are computed over 64 clips, with gradients flowing only through the four current clips. Since the trainer divides each micro-batch loss by the number of accumulation steps (16), we multiply the pooled terms by 16, so that each current clip receives the gradient it would receive in a batch of 64. VICRegL~\citep{bardes2022vicregl} applies VICReg to both global and local features; in our case the local terms are those of the baseline. The architecture and the evaluation protocol are unchanged.
+
+
+% -----------------------------------------------------------------------------------------------------
+% SECTION 5 (Collapse Analysis). 5.1 Measuring Collapse: outline "[TODO]", section is "Lucas & george"; coordinate with Lucas.
+% -----------------------------------------------------------------------------------------------------
+\subsection{Measuring Collapse}
+\label{sec:measuring-collapse}
+Unless stated otherwise, all measurements use the clip means of the frozen encoder on the training clips: 175 clips for the flat JEPA comparison and 8{,}750 for our full-size runs. Let $\bar{\mathbf h}_i\in\mathbb R^{128}$ be the clip mean of clip $i$, centered over the clips. The \emph{RMS spread} is $\big(\tfrac{1}{128}\sum_c \operatorname{Var}_i(\bar h_{ic})\big)^{1/2}$, the root mean square of the channel standard deviations. It is the only measure we report that depends on the absolute scale of the features. \emph{RankMe}~\citep{garrido2023rankme} is $\exp(-\sum_k p_k\log p_k)$ with $p_k=\sigma_k/\sum_j\sigma_j$, where $\sigma_k$ are the singular values of the centered matrix of clip means. RankMe is invariant to a global rescaling of the features and bounded by $\min(n-1,128)$ for $n$ clips, so it cannot detect a uniform loss of scale. To measure how the variance is distributed across directions, we report the share of the variance explained by the first principal component and the number of components that explain 90\% of the variance. Both weight directions by $\sigma_k^2$, and are therefore more sensitive than RankMe to the leading directions.
+
+For average collapse, we compute both terms of \cref{eq:total-variance} for each channel: the mean within-clip variance, obtained from the spatial standard deviation of the channel, and the variance of the clip means. The \emph{between-clip share} is the sum over channels of the second term divided by the sum over channels of both terms, i.e.\ the fraction of the per-position variance available to a probe on spatial means. For these measurements, our encoders are applied to clean clips, whereas Gaussian noise with $\sigma=1$ is added to the clips during training.
+
+All probes standardize the features with training-set statistics before fitting, and are therefore invariant to a global rescaling of the features. For this reason, we report the absolute spread separately.
+
+\todo[inline]{Agree with Lucas: (1) training clips, as in this draft and in the outline, rather than the validation windows of his newer H-JEPA diagnostics; (2) RankMe rather than the covariance rank that E004 reports. Both ranks follow from the singular values (RUN\_THIS.md step 4).}
+
+
+% -----------------------------------------------------------------------------------------------------
+% SECTION 5.2: Scale Collapse [George]
+% -----------------------------------------------------------------------------------------------------
+\subsection{Scale Collapse}
+\label{sec:scale-collapse}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/scale_collapse.pdf}
+\caption{Scale collapse in the flat JEPA comparison ($224\times224$ inputs, seed 0, 1{,}094 updates per epoch). (a)~RMS spread of the 175 training clip means, on a log scale. (b)~RankMe of the same clip means. The dotted line indicates the maximum value (128). Measurements by Lucas Barbosa.}
+\label{fig:scale-collapse}
+\end{figure}
+
+\begin{table}[t]
+\caption{Scale collapse in our full-size runs (effective batch size 256, seed 1, epoch 5). Positions: RMS spread over all positions of the 8{,}750 training clips. Means: RMS spread of the training clip means (\cref{sec:measuring-collapse}). Lin.\ and $k$-NN: validation MSE of the linear and $k$-NN probes. Predicting the training mean gives 0.815.}
+\label{tab:scale-collapse}
+\centering
+\small
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lrrrrr}
+\toprule
+Objective & Positions & Means & RankMe & Lin. & $k$-NN \\
+\midrule
+Prediction only & $2.2{\times}10^{-3}$ & $1.8{\times}10^{-4}$ & 58.9 & 0.239 & 0.400 \\
+VICReg & $0.81$ & $0.18$ & 44.4 & 0.238 & 0.259 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Without an anti-collapse term, the clip means converge towards a single point. In the flat JEPA comparison (\cref{fig:scale-collapse}a), the RMS spread of the prediction-only encoder decreases from $3.7\times10^{-5}$ after the first epoch to $1.1\times10^{-7}$ after the fifth, a factor of 341. The spread of SIGReg decreases by a factor of 188, to $1.9\times10^{-7}$. A second set of runs with the same configuration gives similar factors, 250 for prediction only and 299 and 270 for two SIGReg seeds. RankMe does not reflect this contraction (\cref{fig:scale-collapse}b). The prediction-only encoder ends with a RankMe of 53.8, against 62.5 after the first epoch, and SIGReg ends with 44.5. Since RankMe depends only on the ratios of the singular values, a uniform contraction of the features leaves it unchanged. The spread of VICReg also decreases, by a factor of about 5{,}200, but ends at $1.8\times10^{-5}$, 160 times that of the prediction-only encoder, while its RankMe increases from 57.3 to 79.5. \Cref{sec:average-collapse} examines how the variance of VICReg is distributed.
+
+Our full-size runs show the same behavior (\cref{tab:scale-collapse}). After five epochs without regularization, the RMS spread of the training clip means is $1.8\times10^{-4}$, about 980 times lower than for VICReg (0.18), and the spread across positions is about 370 times lower ($2.2\times10^{-3}$ vs.\ 0.81). Both terms of \cref{eq:total-variance} are small, in contrast with the average collapse described in \cref{sec:average-collapse}. RankMe is 58.9 for the prediction-only encoder and 44.4 for VICReg.
+
+Since the probes standardize the features, they are insensitive to a uniform loss of scale, and the linear validation error of the prediction-only encoder is the same as that of VICReg (0.239 vs.\ 0.238). The remaining variation, at a scale of about $10^{-4}$, still contains information about $\alpha$ and $\zeta$. The $k$-NN error is higher than for VICReg, 0.400 against 0.259 on validation and 0.470 against 0.347 on test. All runs use FP32, and we did not evaluate how much of this signal would remain at lower precision.
+
+
+% -----------------------------------------------------------------------------------------------------
+% SECTION 5.3: Dimensional Collapse [George]
+% -----------------------------------------------------------------------------------------------------
+\subsection{Dimensional Collapse}
+\label{sec:dimensional-collapse}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/dimensional_collapse.pdf}
+\caption{Cumulative variance explained by the principal components of the training clip means. (a)~Flat JEPA comparison, seed 0, 175 clips (measurements by Lucas Barbosa). (b)~Our full-size encoders, 8{,}750 clips. The dotted line indicates 90\%.}
+\label{fig:dimensional-collapse}
+\end{figure}
+
+\begin{table}[t]
+\caption{Concentration of the variance of the training clip means. PC1: share of the variance explained by the first principal component. PCs: number of components that explain 90\% of the variance. Below floor: fraction of 256 random projections of the per-position target features with a standard deviation below 1, on validation windows. Two values separated by a slash are two seeds.}
+\label{tab:dimensional}
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrr}
+\toprule
+Encoder & PC1 (\%) & PCs & RankMe & Below floor \\
+\midrule
+\multicolumn{5}{l}{\emph{Flat JEPA, seed 0, 175 clips}} \\
+Prediction only & 27 & 17 & 53.8 & 100\% \\
+SIGReg & 39 & 12 & 44.5 & -- \\
+VICReg & 26 & 33 & 79.5 & 27\%$^{a}$ \\
+SVReg & 81 & 4 & 42.0 & 0\% \\
+Slow SVReg & 27 & 28 & 75.1 & 0\% \\
+\midrule
+\multicolumn{5}{l}{\emph{Full-size, 8{,}750 clips}} \\
+No regularizer & -- & 11 & 58.9 & -- \\
+VICReg, B256 & 63 / 44 & 5 / 7 & 44.4 / 45.0 & -- \\
+VICReg, B64 & -- & 5 / 5 & 43.8 / 47.3 & -- \\
+Pooled VICReg, B64 & -- & 4 / 4 & 25.8 / 25.8 & -- \\
+E008, epoch 6 & -- & 5 & 29.7 & -- \\
+\bottomrule
+\multicolumn{5}{l}{\footnotesize $^{a}$Second seed-0 VICReg run with the same configuration.}
+\end{tabular}
+\end{table}
+
+\todo[inline]{Fill the missing PC1 values and \cref{fig:dimensional-collapse}b from data/our\_spectra.csv after RUN\_THIS.md step 4.}
+
+Dimensional collapse concentrates the variance of the clip means in a small number of directions. \Cref{tab:dimensional} reports the share of the variance explained by the first principal component and the number of components that explain 90\% of the variance, and \cref{fig:dimensional-collapse} shows the cumulative explained variance.
+
+In the flat JEPA comparison, SVReg has the most concentrated spectrum. Its first component explains 81\% of the variance of the clip means and four components explain 90\%, against 26\% and 33 components for VICReg. RankMe orders the two methods in the same way (42.0 vs.\ 79.5). SVReg nevertheless satisfies its own criterion: none of the 256 sampled projections of its per-position features has a standard deviation below the floor of 1, against 27\% for VICReg. The floor constrains $u^\top\Sigma u$ for sampled unit vectors $u$, where $\Sigma$ is the covariance of the per-position features. For $u$ uniformly distributed on the unit sphere of $\mathbb R^{d}$, $\mathbb E[u^\top\Sigma u]=\operatorname{tr}(\Sigma)/d$, which does not depend on how the eigenvalues of $\Sigma$ are distributed. The per-position features of SVReg have a total variance of 1{,}440, or 11.3 per dimension for $d=128$, so the floor can be satisfied in most sampled directions even if $\Sigma$ has only a few large eigenvalues. Moreover, the floor acts on the per-position features and does not constrain the clip means on which the principal components are computed (\cref{sec:average-collapse}).
+
+Our full-size VICReg encoders are more concentrated than the flat JEPA VICReg run, although the two are computed on different numbers of clips and are not directly comparable. Five and seven components explain 90\% of the variance at batch size 256 (two seeds), with first components that explain 63\% and 44\%, and five components at batch size 64. The pooled terms reduce this number to four for both seeds and RankMe from 43.8 and 47.3 to 25.8. They increase the variance between clips (\cref{sec:average-collapse}) but concentrate it in fewer directions. E008 at epoch 6 needs five components and has a RankMe of 29.7. The prediction-only encoder needs eleven components and has the highest RankMe (58.9), although its spread is about 1{,}000 times smaller than that of VICReg (\cref{sec:scale-collapse}).
+
+
+% -----------------------------------------------------------------------------------------------------
+% SECTION 5.4: Average Collapse [George]
+% -----------------------------------------------------------------------------------------------------
+\subsection{Average Collapse}
+\label{sec:average-collapse}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/average_collapse.pdf}
+\caption{Distribution of the variance between and within clips. (a)~RMS spread across positions versus RMS spread of the training clip means. Hollow markers: flat JEPA comparison at the final checkpoint (5{,}470 updates), with the per-position spread of raw target features within pairs of validation windows and the RMS spread of the 175 training clip means (measurements by Lucas Barbosa). Filled markers: our full-size encoders on the 8{,}750 training clips (epoch 5; E008 at epoch 6). Grey lines indicate a constant between-clip share. (b)~Between-clip share of our encoders on the training clips, one marker per seed.}
+\label{fig:average-collapse}
+\end{figure*}
+
+In the flat JEPA comparison (hollow markers in \cref{fig:average-collapse}a), the regularizers that act on individual positions satisfy their respective criteria while the clip means remain nearly identical. For VICReg, the per-position features have an RMS standard deviation of 1.00, equal to the variance threshold, and 27\% of 256 random projections have a standard deviation below 1. The RMS spread of the clip means is $1.7\times10^{-5}$, which by \cref{eq:total-variance} corresponds to a between-clip share of about $3\times10^{-10}$. SVReg and slow SVReg satisfy their criterion for all sampled projections, with per-position RMS standard deviations of 3.4 and 7.7, and the spread of their clip means is similar to or lower than that of VICReg ($1.4\times10^{-5}$ and $3.1\times10^{-6}$). The prediction-only and SIGReg encoders lie in a different region of \cref{fig:average-collapse}a, where both terms are small, as expected from scale collapse (\cref{sec:scale-collapse}). Both terms of \cref{eq:total-variance} are needed to distinguish the two failure modes, since the spread of the clip means is small in both cases.
+
+Our full-size VICReg encoders are much less collapsed (filled markers). The between-clip share of plain VICReg is 5.0\% at batch size 256, and 2.8\% and 2.4\% at batch size 64 (\cref{fig:average-collapse}b), about eight orders of magnitude higher than in the flat JEPA comparison. At least 95\% of the variance nevertheless lies within clips and is not available to a probe on spatial means. The prediction-only encoder lies with the scale-collapsed flat JEPA runs, with both terms small and a between-clip share of 0.7\%. Because the encoders are applied to clean clips here and to noisy clips during training, the variance threshold of VICReg need not hold in these measurements. The per-position standard deviation is below 1 for 120 of the 128 channels at batch size 256 and for all channels at batch size 64.
+
+The pooled terms (\cref{sec:pooled-vicreg}) increase the between-clip share for both seeds, from 2.8\% to 9.9\% and from 2.4\% to 5.7\%, and the RMS spread of the clip means from 0.130 to 0.269 and from 0.128 to 0.190. As shown in \cref{sec:dimensional-collapse}, this additional variance is concentrated in fewer directions.
+
+The between-clip share does not predict the probe error across encoders. At batch size 64, plain VICReg has about half the share it has at batch size 256, but a lower test error with the mean readout (\cref{tab:pooling}). E008 at epoch 6 has a share of 3.9\%, lower than both pooled seeds, and the lowest test $k$-NN error with the mean + std readout (\cref{tab:run-level}). Its share increases with further training, to 6.8\% at epoch 10 and 7.9\% at epoch 14, while the mean of the linear and $k$-NN validation errors with that readout increases from 0.111 to 0.127 and 0.128.
+
+If part of the information is encoded in the variation within clips, a readout that includes the spatial standard deviation of each channel should recover it. For the frozen pooled encoders, adding the standard deviation to the mean reduces the validation MSE, averaged over two seeds, from 0.250 to 0.173 for the linear probe and from 0.228 to 0.130 for $k$-NN (\cref{tab:readouts}). For these encoders, a large part of the information about $\alpha$ and $\zeta$ that the probes recover is contained in the within-clip term of \cref{eq:total-variance}.
+
+
+% -----------------------------------------------------------------------------------------------------
+% SECTION 6: Results and Ablations (outline: "add to appendix")
+% -----------------------------------------------------------------------------------------------------
+\section{Results and Ablations}
+\label{sec:results}
+
+\subsection{Separating Pooling from Batch Size}
+\begin{table}[t]
+\caption{Test MSE at epoch 5, averaged over seeds 1 and 2 (16-frame clip means, 128 features). Lower is better. Bold indicates the lowest value in each column.}
+\label{tab:pooling}
+\centering
+\small
+\begin{tabular}{lrr}
+\toprule
+VICReg setting & $k$-NN & Linear \\
+\midrule
+Batch 256 (default) & 0.354 & 0.338 \\
+Batch 64 & 0.284 & \textbf{0.204} \\
+Batch 64 + pooled terms & \textbf{0.234} & 0.224 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/pooling_by_parameter.pdf}
+\caption{Test MSE per parameter at batch size 64, epoch 5. Markers indicate seeds 1 and 2, and bars their mean.}
+\label{fig:pooling-by-parameter}
+\end{figure}
+
+Reducing the effective batch size from 256 to 64 reduces the mean test error from 0.338 to 0.204 for the linear probe and from 0.354 to 0.284 for $k$-NN (\cref{tab:pooling}). For a fixed number of epochs (five), the smaller batch size also gives four times as many optimizer updates (685 instead of about 170), and the learning rate is scaled with the square root of the batch size. These effects are not separated in this comparison.
+
+At batch size 64, the pooled terms reduce the test $k$-NN error from 0.284 to 0.234 and increase the linear error from 0.204 to 0.224. Both seeds change in the same direction for both probes ($k$-NN: 0.295 to 0.249 and 0.273 to 0.219; linear: 0.213 to 0.219 and 0.195 to 0.228). On validation, the $k$-NN improvement is smaller (0.233 to 0.224). \Cref{fig:pooling-by-parameter} reports the errors per parameter. The pooled terms reduce the error on $\alpha$ for both probes. On $\zeta$, they reduce the $k$-NN error (0.489 to 0.422) and increase the linear error (0.338 to 0.389), and this increase outweighs the improvement on $\alpha$ in the mean linear error.
+
+\subsection{Final Test Evaluation}
+\todo[inline]{Confirm with the team which file is submitted. If it is the one selected by our validation rule, keep this paragraph; otherwise report the submitted file's receipt.}
+The selection rule was fixed before evaluation on test: we select the file with the lowest mean of the linear and $k$-NN validation MSE among all exported files. This rule selects the epoch-6 checkpoint of E008, an encoder trained with the pooled terms and additional run-level contrastive terms (\cref{sec:run-level}), with the 32-frame mean + std readout of \cref{app:readouts} (validation 0.110 and 0.113). The file contains 256 features per 32-frame window. Its test MSE is 0.125 for the linear probe ($\alpha$ 0.041, $\zeta$ 0.209) and 0.137 for $k$-NN ($\alpha$ 0.048, $\zeta$ 0.225).
+
+
+% -----------------------------------------------------------------------------------------------------
+% SECTION 8: Limitations and Ethics
+% -----------------------------------------------------------------------------------------------------
+\section{Limitations and Ethics}
+\label{sec:limitations}
+\textbf{Seeds and budgets.} The batch-size and pooling comparisons use two seeds, and E008 uses one. The discrepancy between validation and test is largest for $\zeta$. For example, the $k$-NN error on $\zeta$ of pooled seed 1 is 0.400 on validation and 0.456 on test. The E008 comparison is not matched in training budget (822 vs.\ 685 updates) and uses a variant in which the variance coefficient of the persistence term is half the intended value.
+
+\textbf{Selection.} Readouts and checkpoints were selected on validation, but the E008 epoch-6 file was selected among twelve candidates (three checkpoints and four readouts) and each pooled seed among four. A larger number of candidates makes a low validation error more likely to occur by chance.
+
+\textbf{Measurements from different pipelines.} \Cref{fig:scale-collapse,fig:dimensional-collapse,fig:average-collapse} combine the flat JEPA comparison with our full-size runs, which use different trainers, numbers of clips and evaluation code. For VICReg, the spread of the clip means differs between the two by four orders of magnitude ($1.7\times10^{-5}$ vs.\ 0.18) and the between-clip share by eight ($3\times10^{-10}$ vs.\ 0.05). We therefore compare spreads and spectra only within a pipeline. The per-position measurements of the flat JEPA runs use validation windows, while all other collapse measurements use training clips. Our variance measurements use clean clips while the training clips are noisy, and the prediction-only and batch-256 encoders were trained with a single seed, except for the spectra of VICReg at batch size 256.
+
+\textbf{Physical scope.} All experiments use a single simulated system. The JEPA recipe adds Gaussian noise with $\sigma=1$ to every training clip, and we did not measure its effect on the recovery of $\zeta$. We make no claim about generalization to other systems or parameter ranges.
+
+\todo[inline]{The outline also asks for sensitivity to frame spacing and artifacts in concentration-based flow (optical-flow experiments, Noga).}
+
+\textbf{Ethics.} The data are simulations and contain no personal information. The main cost is compute. Each five-epoch full-size run used about 4.4--5.8 A100 GPU-hours, and \cref{sec:compute} reports the total. \todo[inline]{Check the label of the compute section.}
+
+
+% -----------------------------------------------------------------------------------------------------
+% APPENDIX: not in the outline. Place after \bibliography{main}. Keep or drop each section.
+% -----------------------------------------------------------------------------------------------------
+\appendix
+
+\section{Reading Out Within-Clip Spread}
+\label{app:readouts}
+\begin{table}[t]
+\caption{Validation MSE of the frozen pooled VICReg encoders (batch size 64, epoch 5) with four readouts, averaged over seeds 1 and 2. Mean + std concatenates the spatial mean and standard deviation of each channel. The 32-frame readout averages the vectors of the two consecutive 16-frame clips of a window.}
+\label{tab:readouts}
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+Readout & Features & Linear & $k$-NN \\
+\midrule
+16 frames, mean & 128 & 0.250 & 0.228 \\
+16 frames, mean + std & 256 & 0.173 & 0.130 \\
+32 frames, mean & 128 & 0.189 & 0.172 \\
+32 frames, mean + std & 256 & \textbf{0.125} & \textbf{0.114} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{tab:readouts} compares four readouts of the same frozen encoders on validation. Adding the spatial standard deviation and averaging two consecutive clips reduces both errors by about half relative to the reference readout, from 0.250 to 0.125 for the linear probe and from 0.228 to 0.114 for $k$-NN. On validation, this change is larger than those obtained with the batch size and the pooled terms. Both probes rank the four readouts in the same order. The course scorer accepts 16- and 32-frame windows with up to 1{,}024 features, and readouts were selected on validation only.
+
+\section{Run-Level Contrastive Terms}
+\label{sec:run-level}
+The pooled terms require the clip means to be spread out, but do not specify which differences between clips should be preserved. We add a contrastive objective on pairs of clips from the same simulation. Each training item consists of a 16-frame context clip and the following 16 frames of the same simulation. We treat the two clips as a positive pair and clips from other items as negatives. This pairing uses only temporal adjacency within a simulation, which the JEPA objective already uses, and no $\alpha$ or $\zeta$ labels are used during training.
+
+For each clip, we compute the spatial mean and standard deviation of every channel (256 values) and map them with a projector (linear $256\!\to\!512$, LayerNorm, GELU, linear $512\!\to\!256$) that is discarded after training. The InfoNCE loss~\citep{oord2018representation}, with temperature 0.1, is computed between each context projection and the target projections of the micro-batch together with a queue of the 256 most recent target projections. A persistence term applies the VICReg loss to the same pair, with invariance, variance and covariance coefficients 25, 25 and 1. The total loss is
+\begin{equation}
+\mathcal L = \mathcal L_{\text{JEPA+VICReg}} + \mathcal L_{\text{pooled}} + 3\,\mathcal L_{\text{InfoNCE}} + 0.2\,\mathcal L_{\text{persist}},
+\end{equation}
+where $\mathcal L_{\text{pooled}}$ is the loss of \cref{sec:pooled-vicreg}. We chose the InfoNCE coefficient such that its contribution at chance level, with a full queue, is approximately 0.6 times the baseline loss, measured over 40 batches. The runs reported here used an implementation in which the variance coefficient of the persistence term was halved twice, giving 12.5 instead of 25. We fixed this after the runs and refer to the reported model as the pre-fix variant.
+
+\begin{table}[t]
+\caption{Test MSE with the 32-frame mean + std readout ($\alpha$ / $\zeta$ in parentheses). The pooled baseline is trained for 5 epochs (685 updates). E008 is the pre-fix variant of \cref{sec:run-level} at epoch 6 of a 30-epoch cosine schedule (822 updates), selected on validation among three checkpoints. Each file was evaluated on test once.}
+\label{tab:run-level}
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lll}
+\toprule
+Encoder & Linear & $k$-NN \\
+\midrule
+Pooled, seed 1 & 0.115 (0.020 / 0.211) & 0.190 (0.023 / 0.356) \\
+Pooled, seed 2 & 0.177 (0.045 / 0.309) & 0.163 (0.037 / 0.290) \\
+Pooled, mean & 0.146 & 0.177 \\
+E008, seed 1 & 0.125 (0.041 / 0.209) & \textbf{0.137} (0.048 / 0.225) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On validation, the run-level terms do not improve over the pooled baseline with the same training budget. After five epochs, E008 obtains 0.141 (linear) and 0.146 ($k$-NN), compared with 0.102 and 0.127 for pooled seed 1. With the 30-epoch schedule, the epoch-6 checkpoint obtains 0.110 and 0.113. On test (\cref{tab:run-level}), E008 has the lowest $k$-NN error of the three encoders (0.137, against 0.190 and 0.163) and a linear error of 0.125, between those of the two pooled seeds. The improvement comes from $\zeta$. The error on $\alpha$ is higher than the pooled mean for both probes (linear: 0.041 vs.\ 0.033; $k$-NN: 0.048 vs.\ 0.030). This result is based on a single seed of the pre-fix variant, which was trained for 137 more updates and selected among more checkpoints than the baseline, and we cannot attribute the difference to the run-level terms.
+
+\section{Validation Error by Epoch}
+\label{app:epochs}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth]{figures/epochs_by_batch.pdf}
+\caption{Validation MSE as a function of the epoch for VICReg at four effective batch sizes and for the pooled terms at batch size 64 (16-frame clip means). Solid lines: seed 1. Dashed lines: seed 2. Checkpoints were saved every two epochs, so most runs have no epoch-3 point.}
+\label{fig:epochs-by-batch}
+\end{figure}
+We compare checkpoints at a fixed epoch because the best epoch depends on the batch size (\cref{fig:epochs-by-batch}). At batch size 16, the linear validation error is lowest at epoch 2 for both seeds and increases afterwards (seed 1: 0.206 to 0.286), whereas at batch size 64 it decreases until epoch 5. A single training length is therefore not optimal for all settings.
