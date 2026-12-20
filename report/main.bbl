@@ -1,0 +1,61 @@
+\begin{thebibliography}{9}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Balestriero \& LeCun(2025)Balestriero and LeCun]{balestriero2025lejepa}
+Balestriero, R. and LeCun, Y.
+\newblock {LeJEPA}: Provable and scalable self-supervised learning without the heuristics.
+\newblock \emph{arXiv preprint arXiv:2511.08544}, 2025.
+\newblock URL \url{https://arxiv.org/abs/2511.08544}.
+
+\bibitem[Bardes et~al.(2022)Bardes, Ponce, and LeCun]{bardes2022vicreg}
+Bardes, A., Ponce, J., and LeCun, Y.
+\newblock {VICReg}: Variance-invariance-covariance regularization for self-supervised learning.
+\newblock In \emph{International Conference on Learning Representations}, 2022.
+\newblock URL \url{https://arxiv.org/abs/2105.04906}.
+
+\bibitem[Farneb{\"a}ck(2003)]{farneback2003flow}
+Farneb{\"a}ck, G.
+\newblock Two-frame motion estimation based on polynomial expansion.
+\newblock In \emph{Image Analysis}, pp.\  363--370. Springer, 2003.
+\newblock \doi{10.1007/3-540-45103-X_50}.
+
+\bibitem[He et~al.(2020)He, Fan, Wu, Xie, and Girshick]{he2020momentum}
+He, K., Fan, H., Wu, Y., Xie, S., and Girshick, R.
+\newblock Momentum contrast for unsupervised visual representation learning.
+\newblock In \emph{Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition}, pp.\  9729--9738, 2020.
+
+\bibitem[LeCun(2022)]{lecun2022path}
+LeCun, Y.
+\newblock A path towards autonomous machine intelligence, 2022.
+\newblock URL \url{https://openreview.net/forum?id=BZ5a1r-kVsf}.
+\newblock Version 0.9.2.
+
+\bibitem[Ohana et~al.(2024)Ohana, McCabe, Meyer, Morel, Agocs, Beneitez, Berger, Burkhart, Dalziel, Fielding, Fortunato, Goldberg, Hirashima, Jiang, Kerswell, Maddu, Miller, Mukhopadhyay, Nixon, Shen, Watteaux, R{\'e}galdo-Saint~Blancard, Rozet, Parker, Cranmer, and Ho]{ohana2024well}
+Ohana, R., McCabe, M., Meyer, L., Morel, R., Agocs, F.~J., Beneitez, M., Berger, M., Burkhart, B., Dalziel, S.~B., Fielding, D.~B., Fortunato, D., Goldberg, J.~A., Hirashima, K., Jiang, Y.-F., Kerswell, R.~R., Maddu, S., Miller, J., Mukhopadhyay, P., Nixon, S.~S., Shen, J., Watteaux, R., R{\'e}galdo-Saint~Blancard, B., Rozet, F., Parker, L.~H., Cranmer, M., and Ho, S.
+\newblock {The Well}: A large-scale collection of diverse physics simulations for machine learning.
+\newblock In \emph{Advances in Neural Information Processing Systems}, volume~37, 2024.
+\newblock \doi{10.52202/079017-1430}.
+\newblock \href{https://huggingface.co/datasets/polymathic-ai/active_matter}{Active Matter dataset}.
+
+\bibitem[Qu et~al.(2026)Qu, Morel, McCabe, Bietti, Lanusse, Ho, and LeCun]{qu2026representation}
+Qu, H., Morel, R., McCabe, M., Bietti, A., Lanusse, F., Ho, S., and LeCun, Y.
+\newblock Representation learning for spatiotemporal physical systems.
+\newblock \emph{arXiv preprint arXiv:2603.13227}, 2026.
+\newblock URL \url{https://arxiv.org/abs/2603.13227}.
+
+\bibitem[Ren et~al.(2026)Ren, Wang, Hoang, Kuang, and LeCun]{ren2026content}
+Ren, M., Wang, Y., Hoang, C., Kuang, Y., and LeCun, Y.
+\newblock The content-geometry tradeoff in world models: When {JEPA} learns latent maps.
+\newblock \emph{arXiv preprint arXiv:2611.35007}, 2026.
+\newblock URL \url{https://arxiv.org/abs/2611.35007}.
+
+\bibitem[van~den Oord et~al.(2018)van~den Oord, Li, and Vinyals]{oord2018representation}
+van~den Oord, A., Li, Y., and Vinyals, O.
+\newblock Representation learning with contrastive predictive coding.
+\newblock \emph{arXiv preprint arXiv:1807.03748}, 2018.
+
+\end{thebibliography}
