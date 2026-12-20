@@ -188,9 +188,7 @@ We added twice the mean penalty over eligible pairs to the JEPA objective with V
 Across several training runs, we observed signs that the model struggled to incorporate the motion loss. The low effective rank (RankMe) and a decline in singular values suggested that the representations were undergoing dimensional collapse. We discuess this further in our collapse analysis in section 5. Although we believe motion-based regularization has potential, we decided to focus on other approaches and leave further investigation of this method for future work.
 
 \subsubsection{Hierarchical JEPA [TODO - Lucas]}
-\textit{Slide 8.} Sketch next-frame prediction at level 1 and prediction of eight-frame blocks up to 32 frames ahead at level 2.
 
-\textit{Evaluation.} Compare frozen level 1 features with flat JEPA using the same observed frames. Report linear probe MSE separately for $\alpha$ and $\zeta$.
 
 \section{Experimental Setup}
 We used the Active Matter dataset from \textit{The Well} \citep{ohana2024well}, following the provided data splits of 8,750 training windows, 1,200 validation windows, and 1,300 test windows. We trained each encoder from scratch on the training set using a self-supervised objective without physical parameter labels. After training the encoder, we froze its weights and used the labeled training data to fit linear and $k$-NN regression probes to predict $\alpha$ and $\zeta$. We used the validation set for hyperparameter tuning and checkpoint selection and reserved the test set for final evaluation. We measured probe performance using mean squared error (MSE).
