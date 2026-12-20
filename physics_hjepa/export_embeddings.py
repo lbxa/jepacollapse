@@ -25,7 +25,7 @@ def _readouts(model, states, frames, forecasts):
         level = model.levels[i]
         # Only windows ending within the context contribute to embeddings.
         if level.dense_readout:
-            # The pointwise MLP can encode both stride offsets in one pass.
+            # A pointwise encoder can read both stride offsets in one pass.
             # Forecasts and higher levels still use the training timeline.
             dense = level.encode_frames(states)
             readout = dense[:, :observed[i - 1]]

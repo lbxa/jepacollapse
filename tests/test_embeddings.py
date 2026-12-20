@@ -324,6 +324,41 @@ class EmbeddingTests(unittest.TestCase):
                     for target, error in zip(("alpha", "zeta"), errors, strict=True):
                         self.assertAlmostEqual(best[key + f"{probe}_mse_{target}"], error)
 
+    def test_e011_paired_training_and_identity_export(self):
+        self.prepare_data(frames=16)
+        directory = Path(__file__).resolve().parents[1] / "configs/e011"
+        reference = {}
+        for path in sorted(directory.glob("*-seed6.yaml")):
+            data = load_run(path).model_dump(mode="json")
+            data["train"].update(device="cpu", required_gpu=None, num_workers=0, prefetch_factor=None,
+                                 expected_windows=14, probe_every=1, wandb=False)
+            data["dataset"].update(num_chans=1, resolution=16, offset=4)
+            data["model"].update(dims=[2, 4, 4, 8], num_res_blocks=[1, 1, 1, 1])
+            cfg = RunConfig.model_validate(data)
+            run_file(cfg, self.run_dir, "smoke", check_config=False)
+            out = self.run_dir / "seed6" / cfg.experiment
+            updates = [json.loads(line) for line in (out / "updates.jsonl").read_text().splitlines()]
+            self.assertEqual(len(updates), 4)
+            for i, update in enumerate(updates):
+                for key in ("windows", "input_sha256", "train/lr"):
+                    self.assertEqual(update[key], reference.setdefault((i, key), update[key]))
+                for level, starts in enumerate(zip(*update["crops"], strict=True)):
+                    self.assertEqual(starts, reference.setdefault((i, level), starts))
+            probes = out / "probes" / f"smoke-seed6-{cfg.experiment}"
+            events = [json.loads(line) for line in (probes / "evaluations.jsonl").read_text().splitlines()]
+            self.assertEqual([event["train/step"] for event in events], list(range(5)))
+            for i, event in enumerate(events):
+                prefix = "val" if i else "untrained"
+                for probe in ("linear", "knn"):
+                    score = event[f"{prefix}/level_1_{probe}_mse"]
+                    if cfg.experiment in ("single", "stop"):
+                        self.assertEqual(score, reference.setdefault((i, probe), score))
+                    if cfg.model.levels[-1].encoder == "identity":
+                        self.assertEqual(score, event[f"{prefix}/level_2_{probe}_mse"])
+            state = torch.load(out / "model.pt", map_location="cpu", weights_only=True)
+            restored = HierarchicalJEPA(OmegaConf.create(state["config"]))
+            restored.load_state_dict(state["model"])
+
     def test_hjepa_restart_replays_partial_accumulation_and_preserves_training(self):
         cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "dataset.offset=1",
                           "train.accumulation=5", "+train.restart_every=1", "+run_id=reference", frames=16)

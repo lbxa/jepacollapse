@@ -1,0 +1,303 @@
+---
+id: E011
+name: Does L1 need a learned second level?
+status: running
+outcome: pending
+link: ./results.tsv
+description: On seed 6, backpropagating through learned L2 worsened both L1 probes. Five of 18 tasks have finished.
+seeds: [6, 7, 8]
+relations:
+  - type: extends
+    experiment: E010
+    reason: Isolate the extra gradient reaching L1 while matching crops and VICReg partitions.
+  - type: motivated_by
+    experiment: E005
+    reason: Test whether the context-three kNN gain comes at a cost to linear recovery.
+---
+
+# E011 · Does L1 need a learned second level?
+
+**Seed 6 gives no evidence that L1 needs a learned second level.**
+At update 2,188, letting the learned L2 objective update L1 raised L1
+kNN MSE from 1.2297 to 1.3898 and linear MSE from 0.4824 to 0.8908.
+The best kNN score came from reading L2 with the gradient to L1 blocked
+(1.1017). Predicting the training mean still did better (0.8154).
+
+**Partial results.** At 05:46 UTC on 19 December 2026, five of 18 tasks
+had completed on Burst. Slurm held tasks 5–17 for the account GPU-minute
+limit (`AssocGrpGRESMinutes`). The regularization-only arm for seed 6 and
+all of seeds 7 and 8 remain unobserved. No task failed.
+
+## Motivation
+
+[E010](../E010/E010.mdx#interpretation) found better kNN recovery at L1
+on all three seeds after adding L2. The learned L2 map improved on its
+own L1 only once. The models also saw different prediction problems.
+Only 7.5% of L1 crop starts matched across the two architectures.
+
+Before adding another level, decide whether to learn a separate representation
+at each timescale or train one representation with multiple prediction heads.
+
+## Hypothesis
+
+Predicting farther ahead improves L1 recovery even when the second head
+reads L1 states directly. An extra variance and covariance penalty alone
+will explain less of the gain.
+
+## Prediction
+
+At update 2,188, B should have lower **L1 validation kNN MSE** than C.
+D and E should also beat A. If only B improves, the learned map merits
+further testing. If F matches D while E fails, investigate regularization
+before attributing the improvement to forecasting.
+
+## Experimental Design
+
+Use E010's original context-three comparison. L1 encodes frame pairs at
+stride two. L2 reads one L1 state every two L1 steps. Both predictors see
+teacher-forced histories of one, two and three states. One forecast step
+spans two frames at L1 and four at L2. Hold these intervals fixed.
+
+### Experiment matrix
+
+Each link opens a standalone run file. Numbers are independent array tasks.
+All runs retain the full L1 objective. The table shows what L2 contributes.
+
+| Run | L2 encoder | Prediction MSE | Variance and covariance | Updates L1 | Seed 6 | Seed 7 | Seed 8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A · `single` | — | — | — | — | [0](../../configs/e011/0-single-seed6.yaml) | [6](../../configs/e011/6-single-seed7.yaml) | [12](../../configs/e011/12-single-seed8.yaml) |
+| B · `learned` | MLP | Yes | Yes | Yes | [1](../../configs/e011/1-learned-seed6.yaml) | [7](../../configs/e011/7-learned-seed7.yaml) | [13](../../configs/e011/13-learned-seed8.yaml) |
+| C · `stop` | MLP | Yes | Yes | No | [2](../../configs/e011/2-stop-seed6.yaml) | [8](../../configs/e011/8-stop-seed7.yaml) | [14](../../configs/e011/14-stop-seed8.yaml) |
+| D · `identity` | Identity | Yes | Yes | Yes | [3](../../configs/e011/3-identity-seed6.yaml) | [9](../../configs/e011/9-identity-seed7.yaml) | [15](../../configs/e011/15-identity-seed8.yaml) |
+| E · `prediction` | Identity | Yes | No | Yes | [4](../../configs/e011/4-prediction-seed6.yaml) | [10](../../configs/e011/10-prediction-seed7.yaml) | [16](../../configs/e011/16-prediction-seed8.yaml) |
+| F · `regularization` | Identity | No | Yes | Yes | [5](../../configs/e011/5-regularization-seed6.yaml) | [11](../../configs/e011/11-regularization-seed7.yaml) | [17](../../configs/e011/17-regularization-seed8.yaml) |
+
+C detaches L1 states before the L2 encoder. Its encoder and predictor
+still train. D–F keep the same predictor as B. Full VICReg weights
+prediction, variance and covariance by 2, 40 and 2. E sets the last two
+weights to zero. F sets only the first to zero and regularizes both the
+predictions and targets. Its predictor still receives gradients. Raw
+diagnostics include terms with zero weight.
+
+### Controls and budget
+
+- Train for two epochs on 8,750 Active Matter windows per epoch. Use 32
+  frames per window at 224 × 224, AdamW, one warmup epoch, two windows
+  per microbatch and four microbatches per full update. Each of 18 runs
+  requests one A100 for up to eight hours, a ceiling of 144 GPU-hours.
+- Pair by seed. The [model](../../physics_hjepa/hjepa.py) isolates MLP
+  initialization so all L2 predictors start alike. It keys crops and
+  [VICReg shuffles](../../regularizers/vicreg.py) by seed, stream, level and
+  absolute microbatch. The [trainer](../../physics_hjepa/train_hjepa.py)
+  preserves that index across restarts. Each arm encodes the full clip
+  in chunks of eight so L1 sees identical frame batches. Check peak memory
+  on A100 because this processes more frames than E010's crop optimization.
+- Compare window order, crop starts, learning rates and input hashes where
+  available in the update traces. Verify matching initial L1 probes.
+  A and C should have matching L1 losses and probe trajectories up to
+  numerical noise. Investigate drift before interpreting any advantage.
+  Keep failed, collapsed or unmatched runs visible.
+
+## Evidence
+
+### A100 preflight
+
+**A and C matched exactly through three optimizer updates on each of
+seeds 6, 7 and 8.** The [preflight](./preflight.py) fed both models the
+same 12 Active Matter microbatches per seed, with two windows per
+microbatch. It compared initial L1 weights, L1 crop starts and losses
+on every microbatch, then accumulated L1 gradients and updated weights
+at each optimizer step. The detached L2 encoder and predictor both
+received finite, nonzero gradients.
+
+Burst job `84563` ran [revision e0d7bd2](https://github.com/lbxa/jepacollapse/commit/e0d7bd2aa0331cdaf743a5ac5f48000b53b8ea5a)
+on an NVIDIA A100-SXM4-40GB with PyTorch 2.15.0+cu132. Slurm requeued
+the job three times during node startup. It completed on `b-19-64` in
+105 seconds with exit code 0. Peak allocated memory was 17.519 GiB
+with both models resident for each seed. The log is
+`/scratch/$USER/slurm-e011-preflight-84563.out`.
+
+The preflight used one shared loader and skipped evaluation, checkpointing
+and W&B logging. The training runs used independent loaders.
+
+### Training and checkpoint selection
+
+Burst array `84579` ran [revision b3a5c10](https://github.com/lbxa/jepacollapse/commit/b3a5c105aa3f2fcfeed6825cd26f8f93a9fe8f8c)
+on A100-SXM4-40GB GPUs. All five finished tasks exited with code 0 and
+no restarts. W&B group `hjepa-e011-84579` confirms the run IDs, 2,188
+updates and selected checkpoints. The runs used 8.37 GPU-hours in total
+and peaked at 18.78 GB of allocated memory.
+
+| Seed 6 run · W&B | Slurm task | Job | Selected update | Level | Linear MSE | kNN MSE |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| [A · Single](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e011-84579-seed6-single) | 84579_0 | 84580 | 2,188 | L1 | 0.4824 | 1.2297 |
+| [B · Learned](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e011-84579-seed6-learned) | 84579_1 | 84581 | 1,094 | L2 | 0.6436 | 1.4914 |
+| [C · Stop gradient](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e011-84579-seed6-stop) | 84579_2 | 84675 | 2,188 | L2 | 0.5522 | 1.1017 |
+| [D · Identity](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e011-84579-seed6-identity) | 84579_3 | 84806 | 547 | L2 | 0.6166 | 1.5476 |
+| [E · Prediction only](https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse/runs/hjepa-e011-84579-seed6-prediction) | 84579_4 | 84884 | 2,188 | L2 | 0.5400 | 1.2129 |
+
+The [results ledger](./results.tsv) records the trained checkpoint with
+the lowest mean of the two top-level validation errors. The primary
+comparison below fixes both the level and update. In particular, the
+ledger entry for B measures L2 halfway through training.
+
+### Did the controls hold?
+
+All five runs matched on window order, learning rates, all 8,750 L1 crop
+starts, the first 64 microbatch input hashes and initial L1 probes. L2
+crop starts matched across the four two-level runs. All 25 evaluations
+used the same 1,200 validation windows from 24 trajectories with identical
+labels. [Run metadata](./runs.tsv) includes the trace digests.
+
+A and C matched exactly on **every L1 loss across 2,188 updates** and on
+all five L1 probe evaluations. D and E each returned identical dense L1
+and L2 probe scores at every checkpoint. We count each of these duplicate
+readouts once. Forecasts still span different intervals at L1 and L2.
+
+## Observations
+
+### The direction changed during training
+
+At update 1,094, B led C on both L1 probes. By 1,641, C led on both.
+Between 1,641 and 2,188, C's linear error fell from 0.7090 to 0.4824
+while B's rose from 0.7530 to 0.8908. Selecting a favorable intermediate
+checkpoint would change the answer.
+
+![Seed 6 L1 validation errors at initialization and four checkpoints. Learned L2 finishes behind the matched control on both probes.](./history.png)
+
+**Figure 1.** L1 recovery on seed 6. A and C coincide. Dashed lines mark
+the common Untrained baseline and dotted lines show the training mean
+predictor. Lower MSE is better. [Vector figure](./history.pdf)
+
+### Untrained baseline
+
+Each run evaluated its own frozen initial weights on the same validation
+set and probe grid. These five evaluations cost 28.38 GPU-minutes in total.
+Step zero was ineligible for selection. Changes are the update 2,188
+score minus the Untrained baseline. Negative values mean better recovery.
+
+| Seed 6 readout | Linear initial | Linear final | Change | kNN initial | kNN final | Change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A / C · L1 | 0.6040 | 0.4824 | −0.1216 | 1.5353 | 1.2297 | −0.3055 |
+| B · L1 | 0.6040 | 0.8908 | +0.2868 | 1.5353 | 1.3898 | −0.1455 |
+| D · L1 | 0.6040 | 0.7399 | +0.1359 | 1.5353 | 1.4775 | −0.0578 |
+| E · L1 | 0.6040 | 0.5400 | −0.0640 | 1.5353 | 1.2129 | −0.3223 |
+| B · L2 | 0.5402 | 0.6829 | +0.1427 | 1.2496 | 1.4995 | +0.2500 |
+| C · L2 | 0.5402 | 0.5522 | +0.0121 | 1.2496 | 1.1017 | −0.1478 |
+
+![Paired initial and final validation errors for both targets. The learned L1 model improves kNN recovery of zeta over initialization but loses ground to the control.](./targets.png)
+
+**Figure 2.** Circles show each readout's Untrained baseline and diamonds
+show update 2,188. The dotted reference predicts the training mean for
+each target. [Vector figure](./targets.pdf) · [All 45 level and checkpoint readouts](./diagnostics.tsv)
+
+### Representation spread and forecasting
+
+None of the 45 readouts triggered the [collapse check](../../eval/collapse.py).
+The lowest effective covariance rank was 47.69. L1 spread still shrank
+substantially. RMS feature standard deviation fell from 0.04632 at
+initialization to 0.000159–0.000649. The share of variance within
+trajectories stayed high even as absolute temporal changes shrank.
+
+| Seed 6 · L1 | Effective rank | Within-trajectory share | RMS temporal change | Forecast MSE | Copy last state MSE |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Untrained baseline | 128.7 | 84.4% | 0.03204 | 0.01596 | 1.02 × 10⁻³ |
+| A / C | 137.0 | 86.3% | 0.000130 | 0.001223 | 1.68 × 10⁻⁸ |
+| B | 76.4 | 85.0% | 0.000398 | 0.001810 | 1.59 × 10⁻⁷ |
+| D | 89.5 | 84.9% | 0.000312 | 0.001828 | 9.66 × 10⁻⁸ |
+| E | 108.6 | 86.3% | 0.000181 | 0.001253 | 3.29 × 10⁻⁸ |
+
+Copying the last state beat the predictor at every measured level and
+checkpoint. Even E's four-frame forecast had MSE 0.0000762 against
+0.0000000639 for copying. The shrinking latent scale makes the drop in
+raw forecast loss hard to interpret on its own.
+
+## Interpretation
+
+All differences use L1 at update 2,188 on seed 6. Negative values favor
+the first arm. Each probe averages α and ζ equally.
+
+| Comparison | Linear | Linear α | Linear ζ | kNN | kNN α | kNN ζ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| B − C · Let L2 update L1 | +0.4084 | +0.7026 | +0.1142 | +0.1600 | −0.2049 | +0.5250 |
+| B − D · Learn the L2 map | +0.1508 | +0.4145 | −0.1128 | −0.0878 | +0.0095 | −0.1850 |
+| D − A · Add both losses directly | +0.2576 | +0.2882 | +0.2270 | +0.2478 | −0.2144 | +0.7100 |
+| E − A · Add prediction alone | +0.0577 | +0.1503 | −0.0350 | −0.0168 | +0.1010 | −0.1347 |
+| D − E · Add regularization to prediction | +0.1999 | +0.1378 | +0.2620 | +0.2646 | −0.3155 | +0.8447 |
+
+**The learned L2 gradient hurt ζ neighborhoods and linear α recovery.**
+Compared with C, B improved kNN error for α, but the loss on ζ was more
+than twice as large. The kNN gap persisted at fixed k of 5, 10, 20 and
+50 (+0.1612, +0.1600, +0.1440 and +0.1642). In E010, adding a learned
+L2 reduced L1 kNN error on seeds 3, 4 and 5. This time the effect went
+the other way on seed 6. The seeds and crop protocol changed between
+experiments, so we cannot attribute the reversal to crop matching alone.
+
+**The detached L2 readout improved neighborhood recovery on its own.**
+Moving from C's L1 to its L2 reduced kNN MSE by 0.1280 while increasing
+linear MSE by 0.0699. Its L1 trajectory matched A exactly. The extra map
+can change which examples are neighbors without changing L1 training.
+
+**Prediction alone gave a small, sensitive gain.** E beat A on kNN by
+0.0168 at k = 10, driven by ζ. At k = 50, E lost by 0.0106. Adding
+regularization in D worsened both probes relative to E. F is still needed
+to estimate regularization alone (F − A), prediction under regularization
+(D − F) and the interaction (D − E − F + A).
+
+## Decision
+
+**Keep the single-level control.** The planned rule required B to beat C
+on L1 kNN for all three eligible seeds. Seed 6 already rules out that
+unanimous result. B beat D on kNN but raised linear error. E beat B on
+both probes, yet its advantage over A depends on the metric and k.
+
+Leave the architecture choice open until the other 13 tasks finish.
+Report each paired difference and the three-seed mean. Prioritize a shared
+encoder if D or E consistently matches or beats B. A same-stride head
+would still be needed to isolate the longer horizon from the effect of
+adding another head.
+
+## Related Experiments
+
+- [E010](../E010/E010.mdx#decision) located the gain at L1 and proposed the gradient control.
+- [E005](../E005/E005.mdx) found different effects on neighborhood and linear recovery.
+
+# Reproduction instructions
+
+Check the [controls](../../tests/test_hjepa_ablation.py) and inspect the
+array from the repository root.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_hjepa_ablation.py'
+.venv/bin/python -m unittest discover -s tests -k e011
+bash scripts/active_matter/run_hjepa_e011.sh --plan
+```
+
+On Burst, use a clean checkout and run the [paired GPU check](../../scripts/active_matter/hjepa_e011_preflight.slurm)
+separately from the training array.
+
+```bash
+source scripts/env_setup.sh
+sbatch --export=ALL scripts/active_matter/hjepa_e011_preflight.slurm "$(git rev-parse HEAD)"
+```
+
+The [Slurm script](../../scripts/active_matter/hjepa_e011.slurm) runs each
+array task independently. Append task numbers for a partial submission.
+
+```bash
+source scripts/env_setup.sh
+bash scripts/active_matter/run_hjepa_e011.sh --test-only
+bash scripts/active_matter/run_hjepa_e011.sh --submit
+```
+
+To reproduce this snapshot, run the [audit](./audit.py) from the checkout
+containing this report. It reads the five completed task directories,
+including the per-run TSVs, launch records, update traces, evaluation
+logs and validation IDs and labels in the collapse archives. It reuses
+[E010's trace and probe checks](../E010/audit.py). The [figures](./plot.py)
+use only the checked-in diagnostics. The audit leaves the root ledger alone.
+
+```bash
+.venv/bin/python -m index.E011.audit "/scratch/$USER/jepacollapse/E011/84579" 0 1 2 3 4
+uv run --locked --isolated --only-group pca python -m index.E011.plot
+```

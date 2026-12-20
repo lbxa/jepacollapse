@@ -1,6 +1,7 @@
 """Hierarchical convolutional JEPA model for video sequences."""
 
 from enum import StrEnum
+from hashlib import blake2b
 from typing import assert_never
 
 from omegaconf import DictConfig
@@ -65,6 +66,13 @@ class _EncoderType(StrEnum):
     FRAME_CNN = "frame_cnn"
     LATENT_CONV = "latent_conv"
     LATENT_MLP = "latent_mlp"
+    IDENTITY = "identity"
+
+
+def _stream_seed(seed: int, stream: str, level: int, microbatch: int) -> int:
+    """Key each draw by its position so retries and different depths agree."""
+    key = f"{seed}/{stream}/{level}/{microbatch}".encode()
+    return int.from_bytes(blake2b(key, digest_size=8).digest(), "little")
 
 
 class _PredictionMode(StrEnum):
@@ -73,7 +81,8 @@ class _PredictionMode(StrEnum):
 
 
 class _JepaLevel(nn.Module):
-    def __init__(self, settings, in_channels, dims, blocks, cfg, prediction_mode: _PredictionMode) -> None:
+    def __init__(self, settings, in_channels, dims, blocks, cfg, prediction_mode: _PredictionMode,
+                 *, level_number: int) -> None:
         super().__init__()
         for key in ("window", "stride", "context"):
             value = getattr(settings, key)
@@ -84,6 +93,9 @@ class _JepaLevel(nn.Module):
         self.stride = settings.stride
         self.context = settings.context
         self.prediction_mode = prediction_mode
+        self.stop_gradient = settings.get("stop_gradient", False)
+        if type(self.stop_gradient) is not bool:
+            raise ValueError("stop_gradient must be a boolean.")
         self.checkpoint_encoder = cfg.model.get("checkpoint_encoder", False)
         name = settings.get("encoder", "cnn")
         try:
@@ -91,8 +103,8 @@ class _JepaLevel(nn.Module):
         except ValueError:
             raise ValueError(f"Unknown H-JEPA encoder {name!r}.") from None
         self.dense_readout = settings.get("dense_readout", False)
-        if self.dense_readout and self.encoder_type != _EncoderType.LATENT_MLP:
-            raise ValueError("A dense readout requires a single-state latent MLP.")
+        if self.dense_readout and self.encoder_type not in (_EncoderType.LATENT_MLP, _EncoderType.IDENTITY):
+            raise ValueError("A dense readout requires a single-state latent MLP or identity.")
         channels = dims[-1]
         encoder: nn.Module
         self.compression = None
@@ -127,6 +139,11 @@ class _JepaLevel(nn.Module):
                 if type(channels) is not int or channels < 1:
                     raise ValueError("The latent convolution needs a positive channel count.")
                 encoder = SpatiotemporalEncoder(in_channels, channels, self.window, self.stride)
+            case _EncoderType.IDENTITY:
+                if self.window != 1 or settings.get("channels", in_channels) != in_channels:
+                    raise ValueError("Identity requires window=1 and unchanged channels.")
+                channels = in_channels
+                encoder = nn.Identity()
             case _EncoderType.LATENT_MLP:
                 if self.window != 1:
                     raise ValueError("The latent_mlp encoder requires window=1.")
@@ -138,12 +155,18 @@ class _JepaLevel(nn.Module):
                 layers = []
                 if settings.get("input_norm", False):
                     layers.append(LayerNorm(in_channels, data_format="channels_first"))
-                encoder = nn.Sequential(
-                    *layers,
-                    nn.Conv2d(in_channels, hidden, kernel_size=1),
-                    nn.GELU(),
-                    nn.Conv2d(hidden, channels, kernel_size=1),
-                )
+                # Keep the following predictor's CPU initialization identical to identity.
+                paired = cfg.model.get("paired_sampling", False)
+                with torch.random.fork_rng(devices=[], enabled=paired):
+                    if paired:
+                        seed = _stream_seed(cfg.train.seed, "mlp", level_number, 0)
+                        torch.random.default_generator.manual_seed(seed)
+                    encoder = nn.Sequential(
+                        *layers,
+                        nn.Conv2d(in_channels, hidden, kernel_size=1),
+                        nn.GELU(),
+                        nn.Conv2d(hidden, channels, kernel_size=1),
+                    )
             case _:
                 assert_never(self.encoder_type)
 
@@ -155,10 +178,13 @@ class _JepaLevel(nn.Module):
         self.encoder = encoder
         self.channels = channels
         self.predictor = ConvPredictor(dims=[channels])
+        objective = settings.get("objective", "full")
+        if objective not in ("full", "prediction", "regularization"):
+            raise ValueError(f"Unknown VICReg objective {objective!r}.")
         self.vicreg = VICReg(
-            sim_coeff=settings.get("sim_coeff", cfg.train.sim_coeff),
-            std_coeff=settings.get("std_coeff", cfg.train.std_coeff),
-            cov_coeff=settings.get("cov_coeff", cfg.train.cov_coeff),
+            sim_coeff=0 if objective == "regularization" else settings.get("sim_coeff", cfg.train.sim_coeff),
+            std_coeff=0 if objective == "prediction" else settings.get("std_coeff", cfg.train.std_coeff),
+            cov_coeff=0 if objective == "prediction" else settings.get("cov_coeff", cfg.train.cov_coeff),
             n_chunks=5,
         )
         self.context_projection = (
@@ -219,7 +245,7 @@ class _JepaLevel(nn.Module):
                 return self.frame_states(self.encode_frames(states, keep=keep))
             case _EncoderType.LATENT_CONV:
                 return self.encoder(states)
-            case _EncoderType.LATENT_MLP:
+            case _EncoderType.LATENT_MLP | _EncoderType.IDENTITY:
                 return self.encode_frames(states[:, ::self.stride], keep=keep)
             case _:
                 assert_never(self.encoder_type)
@@ -268,10 +294,11 @@ class HierarchicalJEPA(nn.Module):
             raise ValueError("Configure at least one entry in model.levels.")
 
         self.video_channels = cfg.dataset.num_chans
+        self.paired_seed = cfg.train.seed if cfg.model.get("paired_sampling", False) else None
         self.levels = nn.ModuleList()
         channels = self.video_channels
-        for settings in cfg.model.levels:
-            level = _JepaLevel(settings, channels, dims, blocks, cfg, self.prediction_mode)
+        for number, settings in enumerate(cfg.model.levels, 1):
+            level = _JepaLevel(settings, channels, dims, blocks, cfg, self.prediction_mode, level_number=number)
             self.levels.append(level)
             channels = level.channels
         if self.levels[0].dense_readout:
@@ -291,13 +318,26 @@ class HierarchicalJEPA(nn.Module):
             counts.append(num_frames)
         return counts
 
-    def _training_crops(self, counts):
+    def _generator(self, stream, level, microbatch, device="cpu"):
+        if self.paired_seed is None or microbatch is None:
+            return None
+        seed = _stream_seed(self.paired_seed, stream, level, microbatch)
+        return torch.Generator(device=device).manual_seed(seed)
+
+    def _training_crops(self, counts, microbatch=None):
         """One uniformly sampled history + successor per level, shared by the batch."""
         crops = []
-        for level, count in zip(self.levels, counts, strict=True):
+        for index, (level, count) in enumerate(zip(self.levels, counts, strict=True), 1):
             length = level.context + 1
-            start = torch.randint(count - length + 1, ()).item() if count > length else 0
+            rng = self._generator("crop", index, microbatch)
+            start = 0
+            if count > length:
+                start = torch.randint(count - length + 1, (), generator=rng).item()
             crops.append(slice(start, start + length))
+
+        # Keep the frame batches identical even when one arm has no upper crop.
+        if self.paired_seed is not None:
+            return crops, None
 
         # Trace all retained states back to Level 1 before running the frame CNN.
         needed = set()
@@ -309,31 +349,36 @@ class HierarchicalJEPA(nn.Module):
                 needed = {t * level.stride + k for t in needed for k in range(level.window)}
         return crops, sorted(needed)
 
-    def encode(self, video: torch.Tensor, *, require_context=False, sample_crops=False):
+    def encode(self, video: torch.Tensor, *, require_context=False, sample_crops=False, microbatch=None):
         """Return one (batch, time, channel, height, width) tensor per level."""
         if not isinstance(video, torch.Tensor) or video.ndim != 5:
             raise ValueError("Expected a video tensor with shape (batch, channel, time, height, width).")
         if video.size(1) != self.video_channels:
             raise ValueError(f"Expected {self.video_channels} video channels, got {video.size(1)}.")
         counts = self.state_counts(video.size(2), require_context=require_context or sample_crops)
-        crops, keep = self._training_crops(counts) if sample_crops else (None, None)
+        crops, keep = self._training_crops(counts, microbatch) if sample_crops else (None, None)
         self.last_crop_starts = tuple(crop.start for crop in crops) if crops else ()
         states = video.transpose(1, 2)
         hierarchy = []
         for i, level in enumerate(self.levels):
+            if level.stop_gradient:
+                states = states.detach()
             states = level.encode(states, keep=keep if i == 0 else None)
             hierarchy.append(states[:, crops[i]] if crops else states)
         return hierarchy
 
-    def forward(self, video: torch.Tensor):
+    def forward(self, video: torch.Tensor, *, microbatch: int | None = None):
+        if self.training and self.paired_seed is not None and microbatch is None:
+            raise ValueError("Paired training requires the absolute microbatch index.")
         sample = self.training and self.prediction_mode is _PredictionMode.TEACHER_FORCED
-        hierarchy = self.encode(video, require_context=True, sample_crops=sample)
+        hierarchy = self.encode(video, require_context=True, sample_crops=sample, microbatch=microbatch)
         metrics = {}
         losses = []
         for index, (level, states) in enumerate(zip(self.levels, hierarchy, strict=True), 1):
             prediction, target = level.forecast(states)
             # The reference loss expects (batch, channel, time, height, width).
-            terms = level.vicreg(prediction.transpose(1, 2), target.transpose(1, 2))
+            rng = self._generator("vicreg", index, microbatch, states.device)
+            terms = level.vicreg(prediction.transpose(1, 2), target.transpose(1, 2), generator=rng)
             losses.append(terms["loss"])
             metrics.update({f"level_{index}/{key}": value for key, value in terms.items()})
         metrics["loss"] = torch.stack(losses).sum()
