@@ -125,9 +125,6 @@ Since JEPA computes its prediction loss in embedding space, the encoder can map 
 
 \citet{bardes2022vicreg} introduced Variance-Invariance-Covariance Regularization (VICReg), which encourages agreement between representations of different views of the same input while maintaining sufficient variance across samples and reducing redundancy between embedding dimensions.
 
-\subsection{H-JEPA [TODO - Lucas idk if you wanna introduce it here or in methods]}
-
-
 \section{Methods [TODO - shared]}
 As part of this study, we first evaluated three baselines: JEPA without anti-collapse regularization, JEPA with SIGReg, and JEPA with VICReg. We then explored several alternative approaches to preventing representation collapse through modifications to the regularization objective and model architecture.
 
@@ -143,7 +140,21 @@ We used the SIGReg implementation provided in the baseline codebase \citep{qu202
 We used the VICReg implementation provided in the baseline codebase \citep{qu2026representation}. We treated each spatial and temporal position in the predicted and target embeddings as a separate feature vector. We weighted the prediction, variance and covariance terms by 2, 40 and 2, respectively. We used 16-frame clips at $224\times224$ resolution, seed 1 and a microbatch size of 2. We accumulated gradients over four steps for a target effective batch size of 8 and evaluated the epoch-20 checkpoint (21,880 updates).
 
 
-\subsection{Sliced Variance Regularization (SVReg)}
+\subsection{Pooled VICReg}
+\label{sec:pooled-vicreg}
+The VICReg baseline computes its variance and covariance terms over all spatial positions of all clips in a batch. However, the evaluation probes receive one 128-dimensional vector per clip, obtained by average pooling over the $14\times14$ feature map. This gives the encoder a way to collapse, which we have termed average collapse, which we will cover in more detail in section 5.4, but in short it is when the feature maps are non collapsed, but the pooled vectors that the probe sees are collapsed. An example of average would be an encoder that outputs the same but rotated feature map for every clip, with large positive values on one half of the map and large negative values on the other. This satisfies the variance criterion of VICReg, yet all of the clips have the same spatial mean.
+
+Let $h_{ip}$ denote one channel at position $p$ of clip $i$, and $\bar h_i$ its spatial mean. With uniform weights over clips and positions, the law of total variance gives
+\begin{equation}
+\operatorname{Var}_{i,p}(h_{ip}) \;=\; \underbrace{\mathbb{E}_i\!\left[\operatorname{Var}_p(h_{ip})\right]}_{\text{within clips}} \;+\; \underbrace{\operatorname{Var}_i(\bar h_i)}_{\text{between clips}} .
+\label{eq:total-variance}
+\end{equation}
+VICReg constrains the left-hand side. A probe on spatial means only has access to the term on the right. We say that an encoder is \emph{average collapsed} when the between-clip term is a negligible fraction of the total (\cref{sec:average-collapse}).
+
+Our contribution is to constrain the between-clip term, we add the VICReg variance and covariance penalties, computed on the clip means $\bar{\mathbf h}_i\in\mathbb{R}^{128}$ with the baseline coefficients (40 and 2), to the standard baseline loss. The penalties are computed separately for the predicted and target maps and summed. Due to GPU memory limitations, each micro-batch contains four clips, which is not enough to estimate a $128\times128$ covariance matrix. To address this, each branch maintains a queue of the 60 most recent clip means, stored without gradients as in MoCo~\citep{he2020momentum}, and the statistics are computed over 64 clips, with gradients only flowing through the four current clips. Since the trainer divides each micro-batch loss by the number of accumulation steps (16 in this case), we multiply the pooled terms by 16, so that each current clip receives the gradient it would receive had it been a batch of 64. Pooled VICReg was our best-performing method, and we use it for the final evaluation (\cref{sec:average-collapse,app:readouts}).
+
+\subsection{Alternative Approaches Explored} % GEORGE
+\subsubsection{Sliced Variance Regularization (SVReg)}
 We wanted to examine whether Sliced Variance Regularization (SVReg), recently introduced by \citet{ren2026content}, could help prevent representation collapse in the Active Matter dataset. While VICReg encourages variance along individual embedding dimensions, SVReg encourages variance along randomly sampled directions in the embedding space.
 
 Following the formulation in their paper, we implemented SVReg and applied it jointly to the context and target embeddings. We treated each spatial and temporal position as a separate feature vector and sampled $K$ random unit vectors uniformly from the unit sphere.
@@ -163,8 +174,8 @@ We combined SVReg with the JEPA prediction loss using the following objective:
 
 We used $K=1{,}024$ random projections and a standard deviation threshold of $\gamma=1$. We trained the model for 20 epochs using 16-frame clips at a resolution of $224\times224$, with a microbatch size of 2 and a target effective batch size of 256 through 128 gradient accumulation steps.
 
-\subsection{Optical Flow as a Training Signal}
-One direction we wanted to explore was whether encouraging the encoder to preserve differences in motion between clips would improve the prediction of $\alpha$ and $\zeta$. Since both parameters influence the dynamics of the system, we hypothesized that the magnitude of motion in the concentration field could provide useful information about their values.
+\subsubsection{Optical Flow as a Training Signal}
+Another direction we wanted to explore was whether encouraging the encoder to preserve differences in motion between clips would improve the prediction of $\alpha$ and $\zeta$. Since both parameters influence the dynamics of the system, we hypothesized that the magnitude of motion in the concentration field could provide useful information about their values.
 
 We estimated optical flow between consecutive frames of each observed clip using the method of \citet{farneback2003flow}. We averaged the median flow magnitudes across frame pairs and converted each clip’s score to a percentile $p_i\in[0,1]$ among training clips.
 
@@ -176,25 +187,10 @@ We added twice the mean penalty over eligible pairs to the JEPA objective with V
 
 Across several training runs, we observed signs that the model struggled to incorporate the motion loss. The low effective rank (RankMe) and a decline in singular values suggested that the representations were undergoing dimensional collapse. We discuess this further in our collapse analysis in section 5. Although we believe motion-based regularization has potential, we decided to focus on other approaches and leave further investigation of this method for future work.
 
-\subsection{Hierarchical JEPA [TODO - Lucas]}
+\subsubsection{Hierarchical JEPA [TODO - Lucas]}
 \textit{Slide 8.} Sketch next-frame prediction at level 1 and prediction of eight-frame blocks up to 32 frames ahead at level 2.
 
 \textit{Evaluation.} Compare frozen level 1 features with flat JEPA using the same observed frames. Report linear probe MSE separately for $\alpha$ and $\zeta$.
-
-\subsection{Pooled VICReg}
-\label{sec:pooled-vicreg}
-The VICReg baseline computes its variance and covariance terms over all spatial positions of all clips in a batch. However, the evaluation probes receive one 128-dimensional vector per clip, obtained by average pooling over the $14\times14$ feature map. This gives the encoder a way to collapse, which we have termed average collapse, which we will cover in more detail in section 5.4, but in short it is when the feature maps are non collapsed, but the pooled vectors that the probe sees are collapsed. An example of average would be an encoder that outputs the same but rotated feature map for every clip, with large positive values on one half of the map and large negative values on the other. This satisfies the variance criterion of VICReg, yet all of the clips have the same spatial mean.
-
-Let $h_{ip}$ denote one channel at position $p$ of clip $i$, and $\bar h_i$ its spatial mean. With uniform weights over clips and positions, the law of total variance gives
-\begin{equation}
-\operatorname{Var}_{i,p}(h_{ip}) \;=\; \underbrace{\mathbb{E}_i\!\left[\operatorname{Var}_p(h_{ip})\right]}_{\text{within clips}} \;+\; \underbrace{\operatorname{Var}_i(\bar h_i)}_{\text{between clips}} .
-\label{eq:total-variance}
-\end{equation}
-VICReg constrains the left-hand side. A probe on spatial means only has access to the term on the right. We say that an encoder is \emph{average collapsed} when the between-clip term is a negligible fraction of the total (\cref{sec:average-collapse}).
-
-Our contribution is to constrain the between-clip term, we add the VICReg variance and covariance penalties, computed on the clip means $\bar{\mathbf h}_i\in\mathbb{R}^{128}$ with the baseline coefficients (40 and 2), to the standard baseline loss. The penalties are computed separately for the predicted and target maps and summed. Due to GPU memory limitations, each micro-batch contains four clips, which is not enough to estimate a $128\times128$ covariance matrix. To address this, each branch maintains a queue of the 60 most recent clip means, stored without gradients as in MoCo~\citep{he2020momentum}, and the statistics are computed over 64 clips, with gradients only flowing through the four current clips. Since the trainer divides each micro-batch loss by the number of accumulation steps (16 in this case), we multiply the pooled terms by 16, so that each current clip receives the gradient it would receive had it been a batch of 64.
-
-TODO : Add a sentence about how this is our best result and the file we are going to submit. Something like: "out of all of the methods we tried, this 
 
 \section{Experimental Setup}
 We used the Active Matter dataset from \textit{The Well} \citep{ohana2024well}, following the provided data splits of 8,750 training windows, 1,200 validation windows, and 1,300 test windows. We trained each encoder from scratch on the training set using a self-supervised objective without physical parameter labels. After training the encoder, we froze its weights and used the labeled training data to fit linear and $k$-NN regression probes to predict $\alpha$ and $\zeta$. We used the validation set for hyperparameter tuning and checkpoint selection and reserved the test set for final evaluation. We measured probe performance using mean squared error (MSE).
@@ -225,23 +221,30 @@ Encoder & Epoch & PC1 (\%) & PCs & RankMe & Cov. \\
 No regularizer & 20 & 25 & 26 & 75.2 & 17.2 \\
 SIGReg & 20 & 31 & 20 & 68.7 & 15.0 \\
 VICReg & 20 & 5.5 & 79 & 114.3 & 83.8 \\
-SVReg & 20 & 77 & 2 & 8.4 & 2.3 \\
 Pooled VICReg & 5 & 59.7 & 4 & 26.8 & 4.1 \\ % GEORGE
+SVReg & 20 & 77 & 2 & 8.4 & 2.3 \\
 VICReg + motion & 8 & 67 & 3 & 32.0 & 3.3 \\
+H-JEPA & TODO & TODO & TODO & TODO & TODO \\
 \bottomrule
 \end{tabular*}
 \end{table}
 
-Dimensional collapse occurs when the variance of the clip means concentrates in a small number of directions in embedding space. \Cref{tab:dimensional} reports the share of the variance explained by the first principal component and the number of components that explain 90\% of the variance.
+Dimensional collapse occurs when most of the variance of the embeddings is concentrated in a small number of directions. A frozen probe can only use directions along which clips differ, so a dimension collapsed embedding has fewer independent directions in which to represent $\alpha$ and $\zeta$. \Cref{tab:dimensional} reports the variance explained by the first principal component, the number of components needed to explain 90\% of the variance, RankMe \citep{garrido2023rankme} and the covariance rank of the validation clip means.
 
-\todo[inline]{GEORGE}
-At epoch 20, two components explained 90\% of the validation variance for SVReg, compared with 20 for SIGReg and 26 without regularization. The first component alone explained 77\% for SVReg. The SVReg floor acts on the per-position features and does not constrain the clip means on which the principal components are computed (\cref{sec:average-collapse}).
+At batch size 64, adding the pooled terms to VICReg reduced RankMe from 44.1 to 26.8 and the number of components needed for 90\% from five to four, while the first component and the covariance rank changed little (63.6\% to 59.7\% and 4.3 to 4.1).
 
-For VICReg with continuous motion, the first component explained 67\% of the variance and three components explained 90\%. Despite this concentration, the $k$-NN probe achieved a validation MSE of 0.0419 for $\alpha$ (\cref{tab:probe-ablation}). This run used four-frame clips and was evaluated at epoch 8, so a direct comparison with the 16-frame, epoch-20 runs cannot isolate the effect of motion.
+Among the models evaluated at epoch 20, SVReg showed the strongest signs of dimensional collapse. Its first principal component explained 77\% of the variance, and only two components were needed to explain 90\%, compared with 20 for SIGReg and 26 for JEPA without regularization.
 
-\todo[inline]{GEORGE}
-At batch size 64, adding the pooled terms reduces the component count from five to four and RankMe from 44.1 to 26.8 (seed 1). The variance increases between clips (\cref{sec:average-collapse}).
+This result illustrates a limitation of SVReg. Its variance floor acts on the per-position features, not on the clip means on which the principal components are computed, and 96\% of the variance of these features lies within clips (\cref{sec:average-collapse}). The floor is also weak against concentration among the per-position features themselves. For a unit vector $u$ drawn uniformly from the sphere and covariance matrix $\Sigma$,
+\[
+\mathbb{E}[u^\top \Sigma u] = \frac{\operatorname{tr}(\Sigma)}{d}.
+\]
+The expected projected variance therefore depends on the total variance, regardless of how it is distributed across dimensions.
 
+We observed a similar concentration in the motion experiment, where three principal components explained 90\% of the variance. Despite this, the model achieved a $k$-NN MSE of 0.0419 for $\alpha$ (\cref{tab:probe-ablation}), suggesting that even a concentrated representation can retain information relevant to parameter recovery.
+
+
+TODO LUCAS : Add one of you HJEPA runs at fugure 1 and in table 1 
 \subsection{Average Collapse}
 \label{sec:average-collapse}
 \begin{figure}[t]
@@ -251,27 +254,22 @@ At batch size 64, adding the pooled terms reduces the component count from five 
 \label{fig:average-collapse}
 \end{figure}
 
-We define an encoder to have average collapsed when its features vary across positions within each clip but the pooled clip means very similar (\cref{sec:pooled-vicreg}). As seen with VICReg, a variance criterion might be satisfied, all the while a probe on spatial means sees almost no difference between clips. We measure this with the \emph{between-clip share}: the second term of \cref{eq:total-variance} summed over channels, divided by the sum of both terms.
 
+We define average collapse as a condition in which features vary across spatial positions within a clip, but their spatial averages vary little between clips. This matters because the baseline probes receive only the spatial average of each channel. An encoder can therefore satisfy a per-position variance criterion, such as those of VICReg and SVReg, while the inputs to the probes differ little between clips. Using the decomposition of \cref{eq:total-variance}, we measure the \emph{between-clip share}: the fraction of the total variance that lies between clip means.
 
-For VICReg with continuous motion, 4.6\% of the variance lies between clips (\cref{fig:average-collapse}). The four-frame clips used in this run limit comparisons with the 16-frame runs.
+As shown in \cref{fig:average-collapse}, JEPA without regularization and SIGReg retained less than 0.002\% of their total variance after spatial averaging. Their per-position spreads are also small ($1.4\times10^{-3}$ and $7.8\times10^{-4}$), so these encoders are scale collapsed as well (\cref{sec:scale-collapse}). They nevertheless have the lowest validation errors in \cref{tab:probe-ablation} (0.260 and 0.263). The probes standardize each feature, so the between-clip share alone does not determine how much information the probes can recover.
 
-\todo[inline]{GEORGE}
-Without regularization and with SIGReg, both terms are small, with per-position spreads of $1.4\times10^{-3}$ and $7.8\times10^{-4}$, indicative of scale collapse (\cref{sec:scale-collapse}). Both terms of \cref{eq:total-variance} are needed to tell apart the two failure modes.
+At batch size 64, adding the pooled terms to VICReg increased the between-clip share from 2.4\% to 8.5\%.
 
-\todo[inline]{GEORGE}
-The VICReg encoders of the 5-epoch runs keep a between-clip share similar to SVReg with 256 windows per update. The share is 4.3\% at batch size 256, and 2.4\% and 2.1\% at batch size 64. More than 95\% of the variance therefore lies within clips and is not available to a probe on spatial means.
+We further examined whether the variation within clips contained useful information by including the spatial standard deviation of each channel in the probe inputs. For pooled VICReg, this reduced the validation MSE, averaged over two seeds, from 0.250 to 0.173 for the linear probe and from 0.228 to 0.130 for $k$-NN (\cref{tab:readouts}).
 
-The pooled terms (\cref{sec:pooled-vicreg}) increase the between-clip share for both seeds, going from 2.4\% to 8.5\% and from 2.1\% to 4.5\%, and the RMS spread of the clip means increase from 0.119 to 0.246 and from 0.118 to 0.167. As shown in \cref{sec:dimensional-collapse}, this additional variance is concentrated in fewer directions.
+SVReg retained 3.7\% and the motion experiment 4.6\%.
 
-\todo[inline]{GEORGE}
-The between-clip share does not predict the probe error across encoders. At batch size 64, plain VICReg has about half the share it has at batch size 256, but a lower test error with the mean readout (\cref{tab:pooling}). Pooled VICReg + contrastive at epoch 6 has a share of 3.3\%, lower than both pooled seeds, and the lowest test $k$-NN error with the mean + std readout (\cref{tab:run-level}).
-
-If part of the information is encoded in the variation within clips, a readout that includes the spatial standard deviation of each channel should be able to recover it. For the frozen pooled encoders, adding the standard deviation to the mean reduces the validation MSE, averaged over two seeds, from 0.250 to 0.173 for the linear probe and from 0.228 to 0.130 for $k$-NN (\cref{tab:readouts}). For these encoders, a large part of the information about $\alpha$ and $\zeta$ that the probes recover is contained in the within-clip term of \cref{eq:total-variance}.
+The runs in this section differ in training length, windows per update and clip length. JEPA without regularization, SIGReg and SVReg were evaluated at epoch 20 with 256 windows per update, VICReg at epoch 20 with 8, VICReg at batch size 64 and pooled VICReg at epoch 5, and the motion experiment at epoch 8 with four-frame clips. Differences between these groups indicate trends rather than controlled comparisons. Only the comparison between VICReg and pooled VICReg at batch size 64 holds the other settings fixed.
 
 \section{Results and Ablations [TODO - George? ]}
 \begin{table}[ht]
-\caption{Active Matter validation MSE. Mean averages the four probe errors. At epoch 20, VICReg used 8 windows per update and NoReg, SIGReg and SVReg used 256.}
+\caption{Active Matter validation MSE. Mean averages the four probe errors.}
 \label{tab:probe-ablation}
 \centering
 \small
