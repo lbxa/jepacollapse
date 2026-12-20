@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reviewer"
+  short_description: "Audit the JEPA paper for clarity, accuracy and ICML compliance"
+  default_prompt: "Use $reviewer to review the report for ICML submission, trace its claims to evidence and prioritize fixes without rewriting the paper."

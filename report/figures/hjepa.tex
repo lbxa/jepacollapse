@@ -1,0 +1,105 @@
+% E011 learned model. Two example crops end at the same frame pair.
+% The Well, Active Matter, train/active_matter_L_10.0_zeta_5.0_alpha_-5.0.hdf5
+% t0_fields/concentration[0,32:46], plotted with x right and y up.
+% One linear scale across all frames, from the minimum to the maximum.
+% Equally spaced RGB stops 0D2843, 0067A0, 5CB3CD, FCFAE4. Native 256 px
+% fields, 12 px within each pair and 24 px of white on each outer edge.
+\begingroup
+% Each 256 px tile projects to 7.2 mm in x. Reuse the same 4004 px source
+% for every plane so that the original simulation data stay at full resolution.
+\newsavebox{\hjFrames}
+\sbox{\hjFrames}{\includegraphics[width=112.6125mm,height=8.6mm]{figures/hjepa-frames}}
+\begin{tikzpicture}[
+  x=1mm,y=1mm,inner sep=0pt,outer sep=0pt,
+  font=\small,text=paperInk,line width=.6pt,line join=round,
+  heading/.style={font=\sffamily\bfseries\footnotesize,text height=1.9mm,text depth=.5mm},
+  label text/.style={font=\sffamily\footnotesize},
+  flow/.style={draw=paperInk!80,-{Stealth[length=1.5mm,width=1.3mm]}},
+  state/.style={rounded corners=.8mm,minimum width=7.2mm,minimum height=5.2mm,
+                fill=paperBlue,text=white},
+  sample/.style={draw=paperBlue!75,fill=paperBlue!4,rounded corners=1.4mm}
+]
+  \foreach \y/\lev/\step in {19/1/2,38/2/4}{
+    \node[heading,anchor=west] at (0,\y) {Level \lev};
+    \node[label text,anchor=west,text=paperBlue] at (0,\y-4.3) {+\step\ frames};
+  }
+  \node[heading,anchor=west] at (0,-4.33) {Frames};
+  \draw[flow] (16.5,-13) -- (106.5,-13);
+  \foreach \t in {0,...,13}{
+    \draw[paperInk!80] (18.75+6.5*\t,-13) -- ++(0,-.95)
+      node[label text,below=1mm] {\t};
+  }
+
+  % One encoder per pair. The second level reads only even-indexed states.
+  \draw[sample] (55.5,15.3) rectangle (105.5,22.7);
+  \draw[sample] (16.5,34.3) rectangle (105.5,41.7);
+  \newcommand{\hjEncoder}[2]{%
+    \begin{scope}[shift={(0,#2)}]
+      \draw[draw=paperBlue,fill=paperBlue!5] (-3.5,0) -- (3.5,0) -- (3.5,2.8)
+        arc[start angle=0,end angle=180,radius=3.5mm] -- cycle;
+      \node[text=paperBlue!85!black] at (0,2.8) {$E_{#1}$};
+    \end{scope}
+  }
+  \foreach \i in {0,...,6}{
+    \begin{scope}[shift={(22+13*\i,0)}]
+      % Draw the later frame behind the earlier one. The two parallel planes
+      % meet the same encoder, centered between the two timeline ticks.
+      \foreach \side in {1,0}{
+        \pgfmathsetmacro{\tileleft}{(572*\i+268*\side+24)/256}
+        \begin{scope}[shift={(-2.05+4.1*\side,-5.4+2.14*\side)},yslant=-.45]
+          \fill[white] (-3.85,-4.55) rectangle (3.85,4.55);
+          \clip (-3.59,-4.29) rectangle (3.59,4.29);
+          \node[overlay,transform shape,anchor=west] at (-3.6-7.2*\tileleft,0)
+            {\usebox{\hjFrames}};
+        \end{scope}
+      }
+      \draw[flow] (0,3.2) -- (0,6);
+      \hjEncoder{1}{6.1}
+      \ifnum\i<3
+        \draw[flow] (0,12.4) -- (0,16.3);
+        \node[state,fill=paperBlue!12,text=paperBlue!80!black] at (0,19) {$s_{\i}$};
+      \else
+        \draw[flow] (0,12.4) -- (0,15.2);
+        \node[state] at (0,19) {$s_{\i}$};
+      \fi
+      \ifodd\i\else
+        \pgfmathtruncatemacro{\j}{\i/2}
+        \pgfmathsetmacro{\fromstate}{\i<3 ? 21.6 : 22.7}
+        \draw[flow] (0,\fromstate) -- (0,25.2);
+        \hjEncoder{2}{25.3}
+        \draw[flow] (0,31.6) -- (0,34.2);
+        \node[state] at (0,38) {$u_{\j}$};
+      \fi
+    \end{scope}
+  }
+
+  % Show the last teacher-forced prediction from each outlined sequence.
+  \draw[paperRule] (109,-17.1) -- (109,42);
+  % Keep the original figure width so the centered timeline stays fixed.
+  \def\panelRight{170.938}
+  \draw[paperRule!60] (113,12.5) -- (170.8,12.5);
+  \foreach \y/\lev/\symb/\targetidx/\horizon in {29/2/u/3/4,-1/1/s/6/2}{
+    \begin{scope}[shift={(0,\y)}]
+      \node[heading,anchor=west] at (113,9) {Level \lev};
+      \node[heading,anchor=east,text=paperOrange] at (\panelRight,9) {\horizon\ frames ahead};
+      \foreach \k in {0,1,2}{
+        \pgfmathtruncatemacro{\idx}{\targetidx-3+\k}
+        \pgfmathtruncatemacro{\firstframe}{\horizon*\idx}
+        \pgfmathtruncatemacro{\lastframe}{\firstframe+1}
+        \node[state] at (116.6+9*\k,0) {$\symb_{\idx}$};
+        \node[label text,text=paperInk!85] at (116.6+9*\k,-5.5) {\firstframe--\lastframe};
+      }
+      \draw[flow] (138.8,0) -- (143,0);
+      \draw[paperOrange,fill=paperOrange!5] (143.1,-3.5) -- (145.9,-3.5)
+        arc[start angle=-90,end angle=90,radius=3.5mm] -- (143.1,3.5) -- cycle;
+      \node[text=paperOrange!90!black] at (145.9,0) {$F_{\lev}$};
+      \draw[flow,draw=paperOrange] (149.4,0) -- (155.5,0);
+      \node[text=paperOrange!90!black,font=\normalsize] at (159,0) {$\hat{\symb}_{\targetidx}$};
+      \draw[paperInk!80,{Stealth[length=1.3mm]}-{Stealth[length=1.3mm]}]
+        (159,-2.6) -- (159,-9.2) node[midway,right=2mm] {$\mathcal{L}_{\mathrm{pred}}^{(\lev)}$};
+      \node[label text,anchor=east] at (153,-12) {Target for frames 12--13};
+      \node[state] at (159,-12) {$\symb_{\targetidx}$};
+    \end{scope}
+  }
+\end{tikzpicture}
+\endgroup

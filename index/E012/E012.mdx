@@ -1,0 +1,118 @@
+---
+id: E001
+name: experiment name
+status: proposed
+outcome: pending
+link: https://wandb.ai/example
+description: A short description of the experiment 
+seeds: [42, 123, 456]
+relations:
+  - type: motivated_by
+    experiment: E001
+    reason: Poor recovery of zeta despite low prediction loss.
+
+  - type: extends
+    experiment: E003
+    reason: Introduces within-trajectory regularisation.
+
+  - type: contradicts
+    experiment: E004
+    reason: Higher effective rank did not improve downstream performance.
+
+  - type: invalidates
+    experiment: E006
+    reason: Discovered validation data leakage.
+---
+
+# E001 · Experiment Name
+
+## Motivation
+What observation prompted this experiment?
+Why is this worth investigating now?
+Include tacit/process knowledge that may not be obvious to others.
+
+## Hypothesis
+What do I believe to be true?
+
+## Prediction
+What result do I expect and why?
+What would falsify my hypothesis?
+
+## Experimental Design
+- Independent variables
+- Controlled variables
+- Untrained baseline for each model and seed, with the same readout and probe settings
+- Other controls, including a constant predictor where relevant
+- Evaluation metrics
+- Compute budget
+
+### Experiment matrix
+
+List the baseline first, then group variants by the question they test.
+Use one row per configuration and the same names used to launch the runs.
+Record individual seeds, retries and outcomes in the results table.
+
+State shared settings once above the table. Define any shorthand in the
+configuration names. Give each factor its own column, include units and
+explain how to calculate any derived quantities.
+
+Replace the example below with your own settings and questions. Here,
+overlap is the number of frames shared by consecutive windows, calculated
+as `max(window − stride, 0)`.
+
+| Configuration | Question | Compare with | Window (frames) | Stride (frames) | Overlap (frames) |
+| --- | --- | --- | ---: | ---: | ---: |
+| `baseline` | Reference | — | 4 | 2 | 2 |
+| `stride4` | Does doubling stride reduce error? | `baseline` | 4 | 4 | 0 |
+| `wide` | Does a wider window help at stride 4? | `stride4` | 6 | 4 | 2 |
+
+Below the table, explain which rows isolate each change and what stays
+fixed. Flag comparisons where several settings change together. For example,
+comparing `wide` with `baseline` changes both window and stride, so that
+pair cannot isolate the effect of window size. See the
+[E001 experiment matrix](../E001/E001.mdx#experiment-matrix) for a full example.
+
+## Evidence
+- Direct W&B link for every run, including retries and failed attempts. Link
+  each results row or list the run IDs and links here. Explain any missing links.
+- Git commit
+- Configuration
+
+## Observations
+What actually happened?
+
+### Untrained baseline
+
+Show the paired reference on every plot. Record the source of each initial
+model and report trained minus untrained validation MSE for each probe.
+Negative values indicate better recovery after training.
+
+| Model | Seed | Probe | Untrained baseline | Trained | Change |
+| --- | ---: | --- | ---: | ---: | ---: |
+
+Charts and tables of results from the experiment. This could reference data directly from the results.tsv 
+or wandb artifacts.
+
+Links to all wandb runs and artifacts, should be indexed in a clear manner here.
+
+Plots are a really good idea of visually demonstrating what was achieved. 
+
+## Interpretation
+Why do I think this happened?
+What alternative explanations exist?
+
+## Decision
+What should I pursue or abandon?
+
+## Related Experiments
+- Motivated by
+- Supports
+- Contradicts
+- Invalidates
+- Superseded by
+
+# Reproduction instructions
+Specific reproduction commands or notes on what unsubmitted changes were necessary to launch training.
+
+Every table, plot and figure should be reproducible from the information provided here. This should be a self-contained
+research record. If any information is missing, it should be added here.
