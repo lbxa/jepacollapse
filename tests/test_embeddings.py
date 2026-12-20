@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 from uuid import uuid4
 
 import h5py
@@ -18,6 +18,7 @@ from omegaconf import OmegaConf
 import torch
 
 from eval import score
+from eval.embeddings import untrained_scores, write_embeddings
 from eval.environment import check_training_environment, require_environment
 from eval.harness import EvaluationHarness, log_test
 from eval.tracking import TrainingMetrics
@@ -90,6 +91,12 @@ class EmbeddingTests(unittest.TestCase):
             self.assertEqual(arrays["ids_val"][0], "0.h5:0:0")
             torch.testing.assert_close(torch.from_numpy(arrays["X_val"][:1]), expected)
         shape, linear, knn = score.score(path, self.root)
+        with np.load(path) as arrays:
+            baseline = untrained_scores({k: arrays[k] for k in arrays if not k.endswith("_test")})
+        self.assertEqual((baseline["linear_lambda"], baseline["knn_k"]), (linear[0], knn[0]))
+        self.assertAlmostEqual(baseline["linear_mse"], linear[1].mean())
+        self.assertAlmostEqual(baseline["knn_mse"], knn[1].mean())
+        self.assertEqual(baseline["knn_mse"], min(baseline[f"knn_mse_k{k}"] for k in score.NEIGHBOURS))
         self.assertEqual(shape, (self.context.size(2), expected.size(1)))
         for _, mse in (linear, knn):
             self.assertTrue(np.isfinite(mse).all())
@@ -156,7 +163,24 @@ class EmbeddingTests(unittest.TestCase):
                     with patch.object(harness, "_evaluate_checkpoint", record), harness.training(optimizer):
                         for _ in range(5):
                             optimizer.step()
-                    self.assertEqual(events, [(step, True, True) for step in expected])
+                    self.assertEqual(events, [(step, True, True) for step in [0, *expected]])
+
+    def test_untrained_evaluation_skips_test_and_never_selects_a_checkpoint(self):
+        cfg = self.config("train_activematter_hjepa.yaml", "train.collapse_every=null")
+        model = HierarchicalJEPA(cfg)
+        optimizer = torch.optim.SGD(model.parameters(), lr=.1)
+        harness = EvaluationHarness(cfg, "hjepa", model)
+        state = torch.get_rng_state()
+        with patch("eval.embeddings.get_dataset", wraps=get_dataset) as dataset, harness.training(optimizer):
+            self.assertEqual(harness.steps, 0)
+            self.assertEqual([c.kwargs["split"] for c in dataset.call_args_list], ["train", "val"])
+            self.assertEqual(harness.best, {})
+            self.assertFalse((harness.output / "embeddings.npz").exists())
+            self.assertTrue(torch.equal(state, torch.get_rng_state()))
+            self.assertEqual(harness.untrained, harness.state_dict()["untrained"])
+            self.assertIn("knn_mse_k50", harness.untrained)
+            optimizer.step()
+        self.assertAlmostEqual(harness.best["linear_mse"], harness.untrained["linear_mse"])
 
     def test_hjepa_crops_do_not_change_the_next_epoch_shuffle(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "results_path=null")
@@ -242,6 +266,99 @@ class EmbeddingTests(unittest.TestCase):
         self.assertEqual(len(run_ids), 8)
         self.assertNotEqual(orders[1], orders[2])
 
+    def test_e010_probes_each_level_at_initialization_and_every_checkpoint(self):
+        self.prepare_data(frames=16)
+        directory = Path(__file__).resolve().parents[1] / "configs/e010"
+        for name in ("0-single-3-seed3.yaml", "1-3-3-seed3.yaml"):
+            # Four small CPU updates retain the five evaluation passes of the real schedule.
+            data = load_run(directory / name).model_dump(mode="json")
+            data["train"].update(device="cpu", required_gpu=None, num_workers=0, prefetch_factor=None,
+                                 expected_windows=14, probe_every=1, wandb=False)
+            data["dataset"].update(num_chans=1, resolution=16, offset=4)
+            data["model"].update(dims=[2, 4, 4, 8], num_res_blocks=[1, 1, 1, 1])
+            cfg = RunConfig.model_validate(data)
+            depth = len(cfg.model.levels)
+            with patch("eval.embeddings.get_dataset", wraps=get_dataset) as dataset:
+                run_file(cfg, self.run_dir, "smoke", check_config=False)
+            self.assertEqual([c.kwargs["split"] for c in dataset.call_args_list],
+                             ["train", "val"] + ["train", "val", "test"] * 4)
+            out = self.run_dir / "seed3" / cfg.experiment
+            probes = out / "probes" / f"smoke-seed3-{cfg.experiment}"
+            events = list(map(json.loads, (probes / "evaluations.jsonl").read_text().splitlines()))
+            self.assertEqual([e["train/step"] for e in events], list(range(5)))
+            self.assertNotIn("selection/eligible", events[0])
+            for step, event in enumerate(events):
+                self.assertTrue((probes / "checkpoints" / str(step) / "model.pt").is_file())
+                prefix = "val" if step else "untrained"
+                for level in range(1, depth + 1):
+                    key = f"{prefix}/level_{level}_"
+                    for target in ("alpha", "zeta"):
+                        for probe in ("linear", "knn", "constant"):
+                            field = f"{probe}_mse_{target}"
+                            self.assertTrue(np.isfinite(event[key + field]))
+                            ref = f"untrained/level_{level}_{field}"
+                            self.assertEqual(event[ref], events[0][ref])
+                            if level == depth and probe != "constant":
+                                self.assertEqual(event[key + field], event[f"{prefix}/{field}"])
+                        k = event[key + "knn_k"]
+                        self.assertEqual(event[key + f"knn_mse_{target}"], event[key + f"knn_mse_k{k}_{target}"])
+                    for field in ("rms_std", "covariance_rank", "temporal_variance_ratio", "temporal_delta_rms"):
+                        self.assertTrue(np.isfinite(event[f"collapse/level_{level}_{field}"]))
+            best = min((e for e in events[1:] if e["selection/eligible"]),
+                       key=lambda e: e[f"val/level_{depth}_mean_mse"])
+            # Independently export each selected grid as the final layer and use the official scorer.
+            model = HierarchicalJEPA(cfg)
+            model.load_state_dict(torch.load(probes / "model.pt", weights_only=True)["model"])
+            for level in range(1, depth + 1):
+                if level == depth:
+                    path = probes / "embeddings.npz"
+                else:
+                    single = cfg.model_copy(update={"model": cfg.model.model_copy(update={
+                        "levels": cfg.model.levels[:level],
+                    })})
+                    path = write_embeddings(model, single, encode_batches, "cpu", self.run_dir / "lower.npz")
+                _, linear, knn = score.score(path, self.root)
+                for probe, (setting, errors) in (("linear", linear), ("knn", knn)):
+                    key = f"val/level_{level}_"
+                    self.assertEqual(best[key + ("knn_k" if probe == "knn" else "linear_lambda")], setting)
+                    for target, error in zip(("alpha", "zeta"), errors, strict=True):
+                        self.assertAlmostEqual(best[key + f"{probe}_mse_{target}"], error)
+
+    def test_e011_paired_training_and_identity_export(self):
+        self.prepare_data(frames=16)
+        directory = Path(__file__).resolve().parents[1] / "configs/e011"
+        reference = {}
+        for path in sorted(directory.glob("*-seed6.yaml")):
+            data = load_run(path).model_dump(mode="json")
+            data["train"].update(device="cpu", required_gpu=None, num_workers=0, prefetch_factor=None,
+                                 expected_windows=14, probe_every=1, wandb=False)
+            data["dataset"].update(num_chans=1, resolution=16, offset=4)
+            data["model"].update(dims=[2, 4, 4, 8], num_res_blocks=[1, 1, 1, 1])
+            cfg = RunConfig.model_validate(data)
+            run_file(cfg, self.run_dir, "smoke", check_config=False)
+            out = self.run_dir / "seed6" / cfg.experiment
+            updates = [json.loads(line) for line in (out / "updates.jsonl").read_text().splitlines()]
+            self.assertEqual(len(updates), 4)
+            for i, update in enumerate(updates):
+                for key in ("windows", "input_sha256", "train/lr"):
+                    self.assertEqual(update[key], reference.setdefault((i, key), update[key]))
+                for level, starts in enumerate(zip(*update["crops"], strict=True)):
+                    self.assertEqual(starts, reference.setdefault((i, level), starts))
+            probes = out / "probes" / f"smoke-seed6-{cfg.experiment}"
+            events = [json.loads(line) for line in (probes / "evaluations.jsonl").read_text().splitlines()]
+            self.assertEqual([event["train/step"] for event in events], list(range(5)))
+            for i, event in enumerate(events):
+                prefix = "val" if i else "untrained"
+                for probe in ("linear", "knn"):
+                    score = event[f"{prefix}/level_1_{probe}_mse"]
+                    if cfg.experiment in ("single", "stop"):
+                        self.assertEqual(score, reference.setdefault((i, probe), score))
+                    if cfg.model.levels[-1].encoder == "identity":
+                        self.assertEqual(score, event[f"{prefix}/level_2_{probe}_mse"])
+            state = torch.load(out / "model.pt", map_location="cpu", weights_only=True)
+            restored = HierarchicalJEPA(OmegaConf.create(state["config"]))
+            restored.load_state_dict(state["model"])
+
     def test_hjepa_restart_replays_partial_accumulation_and_preserves_training(self):
         cfg = self.config("train_hjepa_rapid.yaml", "train.device=cpu", "dataset.offset=1",
                           "train.accumulation=5", "+train.restart_every=1", "+run_id=reference", frames=16)
@@ -295,7 +412,11 @@ class EmbeddingTests(unittest.TestCase):
         self.assertEqual(failed["run_id"], recovered["run_id"])
         self.assertEqual(failed["steps"], recovered["steps"])
         self.assertGreater(float(recovered["wall_minutes"]), float(failed["wall_minutes"]))
-        self.assertTrue((self.run_dir / "probes" / recovered["run_id"] / "embeddings.npz").is_file())
+        output = self.run_dir / "probes" / recovered["run_id"]
+        self.assertTrue((output / "embeddings.npz").is_file())
+        initial, final = map(json.loads, (output / "evaluations.jsonl").read_text().splitlines())
+        self.assertEqual(initial["train/step"], 0)
+        self.assertEqual(initial["untrained/mean_mse"], final["untrained/mean_mse"])
 
     def test_default_final_evaluation_records_cost_and_preserves_all_metrics(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
@@ -304,8 +425,10 @@ class EmbeddingTests(unittest.TestCase):
             train(cfg)
         upload.assert_not_called()
         output = self.check_result("hjepa", steps=1)
-        event, = (output / "evaluations.jsonl").read_text().splitlines()
-        row = json.loads(event)
+        initial, row = map(json.loads, (output / "evaluations.jsonl").read_text().splitlines())
+        self.assertEqual(initial["train/step"], 0)
+        self.assertTrue((output / "checkpoints/0/model.pt").is_file())
+        self.assertTrue((output / "collapse_0.npz").is_file())
         self.assertEqual(row["train/step"], 1)
         self.assertGreater(row["compute/eval_seconds"], 0)
         self.assertTrue(0 < row["compute/eval_fraction"] <= 1)
@@ -321,6 +444,16 @@ class EmbeddingTests(unittest.TestCase):
         output = self.check_result("hjepa", steps=1)
         self.assertEqual((output / "model.pt").read_bytes(), (output / "checkpoints/1/model.pt").read_bytes())
 
+    def check_uploads(self, upload, output, steps, weights, *, selected=True, bucket="tests/archives"):
+        def batch(directory, names):
+            files = [(directory / name, (directory / name).relative_to(output.parent).as_posix()) for name in names]
+            return call(bucket, token="test-token", add=files)
+
+        calls = [batch(output / "checkpoints" / str(step), weights) for step in steps]
+        if selected:
+            calls.append(batch(output, ("embeddings.npz", *weights)))
+        self.assertEqual(upload.call_args_list, calls)
+
     def test_upload_failure_keeps_completed_run_and_local_archive(self):
         cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
                           "train.warmup_epochs=0", "+run_id=local-run")
@@ -328,12 +461,23 @@ class EmbeddingTests(unittest.TestCase):
         with (patch("eval.environment.HF_HUB_OFFLINE", False),
               patch("eval.environment.dotenv_values", return_value={"HF_BUCKET": "tests/from-file"}),
               patch("eval.artifacts.batch_bucket_files", side_effect=OSError("offline")) as upload,
-              self.assertWarnsRegex(UserWarning, "Checkpoint and embedding upload.*failed")):
+              self.assertWarnsRegex(UserWarning, "Upload to tests/from-file/local-run/checkpoints/0 failed")):
             train(cfg)
         output = self.check_result("hjepa", steps=1)
-        upload.assert_called_once_with("tests/from-file", token="test-token",
-                                       add=[(output / "embeddings.npz", "local-run/embeddings.npz"),
-                                            (output / "model.pt", "local-run/model.pt")])
+        self.check_uploads(upload, output, [0, 1, 0, 1], ("model.pt",), bucket="tests/from-file")
+
+    def test_retry_only_failed_checkpoint_even_when_validation_fails(self):
+        cfg = self.config("train_activematter_hjepa.yaml", "train.device=cpu", "train.num_epochs=1",
+                          "train.warmup_epochs=0", "+run_id=interrupted", "+embeddings_bucket=team/backups")
+        with (patch("eval.environment.HF_HUB_OFFLINE", False),
+              patch("eval.artifacts.batch_bucket_files", side_effect=[OSError("private"), None, None]) as upload,
+              patch("eval.harness.validation_scores", side_effect=ValueError("bad scores")),
+              self.assertWarnsRegex(UserWarning, "checkpoints/0 failed") as warning,
+              self.assertRaisesRegex(ValueError, "bad scores")):
+            train(cfg)
+        self.assertNotIn("private", str(warning.warning))
+        output = self.run_dir / "probes" / "interrupted"
+        self.check_uploads(upload, output, [0, 1, 0], ("model.pt",), selected=False, bucket="team/backups")
 
     @unittest.skipUnless(os.getenv("JEPA_TEST_HF_UPLOAD") == "1", "Opt-in private bucket round trip")
     def test_live_upload_hjepa(self):
@@ -354,14 +498,17 @@ class EmbeddingTests(unittest.TestCase):
         bucket, token = os.environ["HF_BUCKET"], os.environ["HF_TOKEN"]
         downloaded = self.run_dir / "download"
         downloaded.mkdir()
-        names = ("embeddings.npz", checkpoint, *extra_files)
+        names = ["embeddings.npz", checkpoint, *extra_files]
+        for step in (0, 1):
+            (downloaded / "checkpoints" / str(step)).mkdir(parents=True)
+            names.extend(f"checkpoints/{step}/{name}" for name in (checkpoint, *extra_files))
         files = [(f"{cfg.run_id}/{name}", downloaded / name) for name in names]
-        train_model(cfg)
         try:
+            train_model(cfg)
             local = self.check_result(architecture, steps=1)
             download_bucket_files(bucket, files, token=token, raise_on_missing_files=True)
             for key, path in files:
-                self.assertTrue((local / path.name).read_bytes() == path.read_bytes(), key)
+                self.assertTrue((local / path.relative_to(downloaded)).read_bytes() == path.read_bytes(), key)
             replay = export(downloaded / checkpoint, "cpu", output=downloaded / "replay.npz")
             with np.load(downloaded / "embeddings.npz") as saved, np.load(replay) as restored:
                 self.assertCountEqual(saved.files, restored.files)
@@ -449,6 +596,9 @@ class EmbeddingTests(unittest.TestCase):
         self.assertNotIn("compute/gpu_utilization", compute[-1])
         validation = [row for row in history if "val/linear_mse" in row]
         self.assertEqual([row["train/step"] for row in validation], [3, 4])
+        references = [row for row in history if "untrained/linear_mse" in row]
+        self.assertEqual([row["train/step"] for row in references], [0, 3, 4])
+        self.assertEqual(len({row["untrained/linear_mse"] for row in references}), 1)
         diagnostics = [row for row in history if "collapse/level_1_num_windows" in row]
         self.assertEqual([row["train/step"] for row in diagnostics], [0, 2, 4])
         self.assertIs(validation[-1], diagnostics[-1])
@@ -488,7 +638,9 @@ class EmbeddingTests(unittest.TestCase):
         with (output / "evaluations.jsonl").open() as file:
             initial, combined = [json.loads(line) for line in file]
         self.assertEqual([initial["train/step"], combined["train/step"]], [0, 1])
-        self.assertFalse(any(key.startswith("val/") for key in initial))
+        self.assertFalse(any(key.startswith(("val/", "selection/")) for key in initial))
+        for key in ("linear_mse", "knn_mse", "mean_mse"):
+            self.assertEqual(initial[f"untrained/{key}"], combined[f"untrained/{key}"])
         self.assertEqual({k for k in combined if k.startswith("val/")}, {
             "val/linear_mse", "val/linear_mse_alpha", "val/linear_mse_zeta", "val/linear_lambda",
             "val/knn_mse", "val/knn_mse_alpha", "val/knn_mse_zeta", "val/knn_k",
@@ -585,9 +737,7 @@ class EmbeddingTests(unittest.TestCase):
         init.assert_called_once()
         legacy_logger.assert_not_called()
         output = self.run_dir / "probes" / run.id
-        names = ("embeddings.npz", "ConvEncoder.pth", "config.yaml", "ConvPredictor.pth")
-        upload.assert_called_once_with("tests/archives", token="test-token",
-                                       add=[(output / name, f"{run.id}/{name}") for name in names])
+        self.check_uploads(upload, output, [0, 2], ("ConvEncoder.pth", "config.yaml", "ConvPredictor.pth"))
         prefix = f"hf://buckets/tests/archives/{run.id}"
         self.assertEqual(run.summary["val/checkpoint_uri"], f"{prefix}/ConvEncoder.pth")
         self.assertEqual(run.summary["val/predictor_uri"], f"{prefix}/ConvPredictor.pth")
@@ -694,7 +844,8 @@ class EmbeddingTests(unittest.TestCase):
         # Swapping the two errors must leave the selection score unchanged.
         scores = [{"linear_mse": 0.4, "knn_mse": 0.2}, {"linear_mse": 0.2, "knn_mse": 0.4},
                   {"linear_mse": 0., "knn_mse": 0.}]
-        with (patch("eval.harness.validation_scores", side_effect=scores),
+        with (patch("eval.harness.untrained_scores", return_value={"linear_mse": 0., "knn_mse": 0.}),
+              patch("eval.harness.validation_scores", side_effect=scores),
               patch("eval.environment.HF_HUB_OFFLINE", False),
               patch("eval.artifacts.batch_bucket_files") as upload,
               harness.training(optimizer)):
@@ -704,9 +855,7 @@ class EmbeddingTests(unittest.TestCase):
                 for param in model.levels[1].encoder.parameters():
                     param.zero_()
             optimizer.step()
-        upload.assert_called_once_with("tests/archives", token="test-token",
-                                       add=[(harness.output / "embeddings.npz", f"{run.id}/embeddings.npz"),
-                                            (harness.output / "model.pt", f"{run.id}/model.pt")])
+        self.check_uploads(upload, harness.output, [0, 1, 2, 3], ("model.pt",))
         self.assertEqual(run.summary["val/checkpoint_uri"],
                          f"hf://buckets/tests/archives/{run.id}/model.pt")
         self.assertNotIn("val/config_uri", run.summary)
@@ -714,7 +863,9 @@ class EmbeddingTests(unittest.TestCase):
                          f"hf://buckets/tests/archives/{run.id}/embeddings.npz")
         self.assertEqual(run.summary["val/best_step"], 1)
         self.assertEqual(run.summary["results"]["knn_mse"], 0.2)
-        events = [json.loads(line) for line in (harness.output / "evaluations.jsonl").read_text().splitlines()]
+        initial, *events = map(json.loads, (harness.output / "evaluations.jsonl").read_text().splitlines())
+        self.assertEqual(initial["untrained/linear_mse"], 0.)
+        self.assertNotIn("selection/eligible", initial)
         self.assertEqual([e["selection/eligible"] for e in events], [True, True, False])
         self.assertEqual(events[0]["selection/mean_mse"], events[1]["selection/mean_mse"])
         self.assertTrue(events[2]["selection/level_2_collapsed"])
@@ -743,7 +894,8 @@ class EmbeddingTests(unittest.TestCase):
                 for param in predictor.parameters():
                     param.zero_()
             optimizer.step()
-        upload.assert_not_called()
+        self.check_uploads(upload, harness.output, [0, 1, 2], ("ConvEncoder.pth", "config.yaml", "ConvPredictor.pth"),
+                           selected=False)
         self.assertFalse((harness.output / "embeddings.npz").exists())
         self.assertFalse((harness.output / "ConvEncoder.pth").exists())
         self.assertFalse((harness.output / "ConvPredictor.pth").exists())

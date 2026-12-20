@@ -19,24 +19,21 @@ def encode(model, context, target=None, predictor=None):
 
 def _readouts(model, states, frames, forecasts):
     observed = model.state_counts(frames)
-    for i, (level, count) in enumerate(zip(model.levels, observed, strict=True)):
+    first = model.levels[0]
+    yield states[:, :observed[0]], first.forecast_with_persistence(states) if forecasts else None
+    for i in range(1, len(model.levels)):
+        level = model.levels[i]
         # Only windows ending within the context contribute to embeddings.
-        if i and level.dense_readout:
-            # The pointwise MLP can encode both stride offsets in one pass.
+        if level.dense_readout:
+            # A pointwise encoder can read both stride offsets in one pass.
             # Forecasts and higher levels still use the training timeline.
             dense = level.encode_frames(states)
             readout = dense[:, :observed[i - 1]]
             states = dense[:, ::level.stride]
         else:
-            if i:
-                states = level.encode(states)
-            readout = states[:, :count]
-        forecast = None
-        if forecasts:
-            prediction, truth = level.forecast(states)
-            start = 0 if level.prediction_mode == "teacher_forced" else level.context - 1
-            forecast = prediction, truth, states[:, start:start + truth.size(1)]
-        yield readout, forecast
+            states = level.encode(states)
+            readout = states[:, :observed[i]]
+        yield readout, level.forecast_with_persistence(states) if forecasts else None
 
 
 def encode_batches(model, dataset, device, batch_size, forecasts, predictor=None):

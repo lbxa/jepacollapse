@@ -20,7 +20,7 @@ from physics_jepa.export_embeddings import encode_batches as encode_jepa
 from . import collapse, score
 from .artifacts import COLUMNS, CheckpointFormat, RunArtifacts, previous_result
 from .artifacts import _append_result as _append_result  # Used by the Slurm launcher tests.
-from .embeddings import probe_scores, validation_scores, write_embeddings
+from .embeddings import encode_embeddings, probe_scores, untrained_scores, validation_scores, write_embeddings
 from .environment import EnvironmentConfigError, require_environment
 from .tracking import TrainingMetrics, project
 
@@ -60,7 +60,7 @@ class EvaluationSchedule:
         return self.probe_every is None and self.collapse_every in (None, "probes")
 
     def at_step(self, step: int, total_steps: int | None) -> EvaluationPass | None:
-        probes = step > 0 and self.probe_every is not None and step % self.probe_every == 0
+        probes = step == 0 or (self.probe_every is not None and step % self.probe_every == 0)
         if self.collapse_every == "probes":
             diagnostics = probes
         else:
@@ -109,6 +109,13 @@ class ProbeResult:
         }
 
 
+def _level_metrics(lower, top, depth):
+    """Give every probed level the same keys, including single-level controls."""
+    scores = {**lower, depth: top}
+    return {f"level_{level}_{key}": value for level in range(1, depth + 1)
+            for key, value in scores[level].items()}
+
+
 class EvaluationHarness:
     """Own the optimizer hook, distributed coordination and resumable run state."""
 
@@ -127,7 +134,8 @@ class EvaluationHarness:
         self.encode, checkpoint = MODEL_FORMATS[architecture]
         if predictor is None and checkpoint.predictor:
             checkpoint = replace(checkpoint, predictor=None)
-        self.artifacts = RunArtifacts(cfg, self.run_id, run, checkpoint)
+        self.artifacts = RunArtifacts(cfg, self.run_id, run, checkpoint,
+                                      pending_steps=resume.get("pending_uploads", ()))
         self.output = self.artifacts.output
         self.schedule = EvaluationSchedule(cfg.train.get("probe_every"), cfg.train.get("collapse_every"))
         self.world_size = dist.get_world_size() if dist.is_initialized() else 1
@@ -136,6 +144,8 @@ class EvaluationHarness:
         self.steps = resume.get("steps", 0)
         self.last_probe_step = resume.get("last_probe_step")
         self.total_eval_seconds = resume.get("total_eval_seconds", 0.)
+        # Older restarts have no reference. Their weights have already been updated.
+        self.untrained = resume.get("untrained", {})
         self.best = resume.get("best", {})
         self.best_mean_mse = resume.get("best_mean_mse", float("inf"))
         self.previous_totals = resume.get("totals", {})
@@ -144,7 +154,8 @@ class EvaluationHarness:
         """Keep the restart format shared with the H-JEPA trainer."""
         return {
             "run_id": self.run_id, "steps": self.steps, "last_probe_step": self.last_probe_step,
-            "total_eval_seconds": self.total_eval_seconds, "best": self.best,
+            "total_eval_seconds": self.total_eval_seconds, "best": self.best, "untrained": self.untrained,
+            "pending_uploads": sorted(self.artifacts.pending_steps),
             "best_mean_mse": self.best_mean_mse, "totals": self.tracker.totals(self._peak_memory()),
         }
 
@@ -226,18 +237,42 @@ class EvaluationHarness:
         predictor = _snapshot(self.predictor) if self.predictor is not None else None
         snapshot = self.artifacts.save_step(self.steps, directory, model, predictor)
         check = collapse.CollapseCheck(self.cfg, self.steps) if event.diagnostics else None
-        path = directory / "embeddings.npz" if event.probes else None
-        levels = {} if event.probes else None
-        write_embeddings(model, self.cfg, self.encode, self.device, path, check=check,
-                         predictor=predictor, validation_stats=levels)
-
         metrics = {"train/step": self.steps}
+        all_levels = event.probes and self.cfg.train.get("probe_all_levels", False)
+        lower = {} if all_levels else None
+        if self.steps == 0:
+            # The initial model is a reference only. Never export test rows or rank it.
+            arrays = encode_embeddings(model, self.cfg, self.encode, self.device, check=check,
+                                       predictor=predictor, lower_scores=lower)
+            self.untrained = untrained_scores(arrays, full_grid=all_levels)
+            if all_levels:
+                self.untrained.update(_level_metrics(lower, self.untrained, len(self.cfg.model.levels)))
+            print(f"Untrained baseline  linear MSE {self.untrained['linear_mse']:.4f}  "
+                  f"kNN MSE {self.untrained['knn_mse']:.4f}")
+        else:
+            path = directory / "embeddings.npz" if event.probes else None
+            levels = {} if event.probes else None
+            write_embeddings(model, self.cfg, self.encode, self.device, path, check=check,
+                             predictor=predictor, validation_stats=levels, lower_scores=lower)
         if check is not None:
             scalars, arrays = check.finish()
             self.artifacts.save_collapse(self.steps, arrays)
             metrics.update(scalars)
         if event.probes:
-            result = ProbeResult(validation_scores(path), levels)
+            metrics.update({f"untrained/{key}": value for key, value in self.untrained.items()})
+        if event.probes and self.steps > 0:
+            if all_levels:
+                top = validation_scores(path, full_grid=True)
+                fields = _level_metrics(lower, top, len(self.cfg.model.levels))
+                metrics.update({f"val/{key}": value for key, value in fields.items()})
+                # Keep the selection and final-test interface limited to the original eight scores.
+                scores = {key: top[key] for key in (
+                    "linear_mse", "linear_mse_alpha", "linear_mse_zeta", "linear_lambda",
+                    "knn_mse", "knn_mse_alpha", "knn_mse_zeta", "knn_k",
+                )}
+            else:
+                scores = validation_scores(path)
+            result = ProbeResult(scores, levels)
             self._consider_checkpoint(snapshot, directory, result)
             metrics.update(result.metrics())
         return metrics

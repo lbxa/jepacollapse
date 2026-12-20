@@ -96,7 +96,7 @@ class PairedAuditTests(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.ids, self.labels, _ = validation_windows()
 
-    def example(self, name, *, collapsed=False, wrong_ids=False, wrong_order=False):
+    def example(self, name, *, collapsed=False, wrong_ids=False, wrong_order=False, baseline=False):
         folder = self.root / name
         probes = folder / "probes" / name
         probes.mkdir(parents=True)
@@ -125,6 +125,10 @@ class PairedAuditTests(unittest.TestCase):
                 level = dict(stats, rms_std=stats["rms_std"] * scale, zero_spread=int(not scale))
                 event = {f"collapse/level_1_{key}": value for key, value in level.items()}
                 event["train/step"] = step
+                if baseline and step in (0, 2188):
+                    event.update({"untrained/linear_mse": .4, "untrained/linear_mse_alpha": .3,
+                                  "untrained/linear_mse_zeta": .5, "untrained/knn_mse": 1.,
+                                  "untrained/knn_mse_alpha": .9, "untrained/knn_mse_zeta": 1.1})
                 if step == 2188:
                     event.update({"val/linear_mse": 0.6, "val/linear_mse_alpha": 0.4, "val/linear_mse_zeta": 0.8,
                                   "val/knn_mse": 1.2, "val/knn_mse_alpha": 1., "val/knn_mse_zeta": 1.4,
@@ -161,3 +165,9 @@ class PairedAuditTests(unittest.TestCase):
             audit([control, self.example("reshuffled", wrong_order=True)])
         with self.assertRaisesRegex(ValueError, "duplicate"):
             audit([control, control])
+
+    def test_initial_scores_are_separate_from_final_selection(self):
+        rows = audit([self.example("control", baseline=True)])
+        self.assertAlmostEqual(rows[0]["mean_mse"], .7)
+        self.assertIsNone(rows[1]["mean_mse"])
+        self.assertAlmostEqual(rows[-1]["mean_mse"], .9)

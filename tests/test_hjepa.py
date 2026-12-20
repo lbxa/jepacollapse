@@ -12,6 +12,7 @@ from ruamel.yaml import YAML
 import torch
 
 from eval.score import MAX_DIM
+from eval.tracking import config_snapshot
 from physics_hjepa.export_embeddings import encode
 from physics_hjepa.hjepa import HierarchicalJEPA
 from physics_hjepa.run_config import load_run
@@ -62,13 +63,41 @@ class HierarchyTests(unittest.TestCase):
         self.assertFalse(first.checkpoint_encoder)
         self.assertEqual(first.encoder_batch_size, 8)
 
+    def test_latent_convolution_combines_windows_at_the_configured_stride(self):
+        cfg = _config(window=4, stride=2)
+        cfg.dataset.num_frames = 10
+        cfg.model.levels[1].encoder = "latent_conv"
+        cfg.model.levels[1].channels = 8
+        upper = HierarchicalJEPA(cfg).levels[1]
+        states = torch.randn(2, 10, 16, 4, 4)
+        self.assertEqual(upper.encode(states).shape, (2, 4, 8, 4, 4))
+
+    def test_unknown_encoder_is_a_configuration_error(self):
+        cfg = _config()
+        cfg.model.levels[1].encoder = "latent_typo"
+        with self.assertRaisesRegex(ValueError, "Unknown H-JEPA encoder 'latent_typo'"):
+            HierarchicalJEPA(cfg)
+
+    def test_unknown_prediction_mode_is_a_configuration_error(self):
+        with self.assertRaisesRegex(ValueError, "Set model.prediction_mode"):
+            HierarchicalJEPA(_config(mode="teacher_typo"))
+
+    def test_selected_cnn_windows_keep_their_original_positions(self):
+        upper = HierarchicalJEPA(_config(window=3, stride=2)).levels[1]
+        states = torch.randn(2, 9, 16, 2, 3)
+        selected = upper.encode(states, keep=[1, 3])
+        dense = upper.encode(states)
+        torch.testing.assert_close(selected[:, [1, 3]], dense[:, [1, 3]])
+        self.assertEqual(selected[:, [0, 2]].count_nonzero().item(), 0)
+
     def test_standalone_files_can_be_copied_and_renamed(self):
         configs = Path(__file__).resolve().parents[1] / "configs"
         single = Path(self.enterContext(TemporaryDirectory())) / "run.yaml"
         files = [*configs.glob("e001/*/*.yaml"), *configs.glob("e003/*.yaml"),
-                 *configs.glob("e004_e005/*.yaml"), configs / "train_activematter_hjepa.yaml",
+                 *configs.glob("e004_e005/*.yaml"), *configs.glob("e010/*.yaml"),
+                 configs / "train_activematter_hjepa.yaml",
                  configs / "hjepa_smoke.yaml"]
-        self.assertEqual(len(files), 34)
+        self.assertEqual(len(files), 52)
         outputs = set()
         for path in files:
             with self.subTest(path=path):
@@ -79,7 +108,8 @@ class HierarchyTests(unittest.TestCase):
                 self.assertNotIn("${", single.read_text())
                 if "experiment_ids" in raw:
                     cfg = load_run(single)
-                    self.assertEqual(cfg.model_dump(mode="json"), raw)
+                    self.assertEqual(config_snapshot(cfg), raw)
+                    self.assertEqual(cfg.train.probe_all_levels, raw["train"].get("probe_all_levels", False))
                     output = f"seed{cfg.train.seed}/{cfg.experiment}"
                 else:
                     cfg = compose(str(single))
@@ -299,7 +329,7 @@ class HierarchyTests(unittest.TestCase):
         video = torch.randn(2, 2, 9, 16, 16)
         with patch("torch.randint", return_value=torch.tensor(5)) as draw:
             pred, _ = model(video)
-        draw.assert_called_once_with(6, ())
+        draw.assert_called_once_with(6, (), generator=None)
         lower, upper = model.encode(video)
         expected, _ = model.levels[1].forecast(upper)
         torch.testing.assert_close(pred, expected)

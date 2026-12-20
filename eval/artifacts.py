@@ -1,4 +1,4 @@
-"""Persistence for Active Matter evaluations and selected checkpoints."""
+"""Persistence for Active Matter evaluations and their checkpoints."""
 
 from contextlib import contextmanager
 import csv
@@ -86,13 +86,14 @@ class CheckpointFormat:
 class RunArtifacts:
     """Write local results first and mirror them to the configured services."""
 
-    def __init__(self, cfg, run_id, run, checkpoint_format):
+    def __init__(self, cfg, run_id, run, checkpoint_format, *, pending_steps=()):
         self.cfg = cfg
         self.run_id = run_id
         self.run = run
         self.output = Path(cfg.out_path) / "probes" / run_id
         self.checkpoint = checkpoint_format
         self.selected_files = {"val/embeddings_uri": "embeddings.npz", **self.checkpoint.files}
+        self.pending_steps = set(pending_steps)
 
     @contextmanager
     def stage(self):
@@ -108,6 +109,8 @@ class RunArtifacts:
         snapshot.mkdir(parents=True, exist_ok=True)
         for name in self.checkpoint.files.values():
             (directory / name).replace(snapshot / name)
+        # Save the weights remotely before scoring can reject or interrupt the pass.
+        self._publish_step(step)
         return snapshot
 
     def save_best(self, step, snapshot, directory):
@@ -132,10 +135,21 @@ class RunArtifacts:
             self.run.log_artifact(artifact)
 
     def log_evaluation(self, metrics, *, final_only):
-        # A restart may replay the final evaluation before the TSV row was committed.
-        mode = "w" if final_only and self.cfg.train.get("restart_every") else "a"
-        with (self.output / "evaluations.jsonl").open(mode) as history:
-            history.write(json.dumps(metrics, allow_nan=False) + "\n")
+        path = self.output / "evaluations.jsonl"
+        line = json.dumps(metrics, allow_nan=False) + "\n"
+        if final_only and self.cfg.train.get("restart_every") and path.exists() and metrics["train/step"]:
+            # A retry can replay the final pass. Preserve the original baseline once.
+            with path.open() as history:
+                first = history.readline()
+            temp = path.with_suffix(".tmp")
+            with temp.open("w") as history:
+                if first and json.loads(first)["train/step"] == 0:
+                    history.write(first)
+                history.write(line)
+            temp.replace(path)
+        else:
+            with path.open("a" if metrics["train/step"] else "w") as history:
+                history.write(line)
         if self.run is not None:
             self.run.log(metrics)
 
@@ -147,23 +161,33 @@ class RunArtifacts:
             self.run.summary.update({f"compute/{key}": value for key, value in totals.items()})
             self.run.summary["results"] = row
         print(f"Results for {self.run_id} written to {path}")
-        if row["status"] == "completed":
-            self._publish_selected()
+        for step in sorted(self.pending_steps):
+            self._publish_step(step)
+        if row["status"] == "completed" and (bucket := upload_bucket(self.cfg)):
+            uri = self._upload(bucket, self.output, self.selected_files.values())
+            if uri and self.run is not None:
+                self.run.summary.update({key: f"{uri}/{name}" for key, name in self.selected_files.items()})
 
-    def _publish_selected(self):
+    def _publish_step(self, step):
         bucket = upload_bucket(self.cfg)
         if not bucket:
             return
-        files = self.selected_files
-        uploads = [(self.output / name, f"{self.run_id}/{name}") for name in files.values()]
+        directory = self.output / "checkpoints" / str(step)
+        if self._upload(bucket, directory, self.checkpoint.files.values()):
+            self.pending_steps.discard(step)
+        else:
+            self.pending_steps.add(step)
+
+    def _upload(self, bucket, directory, names):
+        prefix = (Path(self.run_id) / directory.relative_to(self.output)).as_posix()
+        uploads = [(directory / name, f"{prefix}/{name}") for name in names]
         try:
             batch_bucket_files(bucket, add=uploads, token=os.environ["HF_TOKEN"])
         except Exception as exc:
-            # A transfer failure must not invalidate a completed local evaluation.
-            warnings.warn(f"Checkpoint and embedding upload to {bucket} failed ({type(exc).__name__}). "
-                          f"Local files retained at {self.output}.")
+            # Keep the evaluation usable and avoid printing credentials from SDK errors.
+            warnings.warn(f"Upload to {bucket}/{prefix} failed ({type(exc).__name__}). "
+                          f"Local files retained at {directory}.")
             return
-        uri = f"hf://buckets/{bucket}/{self.run_id}"
-        print(f"Uploaded {', '.join(files.values())} to {uri}/")
-        if self.run is not None:
-            self.run.summary.update({key: f"{uri}/{name}" for key, name in files.items()})
+        uri = f"hf://buckets/{bucket}/{prefix}"
+        print(f"Uploaded {', '.join(names)} to {uri}/")
+        return uri

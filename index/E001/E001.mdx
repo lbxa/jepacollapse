@@ -18,7 +18,7 @@ relations:
     reason: The 11/6 model had more spread and lower rank than 11/3 at both levels.
   - type: replicated_by
     experiment: E005
-    reason: The proposed repeat tests whether the kNN gain at context 3 outweighs the linear loss across seeds.
+    reason: On both fresh seeds the kNN gain at context 3 outweighed the linear loss.
 ---
 
 # E001 · Active Matter H-JEPA architecture screen
@@ -44,7 +44,7 @@ probes would count against it.
 
 ## Experimental Design
 
-- **Baseline** — L1 window/stride/context 2/2/3 and L2 1/2/3.
+- **Architecture control** — L1 window/stride/context 2/2/3 and L2 1/2/3.
 - **Comparisons** — Remove L2, vary L1 context from 3 to 11, vary L2 context
   among 2, 3, 5 and 6, double L2 stride to 4, or widen L1 to 6 at L2 stride 4.
 - **Controls** — Active Matter, seed 0, teacher forcing, VICReg, two epochs,
@@ -104,33 +104,71 @@ the same names. See [Evidence](#evidence) for the original training revision.
 
 ## Observations
 
-![Linear versus kNN validation MSE for ten models and the changes for eight matched comparisons. Single 3 had the lowest linear error. The 3/3 model had the lowest kNN error.](./probes.png)
+### Untrained baseline
+
+**Both single-level models beat their starting linear MSE. All eight
+two-level models finished worse.** Six of ten models improved kNN
+recovery and five improved the mean of the two probes.
+
+![At seed 0, the two single-level runs lie left of zero for both probes. Of the eight two-level runs, 3/3 had the largest drop in kNN MSE.](./untrained.png)
+
+Each point shows the change in validation MSE from initialization to
+update 2,188 for one model. Points left of zero indicate better recovery.
+For 3/3, the drop in kNN MSE (−0.3434) outweighed the rise in linear
+MSE (+0.0520). [PDF](./untrained.pdf) · [All scores and differences](./untrained.tsv)
+
+The original runs retained only their final weights. On Burst A100s,
+we reconstructed each initialization from its configuration and seed 0,
+then fit the same validation probes on the same windows. We could not
+check the reconstruction against the original step-zero weights.
+[A100 evidence and figure code](../E004/E004.mdx#reproduce-the-untrained-baselines)
+
+| Model | Linear MSE, untrained → trained | kNN MSE, untrained → trained | Δ mean MSE |
+| --- | ---: | ---: | ---: |
+| Single 3 | 0.5308 → 0.4587 | 1.3287 → 1.2798 | −0.0606 |
+| Single 11 | 0.5308 → 0.5187 | 1.3287 → 1.3133 | −0.0138 |
+| 3/2 | 0.4682 → 0.6832 | 1.3709 → 1.4506 | +0.1473 |
+| 3/3 | 0.4682 → 0.5202 | 1.3709 → 1.0276 | −0.1457 |
+| 3/5 | 0.4682 → 0.8930 | 1.3709 → 1.3830 | +0.2184 |
+| 3/6 | 0.4682 → 0.5393 | 1.3709 → 1.2179 | −0.0410 |
+| 11/3 | 0.4030 → 0.5554 | 1.5264 → 1.3283 | −0.0229 |
+| 11/6 | 0.4030 → 0.5800 | 1.5264 → 1.4087 | +0.0296 |
+| Stride 4 | 0.4682 → 0.5020 | 1.3709 → 1.4502 | +0.0566 |
+| Stride 4, window 6 | 0.5175 → 0.5591 | 1.3310 → 1.3600 | +0.0353 |
+
+![Both single-level models improved linear recovery. All eight two-level models lost linear accuracy relative to their reconstructed starts.](./probes.png)
 
 **Figure 1. The two probes favored different models.** [PDF](./probes.pdf)
 
-**A** shows validation MSE averaged over standardized α and ζ. Labels give
+The top row shows validation MSE averaged over standardized α and ζ.
+Open circles mark the reconstructed untrained baseline and blue squares
+mark update 2,188. Labels give
 L1/L2 context in states. Both stride variants use 3/3. At seed 0, adding
-L2 to Single 3 (open circle) reduced kNN MSE by 19.7% and increased linear
-MSE by 13.4%. The 3/3 model (diamond) had the lowest mean MSE of the ten
+L2 to Single 3 reduced trained kNN MSE by 19.7% and increased linear
+MSE by 13.4%. The 3/3 model had the lowest mean MSE of the ten
 runs, 0.774 versus 0.869 for Single 3.
 
-**B** shows changes in MSE. Negative values indicate improvement. Every
-context change from 3/3 raised both errors. The window comparison holds
+The bottom row shows the difference between architectures, evaluated
+once at initialization and once at update 2,188. Negative values favor
+the second setting. Every context change from trained 3/3 raised both
+errors. The window comparison holds
 L2 stride at 4. Widening the L1 window also reduced the feature count
 from 1,024 to 768.
 
-![Final embedding spread versus effective covariance rank, followed by predictor MSE divided by copy MSE for each level. The 3/5 model had the most spread and the lowest rank. All 18 error ratios exceeded one.](./collapse.png)
+![Rank, spread and forecast-to-copy error ratios at initialization and update 2,188. All 18 trained error ratios exceeded one.](./collapse.png)
 
 **Figure 2. Copying the previous state beat the predictor at every level.**
 [PDF](./collapse.pdf)
 
-**A** shows each model's final embedding across 1,200 validation windows
+The first two panels show each model's top embedding across 1,200 validation windows
 at seed 0. The 3/5 model had 6.6 times the RMS spread of 3/3 and 58% lower
 effective covariance rank. All ten models passed the automatic collapse check.
 The [3D PCA views](#3d-pca-and-collapse) show how variation was distributed
 within L1 and in the embeddings used by the probes.
 
-**B** compares both predictions against the same next state. Across 18
+The last two panels compare both predictions against the same next state.
+Spread and error ratios use log scales. Single-level models have no L2.
+Across 18
 measurements, the learned predictor's MSE was about 1,800 to 139,000 times
 the error from copying. At L2 in 3/3, the predictor scored 1.46 × 10⁻³
 and copying scored 2.47 × 10⁻⁸. The small changes between successive
@@ -149,7 +187,8 @@ changes the time interval.
 **Figure 3. Adding L2 lowered mean probe error only at L1 context 3.**
 [Combined PDF](./stride_depth.pdf) · [Stride](./stride.pdf) · [Depth](./depth.pdf)
 
-Bars show percentage changes from the first setting in each panel at seed 0.
+Each pair shows the percentage change from the first architecture to
+the second at initialization (gray) and after training (blue).
 Lower MSE means better recovery. Rank and RMS spread describe the final
 embedding, L1 for one level and L2 for two levels.
 
@@ -169,8 +208,9 @@ Each panel shows the same 1,200 validation windows at seed 0, update 2,188.
 Open circles mark the means of 24 trajectories. We fit principal component
 analysis (PCA) separately on the training embeddings of each model and
 level. The panels share a scale, but their axes can rotate or flip.
-Percentages give the share of validation variance captured by the three
-plotted components.
+Arrows compare the share of validation variance captured by the first
+three components at the reconstructed start and after training. We fit
+the axes separately at each step.
 
 ![Final embeddings for six models. In the bottom row, the cloud narrows from Single 11 to 11/3 and widens from 11/3 to 11/6.](./e001_pca.png)
 
@@ -234,9 +274,10 @@ variation before scaling. Keep the test split reserved for final selection.
 
 ## Related Experiments
 
-- [E004](../E004/E004.mdx) will track spread and rank at both levels
-  throughout training. [E005](../E005/E005.mdx) will repeat the depth
-  comparison at context 3 across three seeds.
+- [E004](../E004/E004.mdx) found that 11/6 retained more spread than
+  11/3 but lost effective rank and increased both probe errors.
+  [E005](../E005/E005.mdx) reproduced the mean error advantage of
+  adding L2 at context 3 on both fresh seeds.
 - [E002](../E002/E002.mdx) and [E003](../E003/E003.mdx) investigate the
   training time of the 11/6 configuration.
 
@@ -247,14 +288,16 @@ variation before scaling. Keep the test split reserved for final selection.
 From the repository root, run [plot.py](./plot.py) for Figures 1–3 and
 [pca.py](../E004/pca.py) for Figures 4–5. Both use local TSVs and write
 vector PDFs with embedded fonts and 600 dpi PNGs beside this entry.
-All five figures are 180 mm wide. The separate stride and depth exports
+All figures are 180 mm wide. The separate stride and depth exports
 use the same scale as Figure 3. No training data or W&B access is needed.
 
 ```bash
 uv run --locked --isolated --only-group pca python index/E001/plot.py
 uv run --locked --isolated --only-group pca python index/E004/pca.py --output-dir index/E001
+uv run --locked --isolated --only-group pca python -m index.E005.overview
 ```
 
+The third command rebuilds the untrained baseline charts for E001–E005.
 Append `--explore final` or `--explore l1` to the second command to rotate
 the six panels together. The [archive instructions](../E004/E004.mdx#inspect-the-e001-projections)
 describe how to recover the coordinates from the original runs.

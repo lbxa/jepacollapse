@@ -28,7 +28,7 @@ case "$mode" in
         fi
         config=configs/hjepa_smoke.yaml ;;
     # Job 77881 took up to 37.5 min training + 6.7 min evaluating on A100.
-    # Allow 50% slowdown plus startup, counting evaluation once even at full density.
+    # Allow for a second full pass at initialization (6.5 min in array 82998).
     rapid) directory=configs/e001/rapid; minutes=75 ;;
     # Keep the original mode for existing job directories and W&B IDs.
     standard|screen) directory=configs/e001/standard; minutes=480 ;;
@@ -201,8 +201,10 @@ for label in "$@"; do
         "out_path=$output" "+run_id=$WANDB_RUN_ID" "${extra[@]}"
     if [[ "$mode" == smoke ]]; then
         probes=("$output"/probes/*/embeddings.npz)
-        diagnostics=("$output"/probes/*/collapse_*.npz)
-        if [[ ! -s "$output/model.pt" || ! -s "$results" || ${#probes[@]} != 1 || ${#diagnostics[@]} != 1 ]]; then
+        initial=("$output"/probes/*/collapse_0.npz)
+        diagnostics=("$output"/probes/*/collapse_[1-9]*.npz)
+        if [[ ! -s "$output/model.pt" || ! -s "$results" || ${#probes[@]} != 1 ||
+              ${#initial[@]} != 1 || ${#diagnostics[@]} != 1 ]]; then
             echo "Smoke check failed. Inspect the checkpoint, eligibility and diagnostics under $output." >&2
             exit 1
         fi

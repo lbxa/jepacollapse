@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from eval.harness import EvaluationSchedule, _append_result
 from physics_hjepa.run import main as run_file
+from physics_hjepa.run_config import load_run
 from physics_jepa.utils.hydra import compose
 
 
@@ -22,6 +23,8 @@ E003 = "scripts/active_matter/run_hjepa_e003.sh"
 E003_BATCH = "scripts/active_matter/hjepa_e003.slurm"
 PAIRED = "scripts/active_matter/run_hjepa_e004_e005.sh"
 PAIRED_BATCH = "scripts/active_matter/hjepa_e004_e005.slurm"
+E010 = "scripts/active_matter/run_hjepa_e010.sh"
+E010_BATCH = "scripts/active_matter/hjepa_e010.slurm"
 
 
 class BurstLauncherTests(unittest.TestCase):
@@ -88,8 +91,9 @@ class BurstLauncherTests(unittest.TestCase):
         out = job / label
         probes = out / "probes/one"
         probes.mkdir(parents=True)
-        # The fake trainer only echoes its command. Stand in for the four nonempty files.
-        for path in (out / "model.pt", job / "results.tsv", probes / "embeddings.npz", probes / "collapse_1.npz"):
+        # The fake trainer only echoes its command. Supply initial and trained diagnostics.
+        for path in (out / "model.pt", job / "results.tsv", probes / "embeddings.npz",
+                     probes / "collapse_0.npz", probes / "collapse_1.npz"):
             path.symlink_to(ROOT / "configs/hjepa_smoke.yaml")
         log = self.launch(script="scripts/active_matter/hjepa_smoke.slurm")
         self.assertIn("configs/hjepa_smoke.yaml ", log)
@@ -130,22 +134,71 @@ class BurstLauncherTests(unittest.TestCase):
         self.launch("screen", "l1-w2s2c3", "l1-w2s2c11", script=BATCH, success=False)
         self.launch("screen", "l1-w2s2c3", script=BATCH, SLURM_ARRAY_TASK_ID="1", success=False)
 
-    def paired_checkout(self):
+    def paired_checkout(self, study="e004_e005"):
         # Run the real preflight with private config copies. Keep git and sbatch on the test PATH.
         folder = self.root / "submission"
-        runs = folder / "configs/e004_e005"
-        shutil.copytree(ROOT / "configs/e004_e005", runs)
+        runs = folder / "configs" / study
+        shutil.copytree(ROOT / "configs" / study, runs)
         (folder / ".venv").symlink_to(ROOT / ".venv")
         return runs
 
-    def preflight(self, *args, status=0, **env):
+    def preflight(self, *args, script=PAIRED, status=0, **env):
         settings = self.env | dict(PYTHONPATH=str(ROOT), HF_TOKEN="test", HF_BUCKET="tests/offline",
                                    WANDB_API_KEY="test") | env
         self.assertEqual(shutil.which("sbatch", path=settings["PATH"]), str(self.root / ".venv/bin/sbatch"))
-        proc = subprocess.run(["bash", str(ROOT / PAIRED), *args], cwd=self.root / "submission",
+        proc = subprocess.run(["bash", str(ROOT / script), *args], cwd=self.root / "submission",
                               env=settings, capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, status, proc.stderr or proc.stdout)
         return proc
+
+    def test_e010_independent_array_and_level_probe_schedule(self):
+        runs = self.paired_checkout("e010")
+        contexts = [(3,), (3, 3), (3, 6), (11,), (11, 3), (11, 6)]
+        plan = self.preflight("--plan", script=E010).stdout.splitlines()[1:]
+        self.assertEqual(len(plan), 18)
+        for task, row in enumerate(plan):
+            self.assertTrue(row.startswith(f"configs/e010/{task}-"))
+            self.assertEqual(row.split("\t")[-3:], ["probes", "547", "True"])
+        indices = ",".join(map(str, range(18)))
+        submission = self.preflight("--test-only", script=E010, SBATCH_DEPENDENCY="afterok:123").stdout
+        self.assertIn(f"--array={indices} {E010_BATCH} HEAD", submission)
+        self.assertNotIn("--dependency", submission)
+        self.assertIn("--array=17,1", self.preflight("--submit", "17", "1", script=E010).stdout)
+        self.assertEqual(len(list(runs.glob("*.yaml"))), 18)
+        for task in range(18):
+            with self.subTest(task=task):
+                file, = runs.glob(f"{task}-*.yaml")
+                cfg = load_run(file)
+                self.assertEqual(cfg.experiment_ids, ("E010",))
+                self.assertEqual(cfg.train.seed, 3 + task // 6)
+                self.assertEqual(tuple(level.context for level in cfg.model.levels), contexts[task % 6])
+                reference, = (ROOT / "configs/e004_e005").glob(f"{task % 6}-*.yaml")
+                control = load_run(reference)
+                self.assertEqual((cfg.experiment, cfg.dataset, cfg.model),
+                                 (control.experiment, control.dataset, control.model))
+                self.assertEqual(cfg.train, control.train.model_copy(update={
+                    "seed": cfg.train.seed, "probe_all_levels": True, "probe_every": 547, "collapse_every": "probes",
+                }))
+                schedule = EvaluationSchedule(cfg.train.probe_every, cfg.train.collapse_every)
+                passes = [s for s in range(2189) if (event := schedule.at_step(s, 2188))
+                          and event.probes and event.diagnostics]
+                self.assertEqual(passes, [0, 547, 1094, 1641, 2188])
+                log = self.launch("HEAD", script=E010_BATCH, SLURM_ARRAY_JOB_ID="42", SLURM_ARRAY_TASK_ID=str(task))
+                self.assertIn(f"physics_hjepa.run configs/e010/{file.name} "
+                              f"--root {self.root}/jepacollapse/E010/42 --group hjepa-e010-42", log)
+        self.launch("--submit", "18", script=E010, success=False)
+
+    def test_e011_submits_independent_tasks_and_preserves_sparse_indices(self):
+        self.paired_checkout("e011")
+        launcher = "scripts/active_matter/run_hjepa_e011.sh"
+        batch = "scripts/active_matter/hjepa_e011.slurm"
+        submission = self.preflight("--test-only", script=launcher, SBATCH_DEPENDENCY="afterok:123").stdout
+        self.assertIn(f"--array={','.join(map(str, range(18)))} {batch} HEAD", submission)
+        self.assertNotIn("--dependency", submission)
+        self.assertIn("--array=17,2", self.preflight("--submit", "17", "2", script=launcher).stdout)
+        log = self.launch("HEAD", script=batch, SLURM_ARRAY_JOB_ID="42", SLURM_ARRAY_TASK_ID="17")
+        self.assertIn("physics_hjepa.run configs/e011/17-regularization-seed8.yaml "
+                      f"--root {self.root}/jepacollapse/E011/42 --group hjepa-e011-42", log)
 
     def test_e004_e005_submission_and_sparse_retry(self):
         runs = self.paired_checkout()
@@ -274,7 +327,7 @@ class BurstLauncherTests(unittest.TestCase):
                 schedule = EvaluationSchedule(cfg.train.probe_every, cfg.train.collapse_every)
                 passes = [(s, event.probes) for s in range(2189)
                           if (event := schedule.at_step(s, 2188)) and event.diagnostics]
-                self.assertEqual(passes, [(0, False), (547, False), (1094, False),
+                self.assertEqual(passes, [(0, True), (547, False), (1094, False),
                                           (1641, False), (2188, True)])
 
     def test_e004_e005_requeue_preserves_run_identity(self):

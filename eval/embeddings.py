@@ -7,6 +7,9 @@ from pathlib import Path
 
 import h5py
 import numpy as np
+from sklearn.linear_model import Ridge
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.preprocessing import StandardScaler
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
@@ -44,35 +47,51 @@ def check_embedding_dim(dim):
                          "Adjust the encoder's final grid before training.")
 
 
-@torch.inference_mode()
 def write_embeddings(model, cfg, encode_batches, device, output, *, check=None, predictor=None,
-                     report_collapse=False, validation_stats=None):
+                     report_collapse=False, validation_stats=None, lower_scores=None):
     """Share train/validation encoding when probes and diagnostics coincide."""
-    data = cfg.dataset
-    if data.name != "active_matter":
-        raise ValueError("The supplied probes require an active_matter checkpoint.")
     if output is not None:
         output = Path(output)
         if output.suffix != ".npz":
             raise ValueError("The embeddings output must end in .npz")
+    arrays = encode_embeddings(model, cfg, encode_batches, device, check=check, predictor=predictor,
+                               report_collapse=report_collapse, validation_stats=validation_stats,
+                               include_test=output is not None, lower_scores=lower_scores)
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(output, **arrays)
+    return output
+
+
+@torch.inference_mode()
+def encode_embeddings(model, cfg, encode_batches, device, *, check=None, predictor=None,
+                      report_collapse=False, validation_stats=None, include_test=False, lower_scores=None):
+    """Keep train and validation arrays in memory. Only submission archives need test rows."""
+    data = cfg.dataset
+    if data.name != "active_matter":
+        raise ValueError("The supplied probes require an active_matter checkpoint.")
     model.requires_grad_(False).eval().to(device)
     hierarchy = cfg.model.get("levels")
     probe_level = len(hierarchy) if hierarchy else 1
-    labels = score.reference(_data_dir(), data.num_frames, cache={}) if output is not None else None
+    labels = score.reference(_data_dir(), data.num_frames, cache={}) if include_test else None
     arrays = {"num_frames": data.num_frames}
-    splits = score.SPLITS if output is not None else ("train", "val")
+    lower_train = {}
+    splits = score.SPLITS if include_test else ("train", "val")
     for split in splits:
         # Cover every window in index order, without training noise or subsampling.
         dataset = get_dataset(data.name, data.num_frames, split=split, resolution=data.resolution, offset=1)
         ids = [f"{file}:{obj}:{start}" for file, obj, start in dataset.index]
-        if labels is not None:
+        arrays[f"ids_{split}"] = np.asarray(ids)
+        if labels is None:
+            arrays[f"y_{split}"] = _validation_labels(dataset)
+        else:
             score.check_ids(split, ids, labels[split])
-            arrays[f"ids_{split}"] = np.asarray(ids)
             arrays[f"y_{split}"] = np.asarray([labels[split][key] for key in ids])
         diagnostics = check is not None and split in ("train", "val")
+        probe_lower = lower_scores is not None and split != "test"
         measure_spread = split == "val" and (report_collapse or validation_stats is not None)
         if diagnostics and split == "val":
-            check.windows(dataset.index, arrays["y_val"] if labels is not None else _validation_labels(dataset))
+            check.windows(dataset.index, arrays["y_val"])
 
         features = defaultdict(list)
         forecasts = diagnostics and split == "val"
@@ -80,10 +99,10 @@ def write_embeddings(model, cfg, encode_batches, device, output, *, check=None, 
         with tqdm(total=len(dataset), desc=split, unit="window") as progress:
             for batch in batches:
                 for level, (states, forecast) in enumerate(batch, 1):
-                    if level == probe_level or diagnostics or measure_spread:
+                    if level == probe_level or probe_lower or diagnostics or measure_spread:
                         # H-JEPA already learns a compact T,C,H,W grid. Keep every coordinate.
                         vector = states.flatten(1) if hierarchy else states.mean(dim=(1, 3, 4))
-                        if level == probe_level:
+                        if level == probe_level or probe_lower:
                             check_embedding_dim(vector.size(1))
                         features[level].append(vector.cpu().numpy())
                     if forecasts:
@@ -92,12 +111,19 @@ def write_embeddings(model, cfg, encode_batches, device, output, *, check=None, 
 
         for level, rows in features.items():
             matrix = np.concatenate(rows)
-            if level == probe_level:
+            if level == probe_level or probe_lower:
                 if matrix.ndim != 2 or len(matrix) != len(ids):
                     raise ValueError(f"Expected one feature vector per {split} window, got {matrix.shape}")
                 if not np.isfinite(matrix).all():
                     raise ValueError(f"X_{split} contains NaN or inf")
+            if level == probe_level:
                 arrays[f"X_{split}"] = matrix
+            elif probe_lower:
+                if split == "train":
+                    lower_train[level] = matrix
+                else:
+                    lower_scores[level] = frozen_scores(lower_train.pop(level), matrix,
+                                                        arrays["y_train"], arrays["y_val"])
             if diagnostics:
                 stats = check.embeddings(level, split, matrix)
             if measure_spread:
@@ -108,10 +134,47 @@ def write_embeddings(model, cfg, encode_batches, device, output, *, check=None, 
                 if report_collapse:
                     print(f"Validation level {level}", stats)
 
-    if output is not None:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(output, **arrays)
-    return output
+    return arrays
+
+
+def untrained_scores(arrays, *, full_grid=False):
+    """Fit the probes at initialization without reading test data."""
+    return frozen_scores(arrays["X_train"], arrays["X_val"], arrays["y_train"], arrays["y_val"],
+                         full_grid=full_grid)
+
+
+def frozen_scores(x_train, x_val, y_train, y_val, *, full_grid=True):
+    """Tune each frozen readout independently and retain matched-k errors for both targets."""
+    def standardize(train, val):
+        train = np.asarray(train, dtype=np.float64)
+        val = np.asarray(val, dtype=np.float64)
+        scaler = StandardScaler().fit(train)
+        return {"train": scaler.transform(train), "val": scaler.transform(val)}
+
+    x, y = standardize(x_train, x_val), standardize(y_train, y_val)
+    penalty, linear = score.probe(lambda p: Ridge(alpha=p), score.PENALTIES, x, y, "val")
+    errors = {k: score.mse(KNeighborsRegressor(n_neighbors=k).fit(x["train"], y["train"]), x["val"], y["val"])
+              for k in score.NEIGHBOURS}
+    k = min(errors, key=lambda n: errors[n].mean())
+    knn = errors[k]
+    scores = {
+        "linear_mse": float(linear.mean()), "linear_lambda": penalty,
+        "linear_mse_alpha": float(linear[0]), "linear_mse_zeta": float(linear[1]),
+        "knn_mse": float(knn.mean()), "knn_k": k,
+        "knn_mse_alpha": float(knn[0]), "knn_mse_zeta": float(knn[1]),
+        "mean_mse": float((linear.mean() + knn.mean()) / 2),
+        **{f"knn_mse_k{n}": float(e.mean()) for n, e in errors.items()},
+    }
+    if not full_grid:
+        return scores
+    constant = np.square(y["val"]).mean(axis=0)
+    return {
+        **scores,
+        "constant_mse": float(constant.mean()),
+        "constant_mse_alpha": float(constant[0]), "constant_mse_zeta": float(constant[1]),
+        **{f"knn_mse_k{n}_{target}": float(e[i]) for n, e in errors.items()
+           for i, target in enumerate(("alpha", "zeta"))},
+    }
 
 
 def probe_scores(path, split):
@@ -127,7 +190,11 @@ def probe_scores(path, split):
     }
 
 
-def validation_scores(path):
+def validation_scores(path, *, full_grid=False):
+    if full_grid:
+        # Verify the selected readout's archive with the official loader before scoring it.
+        x, y, _ = score.load(path, _data_dir())
+        return frozen_scores(x["train"], x["val"], y["train"], y["val"])
     return probe_scores(path, "val")[1]
 
 

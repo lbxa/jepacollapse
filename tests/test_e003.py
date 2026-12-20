@@ -65,6 +65,17 @@ class ScreenReportTests(unittest.TestCase):
             report_screens(self.root)
         return output.getvalue()
 
+    def test_training_time_excludes_both_baseline_and_final_evaluation(self):
+        folder = self.screen("baseline")
+        path = folder / "probes/original-baseline/evaluations.jsonl"
+        final = path.read_text()
+        with path.open("w") as stream:
+            print(json.dumps({"train/step": 0, "compute/eval_seconds": 30}), file=stream)
+            stream.write(final)
+        summary = screen_result(self.root, "baseline").summary
+        self.assertEqual(summary["training_s"], 90)
+        self.assertEqual(summary["eval_s"], 90)
+
     def test_faster_with_higher_validation_error_still_gets_a_comparison(self):
         self.screen("baseline", script="legacy")
         trial = self.screen("workers4", script="legacy", minutes=2, mse=.625, loss=.75)

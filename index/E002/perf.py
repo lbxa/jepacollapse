@@ -414,6 +414,8 @@ def plot_e002():
 
     with (HERE / "results.tsv").open(newline="", encoding="utf-8") as source:
         ledger = list(csv.DictReader(source, delimiter="\t"))
+    with (HERE / "untrained.tsv").open(newline="") as source:
+        control, = (row for row in csv.DictReader(source, delimiter="\t") if row["chunk"] == "8")
 
     def group(job, case, count):
         rows = [r for r in ledger if (r["job_id"], r["case"]) == (job, case)]
@@ -441,13 +443,17 @@ def plot_e002():
     ink, blue, gray = "#191E23", "#006BA6", "#525B61"
 
     def panels(first, second, shared=False):
-        fig = Figure(figsize=(180 / 25.4, 81 / 25.4))
+        fig = Figure(figsize=(180 / 25.4, 89 / 25.4))
         a, b = fig.subplots(1, 2, sharey=shared, width_ratios=(1.14, 1) if shared else (1, 1))
-        fig.subplots_adjust(left=.193 if shared else .14, right=.977, bottom=.18, top=.767,
+        fig.subplots_adjust(left=.193 if shared else .14, right=.977, bottom=.25, top=.78,
                             wspace=.16 if shared else .43)
         for x, letter, title in ((.018, "A", first), (.61 if shared else .516, "B", second)):
             fig.text(x, .935, letter, weight="bold", size=11, va="center")
             fig.text(x + .034, .935, title, weight="bold", size=9.5, va="center")
+        # Validation is a separate measurement, with no time or memory equivalent.
+        fig.text(.5, .045, f"Untrained baseline  ·  FP32 control, seed 0 (reconstructed)  ·  "
+                 f"Linear MSE {float(control['linear_mse']):.4f}  ·  kNN MSE {float(control['knn_mse']):.4f}",
+                 ha="center", va="center", color=gray, size=8)
         for ax in (a, b):
             ax.set_axisbelow(True)
             ax.tick_params(axis="y", length=0, pad=6)
@@ -487,7 +493,11 @@ def plot_e002():
 
     def export(fig, name, title):
         fig.savefig(HERE / f"{name}.pdf", metadata={"Title": title, "CreationDate": None})
-        fig.savefig(HERE / f"{name}.svg", metadata={"Title": title, "Date": None})
+        svg = StringIO()
+        fig.savefig(svg, format="svg", metadata={"Title": title, "Date": None})
+        # Matplotlib emits trailing spaces on multiline path coordinates.
+        with (HERE / f"{name}.svg").open("w", encoding="utf-8") as output:
+            output.writelines(line.rstrip() + "\n" for line in svg.getvalue().splitlines())
         fig.savefig(HERE / f"{name}.png", dpi=600, metadata={"Title": title})
 
     with mpl.rc_context({

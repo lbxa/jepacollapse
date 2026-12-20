@@ -41,15 +41,24 @@ class FrameLevel(Settings):
     compression: tuple[Count, Count]
 
 
-class LatentLevel(Settings):
-    encoder: Literal["latent_mlp"]
+class UpperLevel(Settings):
     window: StrictInt = Field(ge=1, le=1)
     stride: Count
     context: Count
+    dense_readout: StrictBool
+    stop_gradient: StrictBool = False
+    objective: Literal["full", "prediction", "regularization"] = "full"
+
+
+class LatentLevel(UpperLevel):
+    encoder: Literal["latent_mlp"]
     channels: Count
     hidden: Count
     input_norm: StrictBool
-    dense_readout: StrictBool
+
+
+class IdentityLevel(UpperLevel):
+    encoder: Literal["identity"]
 
 
 class Model(Settings):
@@ -58,7 +67,8 @@ class Model(Settings):
     prediction_mode: Literal["teacher_forced", "sliding"]
     checkpoint_encoder: StrictBool
     loss: Literal["vicreg"]
-    levels: tuple[FrameLevel] | tuple[FrameLevel, LatentLevel]
+    levels: tuple[FrameLevel] | tuple[FrameLevel, LatentLevel | IdentityLevel]
+    paired_sampling: StrictBool = False
 
     @model_validator(mode="after")
     def stages(self) -> Self:
@@ -85,6 +95,7 @@ class Training(Settings):
     std_coeff: Coefficient
     cov_coeff: Coefficient
     probe_every: Count | None
+    probe_all_levels: StrictBool = False
     collapse_every: Count | Literal["probes"] | None
     restart_every: Count | None
     trace: StrictBool

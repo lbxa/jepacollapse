@@ -127,6 +127,39 @@ a different shuffle or crop sequence. We cannot verify tensor equality
 at update 19 or separate a worker effect from run-to-run variation on
 different nodes. Both days used seed 0.
 
+### Untrained baseline
+
+**Every run improved kNN recovery and lost linear recovery.** Three
+of the six runs beat their starting mean MSE. Turning off activation
+checkpointing with four workers lowered mean MSE by 0.0478 from
+initialization. Its linear error still rose by 0.1821.
+
+![Across six 11/6 trials, linear MSE increased and kNN MSE decreased. Both serial runs and the four-worker run with checkpointing off improved their mean MSE.](./untrained.png)
+
+Each square shows validation MSE at update 2,188 minus the score at
+initialization. Left of zero means training helped. The Dec 15
+four-worker run finished just above zero on mean MSE (+0.0007).
+[PDF](./untrained.pdf) · [Paired measurements](./untrained.tsv)
+
+We [reconstructed seed 0 on Burst](../E004/E004.mdx#reproduce-the-untrained-baselines)
+because the original runs kept only the final checkpoint. The 11/6
+model starts with identical weights across both chunk sizes. We scored
+each chunk size separately. The initial linear MSEs differed by less
+than 0.00001. The trained linear gap between chunks 8 and 32 was 0.1921
+in the four-worker pair.
+
+| Run | Linear MSE, untrained → trained | kNN MSE, untrained → trained | Δ mean MSE |
+| --- | ---: | ---: | ---: |
+| Dec 15 · Serial | 0.4030 → 0.5427 | 1.5264 → 1.1608 | −0.1129 |
+| Dec 15 · Four workers | 0.4030 → 0.6070 | 1.5264 → 1.3238 | +0.0007 |
+| Dec 16 · Serial | 0.4030 → 0.5065 | 1.5264 → 1.2487 | −0.0871 |
+| Dec 16 · Four workers | 0.4030 → 0.5465 | 1.5264 → 1.4493 | +0.0332 |
+| Dec 16 · Chunk 32 | 0.4030 → 0.7386 | 1.5268 → 1.4065 | +0.1077 |
+| Dec 16 · Checkpointing off | 0.4030 → 0.5851 | 1.5264 → 1.2488 | −0.0478 |
+
+These retrospective evaluations are separate from the timing measurements.
+All six runs share one seed.
+
 ## Motivation
 
 [E002](../E002/E002.mdx) measured a drop from 7.12 to 2.28 seconds per
@@ -341,6 +374,13 @@ test whether the speedup and the split between linear and kNN error repeat
 across seeds with four workers and activation checkpointing on.
 
 ## Reproduction instructions
+
+To rebuild the untrained baseline charts for E001–E005 from the saved
+scores, run this command from the repository root.
+
+```bash
+uv run --locked --isolated --only-group pca python -m index.E005.overview
+```
 
 Use the [Burst setup](../../README.md#setup) and the
 [Slurm launcher](../../scripts/active_matter/run_hjepa_e003.sh) added

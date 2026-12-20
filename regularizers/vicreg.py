@@ -24,7 +24,7 @@ class VICReg(torch.nn.Module):
         self.zscore_for_cov = zscore_for_cov
         self.adaptive_cov_scale = adaptive_cov_scale
 
-    def forward(self, x, y):
+    def forward(self, x, y, *, generator=None):
         """Average the loss terms over shuffled chunks of (B, C, T, H, W) grids."""
 
         # Flatten to (N, C) where N = B*T*H*W
@@ -34,7 +34,7 @@ class VICReg(torch.nn.Module):
         N = x.shape[0]
 
         # Shuffle rows to decorrelate neighborhoods, then chunk
-        shuffle_idx = torch.randperm(N, device=x.device)
+        shuffle_idx = torch.randperm(N, device=x.device, generator=generator)
         x_shuffled = x[shuffle_idx]
         y_shuffled = y[shuffle_idx]
 
