@@ -174,7 +174,7 @@ For each clip, we pooled the last 16 context channels over space and time and no
 \]
 We added twice the mean penalty over eligible pairs to the JEPA objective with VICReg.
 
-Across several training runs, we observed signs that the model struggled to incorporate the motion loss. The low effective rank (RankMe) and a decline in singular values suggested that the representations were undergoing dimensional collapse. We discuess this further in our collapse analysis (section 5). Although we believe motion-based regularization has potential, we decided to focus on other approaches and leave further investigation of this method for future work.
+Across several training runs, we observed signs that the model struggled to incorporate the motion loss. The low effective rank (RankMe) and a decline in singular values suggested that the representations were undergoing dimensional collapse. We discuess this further in our collapse analysis in section 5. Although we believe motion-based regularization has potential, we decided to focus on other approaches and leave further investigation of this method for future work.
 
 \subsection{Hierarchical JEPA [TODO - Lucas]}
 \textit{Slide 8.} Sketch next-frame prediction at level 1 and prediction of eight-frame blocks up to 32 frames ahead at level 2.
@@ -193,6 +193,8 @@ Let $h_{ip}$ denote one channel at position $p$ of clip $i$, and $\bar h_i$ its 
 VICReg constrains the left-hand side. A probe on spatial means only has access to the term on the right. We say that an encoder is \emph{average collapsed} when the between-clip term is a negligible fraction of the total (\cref{sec:average-collapse}).
 
 Our contribution is to constrain the between-clip term, we add the VICReg variance and covariance penalties, computed on the clip means $\bar{\mathbf h}_i\in\mathbb{R}^{128}$ with the baseline coefficients (40 and 2), to the standard baseline loss. The penalties are computed separately for the predicted and target maps and summed. Due to GPU memory limitations, each micro-batch contains four clips, which is not enough to estimate a $128\times128$ covariance matrix. To address this, each branch maintains a queue of the 60 most recent clip means, stored without gradients as in MoCo~\citep{he2020momentum}, and the statistics are computed over 64 clips, with gradients only flowing through the four current clips. Since the trainer divides each micro-batch loss by the number of accumulation steps (16 in this case), we multiply the pooled terms by 16, so that each current clip receives the gradient it would receive had it been a batch of 64.
+
+TODO : Add a sentence about how this is our best result and the file we are going to submit. Something like: "out of all of the methods we tried, this 
 
 \section{Experimental Setup}
 We used the Active Matter dataset from \textit{The Well} \citep{ohana2024well}, following the provided data splits of 8,750 training windows, 1,200 validation windows, and 1,300 test windows. We trained each encoder from scratch on the training set using a self-supervised objective without physical parameter labels. After training the encoder, we froze its weights and used the labeled training data to fit linear and $k$-NN regression probes to predict $\alpha$ and $\zeta$. We used the validation set for hyperparameter tuning and checkpoint selection and reserved the test set for final evaluation. We measured probe performance using mean squared error (MSE).
