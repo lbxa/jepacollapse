@@ -396,8 +396,8 @@ SIGReg & 0.1359 & 0.4098 & 0.1590 & 0.3466 & 0.2628 \\
 VICReg & 0.2609 & 0.7670 & 1.0467 & 0.6967 & 0.6928 \\
 \midrule
 SVReg & 0.0795 & 0.3736 & 0.3827 & 0.4745 & 0.3276 \\
-% TODO: Replace the cross-reference when validation MSEs by parameter are available for this readout.
-VICReg + Pool & \multicolumn{5}{c}{Probe means in \cref{tab:readouts}} \\
+% Pooled VICReg, batch 64, seed 1, epoch 5, 16-frame spatial means (course scorer, validation).
+VICReg + Pool & 0.0392 & 0.4473 & 0.0462 & 0.4063 & 0.2348 \\ % GEORGE
 % E012 hjepa-e011-85404-seed7-learned, step 1641, time_mean. Round after averaging.
 H-JEPA & 0.2088 & 0.7763 & 0.2791 & 0.4940 & 0.4396 \\
 % Continuous motion. Reported linear mean 0.3063, kNN mean 0.3158.
@@ -497,7 +497,6 @@ Return to the questions on clip-level pooling, spread, motion and temporal conte
 
 \section{Reading Out Within-Clip Spread}
 \label{app:readouts}
-\todo[inline]{GEORGE}
 \begin{table}[t]
 \caption{Validation MSE of the frozen pooled VICReg encoders (batch size 64, epoch 5) with four readouts, averaged over seeds 1 and 2. Mean + std concatenates the spatial mean and standard deviation of each channel. The 32-frame readout averages the vectors of the two consecutive 16-frame clips of a window.}
 \label{tab:readouts}
@@ -519,7 +518,6 @@ Readout & Features & Linear & $k$-NN \\
 
 \section{Run-Level Contrastive Terms}
 \label{sec:run-level}
-\todo[inline]{GEORGE}
 The pooled terms require the clip means to be spread out, but do not specify which differences between clips should be preserved. We add a contrastive objective on pairs of clips from the same simulation. Each training item consists of a 16-frame context clip and the following 16 frames of the same simulation. We treat the two clips as a positive pair and clips from other items as negatives. This pairing uses only temporal adjacency within a simulation, which the JEPA objective already uses, and no $\alpha$ or $\zeta$ labels are used during training.
 
 For each clip, we compute the spatial mean and standard deviation of every channel (256 values) and map them with a projector (linear $256\!\to\!512$, LayerNorm, GELU, linear $512\!\to\!256$) that is discarded after training. The InfoNCE loss~\citep{oord2018representation}, with temperature 0.1, is computed between each context projection and the target projections of the micro-batch together with a queue of the 256 most recent target projections~\citep[cf.][]{he2020momentum}. A persistence term applies the VICReg loss~\citep{bardes2022vicreg} to the same pair, with invariance, variance and covariance coefficients 25, 25 and 1. The total loss is
