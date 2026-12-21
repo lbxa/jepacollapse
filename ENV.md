@@ -31,7 +31,9 @@ This resolves the newest versions allowed, not the pinned ones.
 ## Hardware
 
 Training ran on NYU HPC Cloud Bursting, one NVIDIA A100-SXM4-40GB per job
-(partition `c12m85-a100-1`), 8 CPUs and 32 GB of host memory. The
+(partition `c12m85-a100-1`). The submitted pooled VICReg runs were allocated
+12 CPUs and 85 GB of host memory (Slurm accounting, jobs 69379 and 71143); the
+later E008 jobs request 8 CPUs and 32 GB. The
 reference JEPA with VICReg uses about 24.5 GB of GPU memory at a micro-batch
 of 4 clips in FP32. Probes and the course scorer run on CPU. Compute
 totals are in the report's compute section.
