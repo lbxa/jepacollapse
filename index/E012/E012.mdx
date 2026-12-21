@@ -1,118 +1,273 @@
 ---
-id: E001
-name: experiment name
-status: proposed
-outcome: pending
-link: https://wandb.ai/example
-description: A short description of the experiment 
-seeds: [42, 123, 456]
+id: E012
+name: Temporal averaging in frozen H-JEPA probes
+status: completed
+outcome: supported
+link: ./results.tsv
+description: A temporal mean lowered validation MSE at all 90 trained two-level checkpoints. Only two beat their own initialization with this readout.
+seeds: [0, 1, 2, 3, 4, 5, 6, 7]
 relations:
-  - type: motivated_by
+  - type: extends
     experiment: E001
-    reason: Poor recovery of zeta despite low prediction loss.
-
+    reason: Compare time readouts across the seed-zero window, stride and context screen.
   - type: extends
     experiment: E003
-    reason: Introduces within-trajectory regularisation.
-
-  - type: contradicts
+    reason: Include each of the six loader and checkpointing trials with 11/6 contexts.
+  - type: extends
     experiment: E004
-    reason: Higher effective rank did not improve downstream performance.
-
-  - type: invalidates
-    experiment: E006
-    reason: Discovered validation data leakage.
+    reason: Score the intermediate weights for both long and short contexts.
+  - type: extends
+    experiment: E005
+    reason: Repeat the one-level and two-level comparisons at the same update.
+  - type: motivated_by
+    experiment: E010
+    reason: The full grids had high nearest-neighbor error even when their covariance rank was high.
+  - type: extends
+    experiment: E011
+    reason: Keep learned, identity and stopped-gradient readouts separate.
 ---
 
-# E001 · Experiment Name
+# E012 · Temporal averaging in frozen H-JEPA probes
+
+**The best two-level checkpoint scored 0.4734 with a temporal mean and
+0.8253 with flattening.** The same model scored 0.4906 before training
+with a temporal mean. This comparison supports changing the readout.
+The benefit from training was much smaller.
 
 ## Motivation
-What observation prompted this experiment?
-Why is this worth investigating now?
-Include tacit/process knowledge that may not be obvious to others.
+
+A flattened grid gives a separate coordinate to each time step. Two clips with
+similar spatial patterns at different times can then be far apart. Averaging
+over time preserves each channel and spatial location but discards order.
+The target parameters are constant throughout a trajectory.
 
 ## Hypothesis
-What do I believe to be true?
+
+A temporal mean will improve nearest-neighbor regression more than ridge
+regression. An exploratory pass over 13 exports preceded this comparison.
 
 ## Prediction
-What result do I expect and why?
-What would falsify my hypothesis?
+
+On average, the same frozen checkpoints should have lower validation MSE
+after temporal averaging. Check both probes separately. A change of winner
+alone would give little evidence for a readout effect.
 
 ## Experimental Design
-- Independent variables
-- Controlled variables
-- Untrained baseline for each model and seed, with the same readout and probe settings
-- Other controls, including a constant predictor where relevant
-- Evaluation metrics
-- Compute budget
+
+Freeze the top encoder. Use the first 16 frames of each of 8,750 training
+and 1,200 validation windows. For a standard pair encoder the dense readout
+has eight states of shape 8 × 4 × 4. One E001 encoder uses windows of six
+frames and yields six states. For the time mean, average only the state axis
+in float64. Standardize every feature and each target from training data.
+Fit both probes on training windows and tune each readout independently
+on validation using the repository grids. Ridge penalties range from
+0.001 to 100 by powers of ten. The neighbor counts are 5, 10, 20 and 50.
+No test rows enter this analysis.
 
 ### Experiment matrix
 
-List the baseline first, then group variants by the question they test.
-Use one row per configuration and the same names used to launch the runs.
-Record individual seeds, retries and outcomes in the results table.
+| Source | Runs | Trained steps per run | Role |
+| --- | ---: | --- | --- |
+| Matched initializations | 55 | 0 | Saved for 35 runs, reconstructed for 20 |
+| [E001](../E001/E001.mdx) | 10 | 2188 | Context, stride and window |
+| [E003](../E003/E003.mdx) | 6 | 2188 | Training implementation variants |
+| [E004](../E004/E004.mdx) and [E005](../E005/E005.mdx) | 8 | 547, 1094, 1641, 2188 | Shared IDs counted once |
+| [E010](../E010/E010.mdx) | 18 | 547, 1094, 1641, 2188 | Context replication |
+| [E011](../E011/E011.mdx) | 9 | 547, 1094, 1641, 2188 | Gradient and objective controls |
+| Rapid 77881 | 4 | 306 | Different training schedule |
+| Smoke | 4 | One endpoint each | Pipeline checks only |
 
-State shared settings once above the table. Define any shorthand in the
-configuration names. Give each factor its own column, include units and
-explain how to calculate any derived quantities.
-
-Replace the example below with your own settings and questions. Here,
-overlap is the number of frames shared by consecutive windows, calculated
-as `max(window − stride, 0)`.
-
-| Configuration | Question | Compare with | Window (frames) | Stride (frames) | Overlap (frames) |
-| --- | --- | --- | ---: | ---: | ---: |
-| `baseline` | Reference | — | 4 | 2 | 2 |
-| `stride4` | Does doubling stride reduce error? | `baseline` | 4 | 4 | 0 |
-| `wide` | Does a wider window help at stride 4? | `stride4` | 6 | 4 | 2 |
-
-Below the table, explain which rows isolate each change and what stays
-fixed. Flag comparisons where several settings change together. For example,
-comparing `wide` with `baseline` changes both window and stride, so that
-pair cannot isolate the effect of window size. See the
-[E001 experiment matrix](../E001/E001.mdx#experiment-matrix) for a full example.
+Select among trained standard runs with a learned second level and gradients
+through both encoders. Exclude step zero, single-level and ablated models,
+rapid runs, smoke tests and collapsed grids. Check both levels for zero
+spread or covariance rank one. Rank by the mean of the four standardized
+validation MSEs (two targets and two probes), breaking ties by earlier step.
+Keep all four scores from one checkpoint. The training-mean predictor scores
+0.8154. All 50 windows from each validation trajectory overlap with other
+windows, so window counts do not represent independent replications.
 
 ## Evidence
-- Direct W&B link for every run, including retries and failed attempts. Link
-  each results row or list the run IDs and links here. Explain any missing links.
-- Git commit
-- Configuration
+
+- [Source paths, step assignments and SHA-256 digests](./sources.tsv)
+  pin 354 files in the private project bucket as of 20 December 2026.
+  The selected, last-epoch and restart weights are aliases where present.
+  [The inventory check](./sources.py) compares the model tensors.
+- [All paired scores](./results.tsv) cover 59 run IDs and 220 checkpoints
+  or references. Of these, 160 are trained standard or rapid checkpoints,
+  55 are their matched initializations and five are smoke-test snapshots.
+  The three live smoke tests used their small original exports. Step −1
+  means the update number was unavailable. Smoke job 83028 disabled W&B.
+  The other 58 runs have direct links in the W&B column.
+- [Original exports](./exports.tsv) include direct W&B links and all 51
+  standard run IDs. The seed-6 regularization run and three seed-7 runs
+  under job 85404 were available before the local E011 index caught up.
+  All 33 learned two-level runs use VICReg.
+- [Evaluation code at bb324bf](https://github.com/lbxa/jepacollapse/tree/bb324bfa4f51d9c31e136e55cdea096e2e93f833)
+  and the model configuration in each checkpoint determine the rerun.
+  The linked training records identify the original revisions. The four
+  newer E011 checkpoints contain their settings but no commit identifier.
+  There was no new training, W&B run or test submission.
 
 ## Observations
-What actually happened?
+
+### Re-encoding all checkpoints on the same hardware
+
+The frame CNN ran on the local Apple GPU in FP32. The temporal compressor
+and second level ran on CPU. Caching frame outputs shared work across
+overlapping windows. We encoded both stride offsets within each trajectory
+and restored the original window order. The [direct exporter check](./check_windows.py)
+matched every cached feature exactly for six validation windows at each of
+five checkpoints, including a single-level model and the six-state model.
+The 162 groups of distinct frame and compression weights took 13,316 seconds
+in total. This sums elapsed encoding times, including CPU work and transfers.
+
+| Checkpoint | Readout | Ridge | kNN | Mean |
+| --- | --- | ---: | ---: | ---: |
+| Seed 1, 3/6, step 0 | Flatten | 0.4529 | 1.5902 | 1.0216 |
+| Same weights | Temporal mean | 0.4534 | 0.5278 | 0.4906 |
+| Seed 1, 3/6, step 547 | Flatten | 0.4512 | 1.1994 | 0.8253 |
+| Same weights | Temporal mean | 0.3792 | 0.5676 | **0.4734** |
+| All 90 trained checkpoints | Flatten | 0.6174 | 1.3520 | 0.9847 |
+| Same weights | Temporal mean | 0.5844 | 0.8559 | 0.7201 |
+| All 33 final checkpoints | Flatten | 0.6830 | 1.3426 | 1.0128 |
+| Same weights | Temporal mean | 0.6456 | 0.8713 | 0.7584 |
+
+The winner was `hjepa-e004-e005-81550-seed1-l1-w2s2c3_l2-w1s2c6`.
+At update 547 the probes selected a ridge penalty of 0.1 and 20 neighbors
+for the temporal mean. Linear MSE was 0.2162 for α and 0.5421 for ζ.
+The corresponding kNN errors were 0.3917 and 0.7435. The best flattened
+checkpoint was a different model (seed 4, 11/3, step 547, MSE 0.7744).
+
+The temporal mean lowered kNN and overall error in all 90 pairs and ridge
+error in 85. Holding the neighbor count at 5 also lowered kNN error in all
+90 pairs, from 1.3703 to 0.9435 on average. Runs with four checkpoints
+contribute four times as much as runs with one. The final-checkpoint
+comparison gives each run equal weight. The single-level control reached
+0.4696 on seed 1 at step 547. It has no second encoder.
+
+### Using the original exported grids
+
+For the original 33 learned two-level exports, the temporal mean lowered
+overall MSE in all 33 pairs. Mean kNN error fell from 1.2765 to 0.6492 and
+ridge error from 0.5772 to 0.5653. The 47 indexed exports reproduced the
+original flattened probe MSEs within 2.1 × 10⁻¹².
+
+| Archived grids | Readout | Ridge | kNN | Mean |
+| --- | --- | ---: | ---: | ---: |
+| Seed 7, 3/3, step 1641 | Flatten | 0.4903 | 0.9950 | 0.7427 |
+| Same weights | Temporal mean | 0.4926 | 0.3866 | 0.4396 |
+| Mean over 33 runs | Flatten | 0.5772 | 1.2765 | 0.9269 |
+| Same weights | Temporal mean | 0.5653 | 0.6492 | 0.6073 |
+
+At the archived seed-7 checkpoint, kNN selected 5 neighbors on the flattened grids
+and 20 on the temporal means. Holding the count at 5 still lowered kNN MSE
+from 0.9950 to 0.4395. Ridge selected a penalty of 100 for both readouts.
+
+**The best archived score did not reproduce from weights on the local
+backend.** For `hjepa-e011-85404-seed7-learned` at step 1641, local MSE
+was 1.1511 with flattening and 0.8820 with temporal averaging. The median
+absolute change in temporal-mean MSE between local and archived features was
+0.1031 over 33 matched checkpoints. The maximum was 0.4424. The six checked
+windows of the seed-7 model differed from the archive by up to 0.00072 in
+individual coordinates with both CPU and GPU inference. This identifies a
+difference in the exported features. Its numerical cause remains unresolved.
+
+### Sensitivity to the order of encoded states
+
+[The shift diagnostic](./shift.py) moves the first encoded state to the
+end of each validation window before feature standardization. It leaves
+the training set and fitted scalers unchanged. Each probe uses Euclidean
+distance. Retention counts the same training-window IDs
+before and after the shift, regardless of their order or target values.
+
+Across [90 locally re-encoded checkpoints](./shift_sweep.tsv), we fixed
+k = 20 for both readouts. Flattening
+retained 11.42 of 20 neighbors on average. A one-state shift changed the
+prediction of ζ in 81,895 of 108,000 checkpoint–window pairs (75.8%).
+Temporal averaging kept all 20 neighbors in every case. This intervention
+reorders observed states without simulating a new trajectory. It measures
+order sensitivity, and cannot separate the effects of discarding order and
+reducing the number of coordinates on unshifted validation MSE.
+
+The [TikZ illustration](../../report/figures/hjepa-readout.tex) and
+[full rotation](./shift.tsv) use the same re-encoded weights and tuned
+probes as Table 3 (seed 1, contexts 3/6, update 547). The script selects
+the minimum eligible temporal-mean MSE in [results.tsv](./results.tsv)
+and checks each unshifted probe against both parameter errors.
+The example is validation row 600, indexed from zero,
+trajectory 0 at frame 0 with α = −5 and ζ = 15. The first channel is
+centered separately at each position over training windows and time.
+All eight front planes share a symmetric scale. Only the illustration
+rounds the channel values. At shift one, flattening replaced all five
+neighbors and moved the estimate from 15.4 to 13.8. The temporal mean
+retained all 20 and predicted 13.9 both times. At shift eight the original order,
+neighbors and predictions returned for all 1,200 windows.
 
 ### Untrained baseline
 
-Show the paired reference on every plot. Record the source of each initial
-model and report trained minus untrained validation MSE for each probe.
-Negative values indicate better recovery after training.
+The local sweep uses the original step-zero weights where available.
+For E001, E003 and rapid runs, reconstruct the initialization from the saved
+configuration and seed as in [E004](../E004/E004.mdx#reproduce-the-untrained-baselines).
+The original step-zero tensors for those runs are unavailable.
 
-| Model | Seed | Probe | Untrained baseline | Trained | Change |
-| --- | ---: | --- | ---: | ---: | ---: |
+Nine shared encoder groups covered all 55 standard and rapid initializations
+in about 729 seconds. Their probe fits and diagnostics took another 37 seconds.
+The encoder times in the TSV overlap where weights are shared. For each
+probe the delta columns report trained minus untrained MSE for the same run
+and readout. There is no matched A100 initialization for every original export,
+so the export table leaves those deltas blank.
 
-Charts and tables of results from the experiment. This could reference data directly from the results.tsv 
-or wandb artifacts.
+| Local model | Readout | Δ ridge | Δ kNN | Δ mean |
+| --- | --- | ---: | ---: | ---: |
+| Seed 1, 3/6, step 547 | Flatten | −0.0017 | −0.3909 | −0.1963 |
+| Same weights | Temporal mean | −0.0742 | +0.0399 | −0.0172 |
+| Seed 7, 3/3, step 1641 | Flatten | +0.5405 | −0.0272 | +0.2566 |
+| Same weights | Temporal mean | +0.4628 | +0.4597 | +0.4613 |
 
-Links to all wandb runs and artifacts, should be indexed in a clear manner here.
-
-Plots are a really good idea of visually demonstrating what was achieved. 
+With a temporal mean, only two of the 90 trained checkpoints beat their
+initializations. Both were seed 1 at update 547, with contexts 3/6 and 11/3.
+With flattening, 32 did. The 33 untrained temporal means averaged 0.4612.
 
 ## Interpretation
-Why do I think this happened?
-What alternative explanations exist?
+
+A temporal mean changes both the treatment of time and the feature count.
+These comparisons cannot separate the two effects. The selected checkpoint
+and probe settings use the same validation set. The minimum is exploratory.
 
 ## Decision
-What should I pursue or abandon?
+
+Use the complete local sweep for the main validation table. Retain the
+archived result and its failed reproduction in the ablation caption. Before
+claiming a training gain, repeat the matched sweep in the original A100
+environment and compare each trained encoder with its own initialization.
 
 ## Related Experiments
-- Motivated by
-- Supports
-- Contradicts
-- Invalidates
-- Superseded by
 
-# Reproduction instructions
-Specific reproduction commands or notes on what unsubmitted changes were necessary to launch training.
+[E010](../E010/E010.mdx) motivated the readout comparison. It extends
+[E001](../E001/E001.mdx), [E003](../E003/E003.mdx), [E004](../E004/E004.mdx),
+[E005](../E005/E005.mdx) and [E011](../E011/E011.mdx) without retraining.
 
-Every table, plot and figure should be reproducible from the information provided here. This should be a self-contained
-research record. If any information is missing, it should be added here.
+## Reproduction instructions
+
+Use the project environment at the repository root and an empty scratch
+directory. The original environment used Python 3.12.11, PyTorch 2.15.0,
+NumPy 2.5.5 and scikit-learn 1.10.0. Place only the files in the manifest
+under the cache's hf directory, retaining the bucket paths. The commands
+below assume the same bucket contents. Use the pinned paths if more jobs
+have since finished.
+
+```bash
+export PYTHONPATH=. LOKY_MAX_CPU_COUNT=4
+cache=agent_space/temporal
+mkdir -p "$cache/hf"
+hf buckets sync hf://buckets/ds-ga-1008-fl26/jepacollapse "$cache/hf" --include 'hjepa-*/**'
+python index/E012/sources.py "$cache"
+python index/E012/frames.py "$THE_WELL_DATA_DIR/active_matter" "$cache"
+python index/E012/reprobe.py "$cache" --exports
+python index/E012/encode.py "$cache" mps 8
+python index/E012/check_windows.py "$cache" mps
+python index/E012/reprobe.py "$cache"
+python index/E012/shift.py "$cache"
+python index/E012/audit.py index/E012/exports.tsv
+python index/E012/audit.py
+```

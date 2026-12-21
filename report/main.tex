@@ -131,18 +131,10 @@ Since JEPA computes its prediction loss in embedding space, the encoder can map 
 \citet{bardes2022vicreg} introduced Variance-Invariance-Covariance Regularization (VICReg), which encourages agreement between representations of different views of the same input while maintaining sufficient variance across samples and reducing redundancy between embedding dimensions.
 
 \subsection{Hierarchical Prediction Across Timescales}
-People perceive everyday activities as nested events. When viewers divided activities into coarse and fine events, their boundaries aligned more closely than chance predicted \citep{zacks2001events}.
-Cortical regions also differ in how much history they integrate. Scrambling film segments reduced response reliability across viewings in several higher cortical areas but had little effect in early visual cortex \citep{hasson2008hierarchy}.
-Temporal abstraction can simplify planning. In the options framework, one decision can invoke a policy that acts for many steps \citep{sutton1999options}.
-
-A driver can estimate when a trip will end without anticipating every change in traffic. \citet{lecun2022path} uses this example to motivate hierarchical JEPA (H-JEPA), whose higher levels can discard details that become unpredictable over longer intervals.
-Which features matter depends on the horizon. Under a fixed information budget, the optimal encoding of an underdamped oscillator shifts from mostly position at short horizons to a mix of position and velocity at longer horizons \citep{sachdeva2021optimal}.
-Predictors can share a latent space across horizons \citep{zhang2026planning} or learn distinct representations of fast and slow changes \citep{saxena2021clockwork}.
-In Visual AntMaze, probes of an action-conditioned H-JEPA recovered position at every level, while the faster-changing body state became harder to recover with depth \citep{zhang2026hjepa}.
-
-When observations are independent given shared unknown parameters, the past helps predict the future only through what it reveals about those parameters \citep{bialek2001predictability}.
-In Active Matter, nearby frames remain dependent even at fixed $\alpha$ and $\zeta$ \citep{maddu2024learning,ohana2024well}. As local motion becomes harder to extrapolate, longer forecasts may favor features that reflect these parameters.
-Yet a JEPA can also predict a static distractor perfectly while ignoring the dynamics \citep{sobal2022slow}. We test whether a second prediction timescale improves parameter recovery from frozen representations.
+Predictors can share a latent space across forecast horizons~\citep{zhang2026planning} or learn separate representations of fast and slow changes~\citep{saxena2021clockwork}.
+In hierarchical JEPA (H-JEPA), higher levels predict farther ahead~\citep{lecun2022path}.
+In Visual AntMaze, probes of an action-conditioned H-JEPA recovered position at every level, while the faster-changing body state became harder to recover with depth~\citep{zhang2026hjepa}.
+The parameters $\alpha$ and $\zeta$ remain fixed throughout each Active Matter simulation~\citep{maddu2024learning,ohana2024well}. We test whether a second prediction timescale makes these parameters easier to recover from frozen representations.
 
 \section{Methods [TODO - shared]}
 As part of this study, we first evaluated three baselines: JEPA without anti-collapse regularization, JEPA with SIGReg, and JEPA with VICReg. We then explored several alternative approaches to preventing representation collapse through modifications to the regularization objective and model architecture.
@@ -231,9 +223,9 @@ The context length $C_\ell$ limits how many states the predictor sees. In frames
 Increasing the stride pushes the next target farther ahead and can leave fewer states per clip. Increasing $C_\ell$ extends the history without changing the one-step horizon $\Delta_\ell$.
 
 In Figure~\ref{fig:hjepa}, each level~1 state $s_i=z_i^{(1)}$ encodes a frame pair $(x_{2i},x_{2i+1})$ and can capture motion within that pair. Level~2 encodes every other state, $u_j=z_j^{(2)}=E_2(s_{2j})$. This doubles the horizon from two to four frames without pooling adjacent states.
-In the example, both final targets encode frames 12--13. Level~1 uses frames 6--11, while level~2 uses pairs 0--1, 4--5 and 8--9. Each predictor sees three states drawn from six frames, yet their histories span six and ten frames, respectively.
+In the example, both final targets encode frames 12--13. Level~1 uses frames 6--11, while level~2 uses pairs 0--1, 4--5 and 8--9. Each predictor sees three states drawn from six frames. The history spans six frames at level~1 and ten at level~2.
 
-We vary $C_1\in\{3,11\}$ and $C_2\in\{3,6\}$ independently. Since $H_1=2C_1$ and $H_2=4C_2-2$, choosing $(C_1,C_2)=(11,6)$ gives both levels a 22-frame span, though level~2 samples only six of the eleven pairs. The checkpoint in \cref{tab:probe-ablation} uses $(11,3)$, so level~2 predicts farther ahead with a shorter history.
+In the context comparison, we vary $C_1\in\{3,11\}$ and $C_2\in\{3,6\}$ independently. Since $H_1=2C_1$ and $H_2=4C_2-2$, choosing $(C_1,C_2)=(11,6)$ gives both levels a 22-frame span, though level~2 samples only six of the eleven pairs. The checkpoint in \cref{tab:probe-ablation} uses $(3,6)$, so its training histories span 6 and 22 frames, respectively.
 
 For each training batch of 32-frame clips, we sample $C_\ell+1$ consecutive states per level. We draw the start index $a$ uniformly over valid starts, independently for each level, and share it across the batch.
 With teacher forcing~\citep{williams1989learning}, predictor $F_\ell$ uses each encoded prefix to predict its successor,
@@ -276,10 +268,10 @@ To isolate the contribution of $\nabla_{\theta_1}\mathcal{L}_2$ in Equation~\eqr
   \label{fig:hjepa}
 \end{figure*}
 
-For evaluation, we freeze the encoders and use the first 16 frames. For the frame pairs in \cref{fig:hjepa}, we apply $E_2$ to all eight level~1 states. We either flatten the eight $8\times4\times4$ grids (1,024 features) or average them over time at each channel and spatial location (128 features) before standardization.
+For evaluation, we freeze the encoders and use the first 16 frames. We apply $E_2$ to every frame pair's level~1 state, including those skipped by the level~2 predictor. We either flatten the eight $8\times4\times4$ grids (1,024 features) or average them over time at each channel and spatial location (128 features) before standardization (\cref{app:hjepa-probes}).
 
 \section{Experimental Setup}
-We used the Active Matter dataset from \textit{The Well} \citep{ohana2024well}, following the provided data splits of 8,750 training windows, 1,200 validation windows, and 1,300 test windows.
+We used the official Active Matter splits from \textit{The Well}~\citep{ohana2024well}. With 16-frame clips, these yield 8,750 training windows, 1,200 validation windows and 1,300 test windows (\cref{sec:compute}).
 \lucas{The baseline context and target are consecutive, nonoverlapping clips of 16 frames each.}
 We trained each encoder from scratch on the training set using a self-supervised objective without physical parameter labels. After training the encoder, we froze its weights and used the labeled training data to fit linear and $k$-NN regression probes to predict $\alpha$ and $\zeta$. We used the validation set for hyperparameter tuning and checkpoint selection and reserved the test set for final evaluation. \lucas{We measured mean squared error (MSE) after standardizing each target with its training mean and standard deviation.}
 
@@ -376,7 +368,7 @@ We further examined whether the variation within clips contained useful informat
 \subsection{Parameter Recovery on Validation Clips}
 \label{sec:validation-probes}
 \begin{table}[ht]
-\caption{Active Matter validation MSE. Mean averages the four probe errors. \lucas{Both probe columns show the same constant baseline, which predicts each parameter's training mean on 16-frame clips.} H-JEPA uses the temporal mean of the level~2 grids (seed~7, update~1,641, $C_1=C_2=3$). \Cref{tab:hjepa-readout} compares readouts.}
+\caption{Active Matter validation MSE. Mean averages the four probe errors. \lucas{The constant baseline predicts each parameter's training mean on 16-frame clips.} We re-encoded 90 trained two-level H-JEPA checkpoints from 33 runs on the same hardware. The lowest mean used temporal averaging (seed~1, update~547, $C_1=3$, $C_2=6$). \Cref{tab:hjepa-readout} compares readouts.}
 \label{tab:probe-ablation}
 \centering
 \small
@@ -398,8 +390,8 @@ VICReg & 0.2609 & 0.7670 & 1.0467 & 0.6967 & 0.6928 \\
 SVReg & 0.0795 & 0.3736 & 0.3827 & 0.4745 & 0.3276 \\
 % TODO: Replace the cross-reference when validation MSEs by parameter are available for this readout.
 VICReg + Pool & \multicolumn{5}{c}{Probe means in \cref{tab:readouts}} \\
-% E012 hjepa-e011-85404-seed7-learned, step 1641, time_mean. Round after averaging.
-H-JEPA & 0.2088 & 0.7763 & 0.2791 & 0.4940 & 0.4396 \\
+% E012 results.tsv, hjepa-e004-e005-81550-seed1-l1-w2s2c3_l2-w1s2c6, step 547, time_mean.
+H-JEPA & 0.2162 & 0.5421 & 0.3917 & 0.7435 & 0.4734 \\
 % Continuous motion. Reported linear mean 0.3063, kNN mean 0.3158.
 VICReg + motion & 0.1171 & 0.4955 & 0.0419 & 0.5897 & 0.3110 \\
 \bottomrule
@@ -409,7 +401,7 @@ VICReg + motion & 0.1171 & 0.4955 & 0.0419 & 0.5897 & 0.3110 \\
 Despite their small between-clip shares, JEPA without regularization and SIGReg achieved mean validation errors of 0.260 and 0.263, respectively (\cref{tab:probe-ablation}). The probes standardize each feature, so the between-clip share alone does not determine how much information the probes can recover.
 
 \begin{table}[ht]
-\caption{H-JEPA readout ablation on validation clips. Each pair uses the same frozen weights and windows. We tune each probe separately and average MSE over $\alpha$ and $\zeta$. The first pair uses the checkpoint in \cref{tab:probe-ablation}. The second averages one checkpoint per run, selected by flattened validation MSE.}
+\caption{H-JEPA validation MSE. Each pair uses the same weights and clips, with probes retuned for each readout. At update~547 of the run in \cref{tab:probe-ablation}, validation selected $k=5$ for flattening and $k=20$ for temporal averaging. Temporal averaging lowered mean MSE at all 90 trained checkpoints. With this readout, only two outperformed their own initialization. The best of 33 archived A100 exports (seed~7, update~1,641) scored 0.4396 with temporal averaging and 0.8820 after local re-encoding.}
 \label{tab:hjepa-readout}
 \centering
 \small
@@ -418,14 +410,31 @@ Despite their small between-clip shares, JEPA without regularization and SIGReg 
 \toprule
 Checkpoint & Readout & Linear & $k$-NN & Mean \\
 \midrule
-Seed 7 & Flatten & 0.4903 & 0.9950 & 0.7427 \\
-       & Time mean & 0.4926 & 0.3866 & 0.4396 \\
+% E012 results.tsv, same run as tab:probe-ablation, matched steps 0 and 547.
+Untrained & Flatten & 0.4529 & 1.5902 & 1.0216 \\
+          & Time mean & 0.4534 & 0.5278 & 0.4906 \\
 \midrule
-33 runs & Flatten & 0.5772 & 1.2765 & 0.9269 \\
-        & Time mean & 0.5653 & 0.6492 & 0.6073 \\
+Update 547 & Flatten & 0.4512 & 1.1994 & 0.8253 \\
+           & Time mean & 0.3792 & 0.5676 & 0.4734 \\
+\midrule
+% E012 results.tsv, unweighted mean over eligible checkpoint pairs.
+All 90 & Flatten & 0.6174 & 1.3520 & 0.9847 \\
+       & Time mean & 0.5844 & 0.8559 & 0.7201 \\
 \bottomrule
 \end{tabular*}
 \end{table}
+
+\lucas{Averaging over time helped $k$-NN more than linear regression (\cref{tab:hjepa-readout}). At update~547, it reduced $k$-NN MSE from 1.1994 to 0.5676. With the same temporal mean, the untrained encoder scored 0.5278. The gain over initialization in the combined score came from the linear probe.}
+
+\begin{figure*}[t]
+  \centering
+  \input{figures/hjepa-readout.tex}
+  \caption{A one-state shift of validation window~600 at the checkpoint in \cref{tab:hjepa-readout} (seed~1, update~547, $C_1=3$, $C_2=6$). Flattening replaces all five neighbors. Temporal averaging retains all 20. Each stack shows a level~2 state labeled by its original frame pair. Color shows the first channel relative to its training mean at each spatial position. Both probes use all eight channels. Dots show neighbors' $\zeta$ values after the shift, with retained neighbors filled. The dashed line marks the true $\zeta=15$.}
+  \label{fig:hjepa-readout}
+\end{figure*}
+
+% E012 shift_sweep.tsv, 90 checkpoints x 1,200 validation windows, fixed k=20.
+\lucas{Flattening compares states at matching time indices, even though $\alpha$ and $\zeta$ are constant throughout a simulation. We moved the first encoded state of each validation clip to the end, leaving the training clips unchanged. \Cref{fig:hjepa-readout} shows the probes selected in \cref{tab:hjepa-readout}. For the comparison across 90 checkpoints, we fixed $k=20$ for both readouts. Flattening retained 11.4 neighbors on average and changed 75.8\% of the $\zeta$ predictions. Temporal averaging preserved every neighbor (\cref{app:hjepa-probes}).}
 
 \subsection{Separating Pooling from Batch Size}
 \label{sec:pooling-ablation}
@@ -456,9 +465,48 @@ Before test evaluation, we selected the export with the lowest average of the li
 
 On test, the linear probe achieved an MSE of 0.125 ($\alpha$ 0.041, $\zeta$ 0.209) and $k$-NN achieved 0.137 ($\alpha$ 0.048, $\zeta$ 0.225). The selected variant trained for one more epoch than pooled VICReg, so this comparison cannot isolate the effect of the contrastive terms. Appendices~\ref{app:readouts} and~\ref{sec:run-level} give the readout and checkpoint comparisons.
 
-\section{Compute and Reproducibility [TODO - Lucas]}
+\section{Compute and Reproducibility}
 \label{sec:compute} % GEORGE
-Tabulate GPU model, count, runtime, GPU-hours, peak memory and precision by experiment. Include CPU flow preprocessing cost, random seeds, determinism settings and commands. Document data provenance and training from scratch.
+% Audit, 20 Dec 2026. Deduplicate results.tsv and index/**/results.tsv by run_id.
+% The 47 indexed runs include both E003 cohorts. Use the completed trainer
+% record for 81550_7 (index/E005/81550_7.log.txt) despite its truncated W&B history.
+% Add the four standard runs in 85404 and the four rapid runs in 77881.
+% For other runs use the last W&B compute/gpu_hours per ID, including failures.
+% 103 positive counters sum to 444.562038 h. Convert legacy peak GiB to decimal GB.
+% Additional single-A100 jobs, in seconds: E002 jobs 78958 and 79026 (5319),
+% E003 restart 79557 (83), E004/82998.tsv (7487), E005/82664.tsv (5910),
+% E011 preflight 84563 (105). No training allocations are added a second time.
+% Of the remaining W&B IDs, 334 have positive _runtime and one GPU in system
+% metrics, 37 have zero runtime and 6 lack GPU telemetry.
+\begin{table}[ht]
+\caption{Recorded compute by GPU model, including interrupted runs. Each job used one GPU. We rounded after summing. These totals exclude the local H-JEPA re-encoding in \cref{tab:hjepa-readout}, which took 3.7 hours on Apple silicon (GPU for the frame CNN, CPU for subsequent layers).}
+\label{tab:compute}
+\centering
+\small
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrr@{}}
+\toprule
+GPU & Jobs & GPU-hours \\
+\midrule
+A100 & 112 & 301.22 \\
+L4 & 26 & 147.93 \\
+T4 & 4 & 0.67 \\
+\midrule
+\textbf{Total} & \textbf{142} & \textbf{449.81} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+We recorded \textbf{449.81 GPU-hours} across 103 training attempts and 39 separate benchmarks, implementation checks and probe jobs (\cref{tab:compute}). The standard and rapid H-JEPA experiments, including single-level controls, used 111.66 A100 GPU-hours across seeds 0--7. All 103 attempts used FP32 parameters, with BF16 mixed precision in 21 of them.
+
+Another 334 runs logged a single GPU and elapsed time without a GPU-hour counter. Assuming each held its GPU throughout the recorded runtime adds 509.60 GPU-hours, bringing the project estimate to \textbf{959 GPU-hours}. CPU time for optical-flow preprocessing was unavailable.
+
+\textbf{Dataset.} The public \href{https://huggingface.co/datasets/polymathic-ai/active_matter}{Active Matter dataset}~\citep{maddu2024learning,ohana2024well} contains 175 training, 24 validation and 26 test trajectories. Each trajectory has 81 frames at $256\times256$ resolution. For the baseline, we evaluated all 50 windows per trajectory by sliding a 16-frame context and its 16-frame target forward one frame at a time.
+
+% Suppress identifying links in the anonymous ICML build.
+\begingroup
+\newcommand{\projectlink}[2]{\ificmlshowauthors\href{#1}{#2}\else#2\fi}
+\textbf{Code, runs and weights.} Our public \projectlink{https://github.com/lbxa/jepacollapse}{GitHub repository} contains the training and evaluation code, experiment configurations and dependency lockfile. We logged run configurations and metrics in \projectlink{https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse}{Weights \& Biases} and stored model weights and frozen embeddings in a \projectlink{https://huggingface.co/buckets/ds-ga-1008-fl26/jepacollapse}{private Hugging Face bucket}. For H-JEPA, the run ID identifies the folder containing the selected checkpoint and \texttt{embeddings.npz}. Each archive pairs embeddings with window IDs and $(\alpha,\zeta)$ labels for all three splits.
+\par\endgroup
 
 \section{Limitations and Ethics}
 
@@ -475,8 +523,10 @@ Tabulate GPU model, count, runtime, GPU-hours, peak memory and precision by expe
 
 \textbf{Ethics.} The data are simulations and contain no personal information. The main cost is compute. Each five-epoch full-size run used about 4.4--5.8 A100 GPU-hours, and \cref{sec:compute} reports the total.
 
-\section{Conclusion [TODO - Lucas]}
-Return to the questions on clip-level pooling, spread, motion and temporal context. State which comparisons support the selected model and which remain inconclusive.
+\section{Conclusion}
+\lucas{Our pooled VICReg method performed best overall on Active Matter. The contrastive variant with a 32-frame mean and standard deviation readout achieved the lowest test MSE averaged across probes (0.131). At batch size 64 and epoch~5, regularizing clip means lowered this average from 0.244 to 0.229 as $k$-NN gains outweighed higher linear error.}
+
+\lucas{VICReg yielded the highest effective rank for clip means. With SIGReg or no regularizer, we observed severe average collapse. We also trained H-JEPA with VICReg at both levels for two epochs. Temporal averaging lowered mean validation MSE relative to flattening at all 90 checkpoints, yet only two improved on initialization with this readout. Longer runs with matched single-level controls could establish whether a second prediction timescale improves parameter recovery.}
 
 \section*{Statement of Contributions [TODO]}
 \textbf{Lucas Barbosa.} Specify experiments, implementation, analysis and writing contributions.
@@ -548,14 +598,13 @@ Pooled + contrastive & 0.125 (0.041/0.209) & \textbf{0.137} (0.048/0.225) \\
 
 On validation, the run-level terms do not improve over the pooled baseline with the same training budget. After five epochs, pooled VICReg + contrastive obtains 0.141 (linear) and 0.146 ($k$-NN), compared with 0.102 and 0.127 for pooled seed 1. With the longer training schedule, the epoch-6 checkpoint obtains 0.110 and 0.113. On test (\cref{tab:run-level}), it has the lowest $k$-NN error of the three encoders (0.137, against 0.190 and 0.163) and a linear error of 0.125, between those of the two pooled seeds. The improvement comes from $\zeta$. The error on $\alpha$ is higher than the pooled mean for both probes (linear: 0.041 vs.\ 0.033; $k$-NN: 0.048 vs.\ 0.030). This result is based on a single seed of the pre-fix variant, which was trained for 137 more updates and selected among more checkpoints than the baseline, and we cannot attribute the difference to the run-level terms.
 
-\onecolumn
 \section{Additional Pooling Ablations}
 \label{app:pooling}
 \subsection{Test Error by Seed and Parameter}
 \label{app:pooling-by-parameter}
-\begin{figure}[ht]
+\begin{figure}[tbp]
 \centering
-\includegraphics[width=0.55\linewidth]{figures/pooling_by_parameter.pdf}
+\includegraphics[width=\columnwidth]{figures/pooling_by_parameter.pdf}
 \caption{Test MSE by parameter at batch size 64, epoch 5. For each parameter, VICReg appears on the left and pooled VICReg on the right. Markers show individual runs (seeds 1 and 2) and horizontal bars show their mean.}
 \label{fig:pooling-by-parameter}
 \end{figure}
@@ -566,12 +615,54 @@ At batch size 64, adding the pooled terms reduced $k$-NN test MSE from 0.295 to 
 \label{app:epochs}
 % TODO (George) Check seed coverage for the draft's validation k-NN comparison (0.233 to 0.224).
 % Table tab:readouts reports 0.228 for the pooled 16-frame means averaged over two seeds.
-\begin{figure}[ht]
+\begin{figure}[tbp]
 \centering
-\includegraphics[width=\linewidth]{figures/epochs_by_batch.pdf}
+\includegraphics[width=\columnwidth]{figures/epochs_by_batch.pdf}
 \caption{Validation MSE by epoch for VICReg at four effective batch sizes and pooled VICReg at batch size 64 (16-frame clip means). Solid and dashed lines show seeds 1 and 2, respectively. Most runs have no epoch-3 checkpoint.}
 \label{fig:epochs-by-batch}
 \end{figure}
 We compare checkpoints at a fixed epoch because the best epoch depends on batch size (\cref{fig:epochs-by-batch}). At batch size 16, the linear validation error was lowest at epoch~2 for both seeds. For seed~1, it rose from 0.206 at epoch~2 to 0.286 at epoch~5. At batch size 64, linear validation error decreased through epoch~5.
+
+\section{Adapting H-JEPA to Clip-Level Probes}
+\label{app:hjepa-probes}
+
+\lucas{The evaluator accepts one vector of at most 1,024 features per clip. During training, the second predictor in \cref{fig:hjepa} uses every other frame pair. At evaluation, we freeze $E_1$ and $E_2$ and apply the same pointwise map $v_i=E_2(s_i)$ to every observed pair. The training sequence corresponds to $u_j=v_{2j}$. The probes use only the first 16 frames and neither predictor.}
+
+\lucas{Let $v_i\in\mathbb{R}^{128}$ list the eight channels and $4\times4$ spatial positions of state $i$. For $T$ observed states we compare}
+\[
+  r_{\mathrm{flat}}=[v_0;\ldots;v_{T-1}],
+  \qquad r_{\mathrm{mean}}=\frac{1}{T}\sum_{i=0}^{T-1}v_i .
+\]
+\lucas{Frame pairs give $T=8$. One run used six-frame windows at stride two, giving $T=6$. We standardize each feature using its training mean and standard deviation. The temporal mean preserves all 16 spatial locations. The spatial means in \cref{fig:average-collapse} preserve time and average over locations.}
+
+\lucas{We fixed $k=20$ and cyclically shifted each validation sequence before standardization. For each readout, we counted the training windows shared by the original and shifted neighbor sets. A one-state shift changed 81,895 of 108,000 predictions of $\zeta$ under flattening (1,200 windows at each of 90 checkpoints). The temporal mean is invariant to any permutation of the encoded states. It also reduces the feature count, so this diagnostic alone cannot explain the MSE difference.}
+
+\lucas{\Cref{tab:hjepa-shifts} follows the selected checkpoint through a full rotation using the neighbor counts from \cref{tab:hjepa-readout}. After one shift, the flattened query in \cref{fig:hjepa-readout} lost all five neighbors and its prediction fell from 15.4 to 13.8. The eighth shift restored the original order.}
+
+\begin{table}[ht]
+\caption{Cyclic shifts at update~547 of the seed~1 run in \cref{tab:hjepa-readout}. For flattening ($k=5$), \emph{Kept} counts the original neighbors that remain and \emph{Changed} counts windows whose predicted $\zeta$ changed. Temporal averaging ($k=20$) retained every neighbor at every shift and gave $\widehat{\zeta}=13.9$ throughout for window~600.}
+\label{tab:hjepa-shifts}
+\centering
+\small
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+& \multicolumn{2}{c}{Window 600} & \multicolumn{2}{c}{All 1,200 windows} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Shift & Kept & $\widehat{\zeta}$ & Mean kept & Changed \\
+\midrule
+% E012 shift.tsv, zero-based validation index 600. A shift of eight is the identity.
+0 & 5 & 15.4 & 5.00 & 0 \\
+1 & 0 & 13.8 & 1.84 & 561 \\
+2 & 0 & 10.6 & 0.80 & 631 \\
+3 & 0 & 2.2 & 0.59 & 713 \\
+4 & 0 & 1.0 & 0.60 & 752 \\
+5 & 0 & 1.0 & 0.66 & 720 \\
+6 & 0 & 11.0 & 0.99 & 677 \\
+7 & 0 & 12.6 & 2.15 & 552 \\
+8 & 5 & 15.4 & 5.00 & 0 \\
+\bottomrule
+\end{tabular*}
+\end{table}
 
 \end{document}

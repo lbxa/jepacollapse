@@ -77,8 +77,6 @@ def l1_states(cnn, first, frames, device, batch):
             count = (16 - first.window) // 2 + 1
             aligned.append(stream.unfold(1, count, 1).movedim(-1, 2))
         outputs.append(torch.stack(aligned, dim=2).flatten(0, 2))
-        if i == 0:
-            print("first block", len(x), time.strftime("%H:%M:%S"), flush=True)
     return torch.cat(outputs)
 
 
@@ -99,26 +97,13 @@ def run(root, device, batch):
     for item in snapshots(root):
         if item.output(root).exists() or "live-smoke" in item.run:
             continue
-        original = root / "hf" / item.run / "embeddings.npz"
-        audit = item.run.endswith("seed4-l1-w2s2c11_l2-w1s2c3")
-        if item.selected and original.exists() and not audit:
-            continue
         _, model = item.load()
         first = model.levels[0]
         if first.stride != 2:
             raise ValueError(item)
         groups[encoder_id(first.encoder), encoder_id(first.compression)].append(item)
-    def priority(items):
-        s = items[0]
-        if any(p.selected and "seed4" in p.run for p in items):
-            return 0
-        if s.step == 0:
-            return 2
-        if "_l2" in s.run or "learned" in s.run:
-            return 1
-        return 3
     print(len(groups), "distinct encoders to run", flush=True)
-    for ix, items in enumerate(sorted(groups.values(), key=priority)):
+    for ix, items in enumerate(groups.values()):
         started = time.monotonic()
         print(ix, items[0].run, items[0].step, time.strftime("%H:%M:%S"), flush=True)
         _, model = items[0].load()
