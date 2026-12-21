@@ -528,8 +528,8 @@ Another 334 runs logged a single GPU and elapsed time without a GPU-hour counter
 
 \lucas{VICReg yielded the highest effective rank for clip means. With SIGReg or no regularizer, we observed severe average collapse. We also trained H-JEPA with VICReg at both levels for two epochs. Temporal averaging lowered mean validation MSE relative to flattening at all 90 checkpoints, yet only two improved on initialization with this readout. Longer runs with matched single-level controls could establish whether a second prediction timescale improves parameter recovery.}
 
-\section*{Statement of Contributions [TODO]}
-\textbf{Lucas Barbosa.} Specify experiments, implementation, analysis and writing contributions.
+\section*{Statement of Contributions}
+\textbf{Lucas Barbosa.} Designed experiments, built the shared training and evaluation infrastructure, and ran JEPA baselines. Led the H-JEPA study, adapting the model to Active Matter and analyzing representation collapse and parameter recovery across prediction timescales.
 
 \textbf{George Buck.} Designed and implemented pooled VICReg and the run-level contrastive variant, then tested how batch size affected performance. Compared readouts, analyzed within- and between-clip variance, ran the final test evaluation, and prepared the corresponding text and figures.
 
