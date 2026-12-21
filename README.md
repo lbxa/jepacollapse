@@ -7,6 +7,10 @@ at each level and build on the reference JEPA from
 We check every level for collapse and measure how well the frozen representation
 predicts the physical parameters α and ζ.
 
+**Submitted model.** The team's leaderboard entry is pooled VICReg (seed 1, test MSE 0.2189 linear and
+0.2514 k-NN). Its criterion, runs, weights, scores and reproduction commands are in
+[index/E008/pooled-vicreg.md](index/E008/pooled-vicreg.md). The environment is described in [ENV.md](ENV.md).
+
 [Methodology](#experiment-methodology) · [Setup](#setup) · [Run experiments](#run-experiments) · [Evaluation](#evaluation) · [Metrics and artifacts](#metrics-and-artifacts) · [Model](#active-matter-model) · [Baselines](#baselines)
 
 ## Research Workflow
