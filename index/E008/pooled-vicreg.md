@@ -63,7 +63,7 @@ Each folder of the private team bucket holds:
 | File | Contents |
 |---|---|
 | `restart.pt` | Final training state after epoch 5: encoder, predictor, optimizer and run configuration |
-| `active_matter-16frames-cnn-jepa-vicreg-bs64-pstd40-pcov2-seed<N>_<date>/` | The trainer's per-epoch saves |
+| `active_matter-16frames-cnn-jepa-vicreg-bs64-pstd40-pcov2-seed<N>_<date>/` | `ConvEncoder_1.pth` to `ConvEncoder_4.pth` and `ConvPredictor_1.pth` to `ConvPredictor_4.pth`, saved after epochs 2 to 5, and the run's `config.yaml`. `ConvEncoder_4.pth` is the final encoder. |
 | `slurm-<job>.out` | Training log |
 | `pooled-s<N>-f16-mean.npz` | 16-frame spatial-mean embeddings in the course scorer's format. For seed 1 the features equal the submitted file's. |
 
