@@ -51,11 +51,21 @@ identical losses (see [E008, Evidence](E008.mdx#evidence)).
 | Slurm job | 69379 | 71143 |
 | Code | `lbxa/anticollapse`, branch `batch-size-bench`, commit `7f9238a` | same |
 | W&B run (entity `noga-nyu`, project `JEPA-anti-collapse`) | `active-vicreg-bs64-pstd40-pcov2-seed1-69379` | `active-vicreg-bs64-pstd40-pcov2-seed2-71143` |
+| Weights, log and embeddings | `hf://buckets/ds-ga-1008-fl26/jepacollapse/pooled-vicreg/seed1-job-69379/` | `hf://buckets/ds-ga-1008-fl26/jepacollapse/pooled-vicreg/seed2-job-71143/` |
 | Checkpoints on Burst | `/scratch/$USER/checkpoints/active_matter_vicreg_bs/bs64-pstd40-pcov2-seed1-job-69379/` | `.../bs64-pstd40-pcov2-seed2-job-71143/` |
 | Hardware | one A100-SXM4-40GB, FP32, about 4.5 GPU-hours | same |
 
 Both runs saved the encoder after every epoch from epoch 2 (`SAVE_EVERY=1`).
 The submitted file reads the final state (epoch 5).
+
+Each folder of the private team bucket holds:
+
+| File | Contents |
+|---|---|
+| `restart.pt` | Final training state after epoch 5: encoder, predictor, optimizer and run configuration |
+| `active_matter-16frames-cnn-jepa-vicreg-bs64-pstd40-pcov2-seed<N>_<date>/` | The trainer's per-epoch saves |
+| `slurm-<job>.out` | Training log |
+| `pooled-s<N>-f16-mean.npz` | 16-frame spatial-mean embeddings in the course scorer's format. For seed 1 the features equal the submitted file's. |
 
 ## Scores
 
@@ -107,13 +117,21 @@ B_EFF=64 POOLED_STD=40 POOLED_COV=2 SAVE_EVERY=1 SEED=2 sbatch baselines/scripts
 The launcher computes the learning rate and the queue size (B_EFF − 4) and
 resumes from `restart.pt` after a preemption.
 
+### Download
+
+With `HF_TOKEN` set for a member of `ds-ga-1008-fl26`:
+
+```bash
+hf buckets sync hf://buckets/ds-ga-1008-fl26/jepacollapse/pooled-vicreg/seed1-job-69379 ./pooled-seed1
+```
+
 ### Export and score
 
 [`eval/readouts.py`](../../eval/readouts.py) accepts the earlier trainer's
 `restart.pt`. The submitted readout is `<name>-f16-mean.npz`.
 
 ```bash
-python -m eval.readouts <run folder>/restart.pt --out-dir <folder> --name pooled-seed1
+python -m eval.readouts ./pooled-seed1/restart.pt --out-dir <folder> --name pooled-seed1
 python -m eval.score <folder>/pooled-seed1-f16-mean.npz           # validation
 python -m eval.score --test <folder>/pooled-seed1-f16-mean.npz    # test, once
 ```
