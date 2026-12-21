@@ -1,0 +1,106 @@
+% E012, hjepa-e004-e005-81550-seed1-l1-w2s2c3_l2-w1s2c6, step 547, validation row 600.
+% index/E012/shift.py computes each 4x4 plane and the neighbor identities.
+% Each entry is a percentage of the largest absolute centered value over
+% all eight front planes. The probe itself uses unrounded values.
+\begingroup
+\def\hjTileA{-4,1,16,5,1,-5,0,1,4,2,-6,-5,-12,-1,11,-8}
+\def\hjTileB{-7,38,8,-1,4,4,6,19,-8,-8,2,8,-15,3,28,-6}
+\def\hjTileC{-18,53,-28,-5,1,35,1,15,10,-42,25,-7,-9,30,-30,11}
+\def\hjTileD{-16,69,-45,4,-2,7,23,14,-5,-2,31,-10,-10,2,-65,55}
+\def\hjTileE{-15,38,2,13,2,-46,28,24,-7,-6,23,-8,-31,-19,12,6}
+\def\hjTileF{-3,29,26,3,9,14,14,-14,33,-75,35,26,-14,11,-14,-14}
+\def\hjTileG{3,8,-2,12,9,23,32,-64,27,-100,34,53,-3,24,4,-16}
+\def\hjTileH{12,-12,19,10,11,37,19,-55,-10,-46,9,18,-2,2,-5,10}
+\begin{tikzpicture}[
+  x=1mm,y=1mm,inner sep=0pt,outer sep=0pt,
+  font=\small,text=paperInk,line width=.6pt,line join=round,
+  heading/.style={font=\sffamily\bfseries\footnotesize,text height=1.9mm,text depth=.5mm},
+  label text/.style={font=\sffamily\footnotesize},
+  flow/.style={draw=paperBlue,-{Stealth[length=1.5mm,width=1.3mm]}},
+  state/.style={rounded corners=.8mm,minimum width=7.2mm,minimum height=4.6mm,
+                fill=paperBlue,text=white,font=\sffamily\footnotesize}
+]
+  \draw[paperRule] (109,0) -- (109,54);
+  \node[heading,anchor=west] at (0,52) {Level 2};
+  \node[label text,anchor=west] at (17,52) {8 states $\times$ 128 values};
+  \node[label text,anchor=east] at (82,52) {Channel 1};
+  \node at (85,52) {$-$};
+  \shade[left color=paperBlue,right color=white] (87.5,51) rectangle (95,53);
+  \shade[left color=white,right color=paperOrange] (95,51) rectangle (102.5,53);
+  \node at (105,52) {$+$};
+
+  % Project eight parallel channel planes. Only the front channel is visible.
+  \newcommand{\hjTile}[4]{%
+    \begin{scope}[shift={(#1,#2)}]
+      \begin{scope}[yslant=-.32]
+        \foreach \layer in {7,...,1}{
+          \draw[paperRule!85,line width=.22pt,fill=paperRule!8]
+            (-5.2+.28*\layer,-5.2+.33*\layer) rectangle ++(8.4,8.4);
+        }
+        \foreach \v [count=\n from 0] in #3{
+          \pgfmathtruncatemacro{\col}{mod(\n,4)}
+          \pgfmathtruncatemacro{\row}{int(\n/4)}
+          \pgfmathtruncatemacro{\strength}{abs(\v)}
+          \ifnum\v<0 \def\hue{paperBlue}\else\def\hue{paperOrange}\fi
+          \filldraw[fill=\hue!\strength,draw=white,line width=.23pt]
+            (-5.2+2.1*\col,3.2-2.1*\row) rectangle ++(2.1,-2.1);
+        }
+        \draw[paperInk!85,line width=.4pt] (-5.2,-5.2) rectangle ++(8.4,8.4);
+      \end{scope}
+      \pgfmathtruncatemacro{\firstframe}{2*#4}
+      \pgfmathtruncatemacro{\lastframe}{2*#4+1}
+      \ifnum#4=0
+        \node[state] at (0,-9) {0--1};
+      \else
+        \node[label text] at (0,-9) {\firstframe--\lastframe};
+      \fi
+    \end{scope}
+  }
+  \node[heading,anchor=west] at (0,40) {Original};
+  \node[heading,anchor=west] at (0,13) {Shifted};
+  \foreach \letter [count=\i from 0] in {A,B,C,D,E,F,G,H}{
+    \edef\values{\csname hjTile\letter\endcsname}
+    \pgfmathtruncatemacro{\slot}{mod(\i+7,8)}
+    \hjTile{21.3+11.4*\i}{40}{\values}{\i}
+    \hjTile{21.3+11.4*\slot}{13}{\values}{\i}
+  }
+  \draw[flow,rounded corners=1.3mm] (21.3,28.1) -- (21.3,25.3)
+    -- (101.1,25.3) -- (101.1,20.7);
+  \node[label text,text=paperBlue,fill=white,inner xsep=1.6mm]
+    at (61.2,25.3) {Move the first state to the end};
+
+  % Neighbors of the shifted query, grouped by the training label zeta.
+  \node[heading,anchor=west] at (113,52) {Neighbors' $\zeta$};
+  \fill[paperInk] (141,52) circle (.82);
+  \node[label text,anchor=west] at (143.2,52) {Kept};
+  \draw[paperInk] (156,52) circle (.82);
+  \node[label text,anchor=west] at (158.2,52) {New};
+  \draw[paperRule!60] (113,24.6) -- (170.8,24.6);
+  \newcommand{\hjOutcome}[6]{%
+    \begin{scope}[shift={(113,#1)}]
+      \node[heading,anchor=west,text=#2] at (0,14) {#3};
+      \node[label text,anchor=west] at (0,9.6) {#4 features};
+      \node[label text,anchor=west] at (0,2.3) {#5 kept};
+      \node[anchor=west] at (0,-3) {$\widehat{\zeta}\quad #6$};
+      \draw[paperRule] (27,0) -- (57.7,0);
+      \foreach \z in {7,9,11,13,15,17}{
+        \draw[paperRule] ({28.5+2.76*(\z-7)},0) -- ++(0,-.8)
+          node[label text,text=paperInk,below=.85mm] {\z};
+      }
+      \draw[paperInk,densely dashed,line width=.45pt] (50.58,0) -- (50.58,16.9);
+    \end{scope}
+  }
+  \hjOutcome{30.5}{paperBlue}{Flatten}{1,024}{0 of 5}{15.4\to13.8}
+  \hjOutcome{5.6}{paperOrange}{Time mean}{128}{20 of 20}{13.9\to13.9}
+  \foreach \base/\ink/\z/\total/\kept in {
+    30.5/paperBlue/13/4/0,30.5/paperBlue/17/1/0,
+    5.6/paperOrange/7/2/2,5.6/paperOrange/13/10/10,
+    5.6/paperOrange/15/1/1,5.6/paperOrange/17/7/7}{
+    \foreach \j in {1,...,\total}{
+      \ifnum\j>\kept \def\dotfill{white}\else\def\dotfill{\ink}\fi
+      \draw[draw=\ink,fill=\dotfill,line width=.52pt]
+        ({141.5+2.76*(\z-7)},\base+1.6*\j-.35) circle (.63);
+    }
+  }
+\end{tikzpicture}
+\endgroup

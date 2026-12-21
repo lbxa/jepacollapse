@@ -78,14 +78,10 @@ def fit(item, source, windows):
     return rows
 
 
-def collect(root, items, final):
+def collect(records, dest):
     rows = []
     baseline = {}
-    for item in items:
-        path = root / "scores" / f"{item.run}_{item.step}.json"
-        if not path.exists():
-            continue
-        pair = json.loads(path.read_text())
+    for item, pair in records:
         rows.extend(pair)
         if not item.step:
             for r in pair:
@@ -96,7 +92,6 @@ def collect(root, items, final):
             r["delta_" + metric] = r[metric] - ref[metric] if ref else ""
     if not rows:
         return
-    dest = Path(__file__).with_name("results.tsv") if final else root / "progress.tsv"
     with dest.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0], delimiter="\t", lineterminator="\n")
         writer.writeheader()
@@ -109,30 +104,31 @@ def collect(root, items, final):
                   flush=True)
 
 
-def run(root, watch):
-    (root / "scores").mkdir(exist_ok=True)
-    items = list(snapshots(root))
+def run(root, exports):
+    scores = root / ("scores" if exports else "local_scores")
+    scores.mkdir(exist_ok=True)
+    dest = Path(__file__).with_name("exports.tsv" if exports else "results.tsv")
     with np.load(root / "windows.npz") as archive:
         windows = dict(archive)
-    pending = items.copy()
-    while pending:
-        for item in pending.copy():
-            result = root / "scores" / f"{item.run}_{item.step}.json"
-            orig = root / "hf" / item.run / "embeddings.npz"
-            path = orig if item.selected and orig.exists() else item.output(root)
-            if not result.exists():
-                if not path.exists():
-                    continue
-                pair = fit(item, path, windows)
-                with result.open("w") as f:
-                    json.dump(pair, f, allow_nan=False)
-                print(item.run, item.step, *[r["mean_mse"] for r in pair], flush=True)
-            pending.remove(item)
-        collect(root, items, not pending)
-        if not pending or not watch:
-            break
-        time.sleep(10)
+    records = []
+    for item in snapshots(root):
+        orig = root / "hf" / item.run / "embeddings.npz"
+        if exports and (not item.selected or not orig.exists() or "smoke" in item.run):
+            continue
+        path = orig if exports or "live-smoke" in item.run else item.output(root)
+        result = scores / f"{item.run}_{item.step}.json"
+        if result.exists():
+            pair = json.loads(result.read_text())
+        else:
+            pair = fit(item, path, windows)
+            with result.open("w") as f:
+                json.dump(pair, f, allow_nan=False)
+            print(item.run, item.step, *[r["mean_mse"] for r in pair], flush=True)
+        if any((r["source"] == "archive") != (path == orig) for r in pair):
+            raise ValueError(f"Stale scores for {item}")
+        records.append((item, pair))
+    collect(records, dest)
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]), "--watch" in sys.argv)
+    run(Path(sys.argv[1]), "--exports" in sys.argv)

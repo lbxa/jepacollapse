@@ -2,7 +2,7 @@
 from collections import Counter
 import csv
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -62,6 +62,20 @@ def summarize(label, pairs):
                                        for p in pairs) for m in METRICS[-3:]))
 
 
+def sensitivity(pairs):
+    differences = {name: [] for name in ("flatten", "time_mean")}
+    for export in rows(HERE / "exports.tsv"):
+        key = export["run_id"], int(export["step"])
+        method = export["readout"]
+        local = pairs[key][method]
+        assert local["source"] == "weights" and local["selected_export"] == "True"
+        if local["arm"] == "learned":
+            differences[method].append(abs(float(local["mean_mse"]) - float(export["mean_mse"])))
+    for name, diff in differences.items():
+        assert len(diff) == 33
+        print(name, "median, max absolute difference from original exports", median(diff), max(diff))
+
+
 def main(path):
     pairs = {}
     for r in rows(path):
@@ -100,6 +114,24 @@ def main(path):
         assert len(eligible) == 90
         assert len({p["flatten"]["run_id"] for p in eligible}) == 33
         assert all((run, 0) in pairs for run, _ in pairs if "smoke" not in run)
+        sensitivity(pairs)
+        for (run, step), pair in pairs.items():
+            for method, r in pair.items():
+                if "smoke" in run:
+                    continue
+                assert r["source"] == ("reconstructed" if step == 0 and
+                                       run.startswith(("hjepa-screen-", "hjepa-rapid-", "hjepa-e003-"))
+                                       else "weights")
+                ref = pairs[run, 0][method]
+                for m in METRICS[-3:]:
+                    assert abs(float(r["delta_" + m]) - (float(r[m]) - float(ref[m]))) < 1e-12
+        refs = [p for (run, step), p in pairs.items() if not step and p["flatten"]["arm"] == "learned"]
+        summarize("matched initializations", refs)
+        for method in ("flatten", "time_mean"):
+            print(method, "trained better than initialization",
+                  sum(float(p[method]["delta_mean_mse"]) < 0 for p in eligible))
+    if path.name == "exports.tsv":
+        assert len(pairs) == 51 and len(eligible) == 33
 
 
 if __name__ == "__main__":
