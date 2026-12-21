@@ -67,10 +67,13 @@ standard deviation.
 |---|---|---|---|
 | Validation | 1 | 0.2433 (0.0392 / 0.4473) | 0.2263 (0.0462 / 0.4063) |
 | Validation | 2 | 0.2560 (0.0465 / 0.4655) | 0.2295 (0.0561 / 0.4030) |
-| Test (submitted) | 1 | 0.2189 | 0.2514 |
+| Test (submitted) | 1 | 0.2189 (0.0527 / 0.3851) | 0.2514 (0.0424 / 0.4605) |
 
 Seed 1 was chosen over seed 2 because its validation error was lower for both
-probes.
+probes. Receipt of the submitted file:
+`receipt BaGoBu.npz  file 456bd69b2121  score.py da90da7af110  F 16  d 128  linear 0.2189  kNN 0.2514`.
+Its features are identical, bit for bit, to the epoch-5 seed-1 embeddings
+exported from job 69379.
 
 ## Reproduce
 
