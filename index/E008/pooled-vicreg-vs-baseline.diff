@@ -1,0 +1,1403 @@
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/.python-version anticollapse-7f9238a/.python-version
+--- baseline/.python-version	1969-12-31 19:00:00
++++ anticollapse-7f9238a/.python-version	2026-12-21 14:28:03
+@@ -0,0 +1 @@
++3.12
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/HPC_SETUP.md anticollapse-7f9238a/HPC_SETUP.md
+--- baseline/HPC_SETUP.md	2026-12-21 14:28:03
++++ anticollapse-7f9238a/HPC_SETUP.md	1969-12-31 19:00:00
+@@ -1,186 +0,0 @@
+-# HPC setup — NYU HPC Cloud Bursting (DL Fall 2026)
+-
+-From zero to a running SIGReg baseline job. Each step says **what** to run and **why**.
+-Replace `<NetID>` with your NetID. `$USER` already expands to it on the cluster.
+-
+-> **Course allocation** (Brightspace announcement, 2026-11-20):
+-> - Portal: **https://ood.burst.hpc.nyu.edu/** (NYU VPN off campus). The `ood-burst-001` address in the brief is outdated.
+-> - Slurm account: **`ds_ga_1008_002-2026fa`**. Budget: **300 GPU hours per student**, plus enough CPU time for coursework.
+-> - Partitions: `interactive` (interactive jobs), `n2c48m24` (CPU only), `c12m85-a100-1` (1× A100 40GB), `c24m170-a100-2` (2× A100 40GB).
+-> - **Don't use Torch for coursework.** Course jobs would compete with researchers for its GPUs.
+-> - **Instances whose GPU utilization stays low for 20 minutes are shut down automatically.** So do
+->   setup and downloads on CPU or interactive nodes, and make sure training keeps the GPU busy.
+->
+-> I couldn't see the OOD menus myself. Steps I couldn't verify are marked ⚠️.
+-
+-Sources: the course brief (Section 5) and NYU's
+-[Apptainer with Conda](https://services.rt.nyu.edu/docs/hpc/containers/apptainer_with_conda/) page.
+-
+----
+-
+-## Torch vs. Cloud Bursting: two separate systems
+-| | **Torch** | **Cloud Bursting** (where the course's GPUs are) |
+-|---|---|---|
+-| What it is | NYU's on-premises HPC cluster | A separate Slurm cluster on Google Cloud spot instances |
+-| Access | SSH `login.torch.hpc.nyu.edu`, web portal `ood.torch.hpc.nyu.edu` | Web portal only: `ood.burst.hpc.nyu.edu` |
+-| `/scratch` | Torch's own | Its **own**. Burst nodes can't see Torch's `/scratch` |
+-| Role in this course | **Not used.** The course says not to use Torch for coursework | Everything: environment, data, training |
+-
+-> **History:** the brief's `ood-burst-001.hpc.nyu.edu` never accepted connections. The course
+-> announcement gives the current address, `ood.burst.hpc.nyu.edu`.
+-
+-## 0. Before you start
+-- **NYU VPN** if you're off campus (required for OOD).
+-- **Duo 2FA** set up on your NetID.
+-- A **Weights & Biases** account (the course grades experiment tracking). Get your API key
+-  from https://wandb.ai/authorize.
+-
+-## 1. Log in through Open OnDemand (OOD)
+-1. Go to **https://ood.burst.hpc.nyu.edu/** and log in with your NetID. If the portal misbehaves,
+-   the course suggests a private/incognito window.
+-2. Open a terminal. Either use the **Clusters → Shell** menu, or start an
+-   **Interactive Apps → Jupyter** session and open *File → New → Terminal*.
+-   ⚠️ The exact menu names may differ slightly.
+-3. Check where you are and how much space you have:
+-   ```bash
+-   whoami; hostname
+-   echo /scratch/$USER && ls /scratch/$USER
+-   df -h /scratch/$USER        # need well over 52 GB free for the dataset
+-   ```
+-   **Why:** home directories are small. Data, environments, and checkpoints go in `/scratch/$USER`.
+-
+-## 2. Make the project folders
+-```bash
+-mkdir -p /scratch/$USER/fall26/{logs,checkpoints,dataset_cache} /scratch/$USER/data
+-```
+-`out_path` and `cache_path` in the course config already point at `/scratch/$USER/fall26/...`.
+-
+-## 3. Build the Python environment (Apptainer + conda overlay)
+-> On the burst cluster the container command is **`singularity`** (`/usr/bin/singularity`); there is
+-> no `apptainer` on the PATH. They are the same tool under its old and new names, with the same flags.
+-> The sbatch scripts pick whichever one exists.
+-**Why this setup:** the cluster doesn't let you install packages system-wide, and millions
+-of small conda files are slow on `/scratch`. NYU's recommended pattern is a single *overlay*
+-file (a small filesystem image) that holds your conda install. It's mounted inside an
+-Apptainer container that already has CUDA.
+-
+-Do this on a **CPU node**, not a login node and not a GPU node. Login nodes cap memory at 2 GB.
+-A GPU node would burn GPU hours, and with the GPU idle it gets shut down after 20 minutes.
+-Either start the OOD Jupyter session on the `interactive` or `n2c48m24` partition, or run:
+-```bash
+-srun --account=ds_ga_1008_002-2026fa --partition=n2c48m24 \
+-     --cpus-per-task=4 --mem=16GB --time=02:00:00 --pty /bin/bash
+-```
+-
+-```bash
+-cd /scratch/$USER/fall26
+-ls /share/apps/overlay-fs-ext3            # available overlay sizes
+-cp -rp /share/apps/overlay-fs-ext3/overlay-15GB-500K.ext3.gz .
+-gunzip overlay-15GB-500K.ext3.gz
+-mv overlay-15GB-500K.ext3 physics-jepa.ext3
+-
+-ls /share/apps/images/                    # pick the CUDA image; the NYU docs use this one:
+-IMAGE=/share/apps/images/cuda13.0.1-cudnn9.13.0-ubuntu-24.04.3.sif
+-
+-# Open the overlay read-write (rw needs --fakeroot):
+-singularity exec --fakeroot --overlay physics-jepa.ext3:rw $IMAGE /bin/bash
+-```
+-Your prompt changes to `Apptainer>`. Inside the container:
+-```bash
+-wget --no-check-certificate https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+-bash Miniforge3-Linux-x86_64.sh -b -p /ext3/miniforge3
+-rm Miniforge3-Linux-x86_64.sh
+-
+-cat > /ext3/env.sh << 'EOF'
+-#!/bin/bash
+-unset -f which
+-source /ext3/miniforge3/etc/profile.d/conda.sh
+-export PATH=/ext3/miniforge3/bin:$PATH
+-EOF
+-source /ext3/env.sh
+-
+-# A dedicated env (we don't install the project into conda's base):
+-conda create -y -n physics-jepa python=3.11
+-conda activate physics-jepa
+-pip install torch torchvision          # default wheels bundle the CUDA runtime
+-pip install einops omegaconf hydra-core tqdm wandb h5py scikit-learn scikit-image \
+-            Pillow timm psutil ruamel.yaml the-well "huggingface_hub[cli]" ipykernel
+-python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+-exit
+-```
+-NYU's page also sets `PYTHONPATH=/ext3/miniforge3/bin:$PATH`. That line points `PYTHONPATH`
+-at directories of executables, which isn't useful and can confuse imports, so it's left out above.
+-
+-**Gotcha** (from NYU's docs): if `~/.bashrc` has a `conda initialize` block pointing at
+-`/share/apps/anaconda3/...`, comment it out and log in again. It breaks installs into the overlay.
+-
+-**Gotcha:** a read-write overlay can be open in only one process at a time. Jobs mount it
+-**read-only** (`:ro`, which the sbatch script does), so many jobs can share it.
+-
+-## 4. Get the code onto the cluster
+-Option A, if the team has a GitHub repo:
+-```bash
+-cd /scratch/$USER/fall26 && git clone <team-repo-url> physical-representation-learning
+-cd physical-representation-learning && git checkout sigreg-baseline
+-```
+-Option B, upload from your laptop: in OOD, **Files → /scratch/<NetID>/fall26 → Upload**
+-the bundle `physics-jepa-code.tar.gz` (in the project folder on your Mac), then in a terminal:
+-```bash
+-cd /scratch/$USER/fall26 && tar -xzf physics-jepa-code.tar.gz
+-cd physical-representation-learning && git status    # should show branch sigreg-baseline
+-```
+-
+-## 5. Download the dataset (~52 GB, once)
+-The data loader reads `$THE_WELL_DATA_DIR/active_matter/data/{train,valid,test}`, so download
+-**into an `active_matter` subfolder**. The brief's example `--local-dir /scratch/$NETID/data`
+-would put the files one level too high.
+-
+-Easiest: submit the download as a CPU job. It uses no GPU hours, it isn't affected by the idle-GPU
+-shutdown, and it keeps running after you close the browser:
+-```bash
+-cd /scratch/$USER/fall26/physical-representation-learning
+-sbatch scripts/active_matter/sbatch_download_data.sh
+-tail -f /scratch/$USER/fall26/logs/download-active-matter_<jobid>.out
+-```
+-When it finishes, the log lists the number of files in each of train/valid/test and the total size.
+-
+-Note: `huggingface_hub` ≥ 1.0 renamed the CLI to `hf download`. The brief's `huggingface-cli`
+-no longer exists in current versions, and the script handles both. If compute nodes turn out to
+-have no internet, run the same `hf download` command in an interactive terminal on the
+-`interactive` partition instead.
+-
+-## 6. Log in to Weights & Biases (once)
+-```bash
+-singularity exec --overlay /scratch/$USER/fall26/physics-jepa.ext3:ro $IMAGE /bin/bash -c \
+-  "source /ext3/env.sh && conda activate physics-jepa && wandb login"
+-```
+-This stores your key in `~/.netrc`, which the jobs can read. If compute nodes turn out to have
+-no internet, submit with `WANDB_MODE=offline` and run `wandb sync` later.
+-
+-## 7. Submit the SIGReg baseline
+-The script already sets `--account=ds_ga_1008_002-2026fa` and `--partition=c12m85-a100-1` (1× A100).
+-Check the partition's time limit first: `sinfo -p c12m85-a100-1 -o "%P %l %G"`.
+-The script asks for 24 h. If a run is longer than the limit, the job dies and resume picks it up on resubmission.
+-```bash
+-cd /scratch/$USER/fall26/physical-representation-learning
+-sbatch scripts/active_matter/sbatch_train_sigreg_baseline.sh
+-```
+-
+-## 8. Monitor, cancel, inspect
+-```bash
+-squeue -u $USER                                   # is it pending or running?
+-tail -f /scratch/$USER/fall26/logs/sigreg-baseline_<jobid>.out
+-sacct -j <jobid> --format=JobID,State,Elapsed,MaxRSS,NodeList   # after it finishes
+-scancel <jobid>                                   # stop it
+-```
+-Look for these lines in the log:
+-- `using gradient accumulation with 32 steps`
+-- `[compute] epoch N: ... min, peak GPU mem ... GB` (needed for compute accounting)
+-- **GPU utilization:** on the first run, check it is high (`srun --jobid=<jobid> --overlap nvidia-smi`).
+-  If data loading starves the GPU for 20 minutes, the instance gets shut down.
+-- `[resume] saved resumable state after epoch N` (written every epoch)
+-- after a preemption: `restart_count=1` and `[resume] loaded ... continuing from epoch N+1`
+-
+-Checkpoints land in `/scratch/$USER/fall26/checkpoints/active_matter-4frames-cnn-jepa-sigreg-baseline_seed42/`:
+-`last.pt` (full resumable state), `ConvEncoder_<epoch>.pth` / `ConvPredictor_<epoch>.pth`
+-(every 2 epochs, the encoder weights used for evaluation), and `config.yaml`.
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/README.md anticollapse-7f9238a/README.md
+--- baseline/README.md	2026-12-21 14:28:03
++++ anticollapse-7f9238a/README.md	2026-12-21 14:28:03
+@@ -17,6 +17,22 @@
+ 
+ Edit `scripts/env_setup.sh` to activate your virtual environment and set the path to [The Well](https://github.com/PolymathicAI/the_well) datasets. This file is sourced automatically by all scripts. The `THE_WELL_DATA_DIR` variable is required by all training and finetuning scripts that use The Well data.
+ 
++### Jupyter Notebook
++
++From `baselines/`, start Notebook with the project's Python environment:
++
++```bash
++uv run --locked --group notebook poe notebook
++```
++
++The first run installs the locked notebook tools. Jupyter opens at the repository root. Pass `--no-browser` after `notebook` to start it without opening a browser.
++
++If you already use a server such as NYU Open OnDemand, run this command on the machine hosting Jupyter, then select **Python (anticollapse)** in the kernel menu:
++
++```bash
++uv run --locked --group notebook poe notebook-kernel
++```
++
+ ## Training
+ 
+ ### 1. JEPA pretraining
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/configs/train_activematter_fall26.yaml anticollapse-7f9238a/configs/train_activematter_fall26.yaml
+--- baseline/configs/train_activematter_fall26.yaml	2026-12-21 14:28:03
++++ anticollapse-7f9238a/configs/train_activematter_fall26.yaml	1969-12-31 19:00:00
+@@ -1,49 +0,0 @@
+-defaults:
+-  - dataset: active_matter
+-  - model: conv_small
+-  - ft: linear
+-
+-dataset:
+-  num_frames: 4
+-
+-model:
+-  objective: "jepa"
+-  dims: [16, 32, 64, 128, 128]
+-  num_res_blocks: [3, 3, 3, 9, 3]
+-
+-train:
+-  num_epochs: 30
+-  batch_size: 8
+-  target_global_batch_size: 256
+-  report_every: 100
+-  save_every: 2
+-  include_labels: false
+-  sim_coeff: 2
+-  std_coeff: 40
+-  cov_coeff: 2
+-  bcs_coeff: 1
+-  num_slices: 1024
+-  predict_n_steps: false
+-  lr_scheduler: "cosine"
+-  lr_scheduler_warmup_epochs: 2
+-  min_lr: 1e-6
+-  lr: 1e-3
+-  weight_decay: 0.05
+-  noise_std: 1.0
+-  run_name: "noise-std-1.0"
+-  distributed: false
+-
+-ft:
+-  task: "regression"
+-  use_attentive_pooling: false
+-  lr_scheduler: "cosine"
+-  lr_scheduler_warmup_epochs: 2
+-  min_lr: 0
+-  lr: 1e-3
+-  weight_decay: 0.01
+-  noise_std: 0.0
+-  run_name: "activematter-jepa-FT"
+-  distributed: false
+-
+-out_path: "/scratch/${oc.env:USER}/fall26/checkpoints"
+-cache_path: "/scratch/${oc.env:USER}/fall26/dataset_cache"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/physics_jepa/bench_batch_size.py anticollapse-7f9238a/physics_jepa/bench_batch_size.py
+--- baseline/physics_jepa/bench_batch_size.py	1969-12-31 19:00:00
++++ anticollapse-7f9238a/physics_jepa/bench_batch_size.py	2026-12-21 14:28:03
+@@ -0,0 +1,190 @@
++"""Measure training speed and peak GPU memory for several per-GPU micro-batch sizes.
++
++Uses the same data loader, model and loss as physics_jepa.train_jepa, so the numbers match real
++training. Every micro-batch runs forward, backward and an optimizer step (no gradient accumulation);
++the AdamW step is tiny next to the 3D convolutions, so this barely changes the timing.
++
++Run from baselines/:
++    python -m physics_jepa.bench_batch_size configs/train_activematter_small.yaml \
++        --batch_sizes 4 8 16 32 64 --out bench.json
++"""
++import argparse
++import gc
++import json
++import time
++from pathlib import Path
++
++import torch
++from omegaconf import DictConfig, OmegaConf
++
++from .data import get_train_dataloader_from_cfg
++from .model import get_model_and_loss_cnn
++from .utils.hydra import compose
++
++
++def build_model(cfg: DictConfig, device: torch.device) -> tuple[torch.nn.Module, torch.nn.Module, callable]:
++    """Encoder, predictor and loss exactly as Trainer.get_model_components builds them (JEPA objective)."""
++    encoder, predictor, loss_fn = get_model_and_loss_cnn(
++        cfg.model.dims,
++        cfg.model.num_res_blocks,
++        cfg.dataset.num_frames,
++        in_chans=cfg.dataset.num_chans,
++        sim_coeff=cfg.train.sim_coeff,
++        std_coeff=cfg.train.std_coeff,
++        cov_coeff=cfg.train.cov_coeff,
++    )
++    return encoder.to(device), predictor.to(device), loss_fn
++
++
++def jepa_loss(batch: dict, encoder: torch.nn.Module, predictor: torch.nn.Module, loss_fn: callable,
++              device: torch.device, amp: bool) -> torch.Tensor:
++    """Same computation as JepaTrainer.pred_fn, optionally under bf16 autocast (the trainer has no autocast)."""
++    context = batch["context"].to(device, non_blocking=True)
++    target = batch["target"].to(device, non_blocking=True)
++    with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=amp):
++        pred = predictor(encoder(context))
++        target_embed = encoder(target)
++        if pred.dim() < 5:
++            pred, target_embed = pred.unsqueeze(2), target_embed.unsqueeze(2)
++        return loss_fn(pred, target_embed)["loss"]
++
++
++def synchronize(device: torch.device) -> None:
++    if device.type == "cuda":
++        torch.cuda.synchronize(device)
++
++
++def time_steps(cfg: DictConfig, device: torch.device, warmup_steps: int, max_steps: int,
++               max_seconds: float, amp: bool) -> dict:
++    """Time training steps at cfg.train.batch_size. Returns summed data-wait and compute seconds."""
++    loader = get_train_dataloader_from_cfg(cfg, stage="train", rank=0, world_size=1)
++    encoder, predictor, loss_fn = build_model(cfg, device)
++    params = list(encoder.parameters()) + list(predictor.parameters())
++    optimizer = torch.optim.AdamW(params, lr=cfg.train.lr, weight_decay=0.05, betas=(0.9, 0.95))
++
++    data_seconds, compute_seconds, measured_steps = 0.0, 0.0, 0
++    batches = iter(loader)
++    try:
++        for step in range(warmup_steps + max_steps):
++            start = time.perf_counter()
++            try:
++                batch = next(batches)
++            except StopIteration:  # only on tiny datasets; real epochs are far longer than the benchmark
++                batches = iter(loader)
++                batch = next(batches)
++            fetched = time.perf_counter()
++            loss = jepa_loss(batch, encoder, predictor, loss_fn, device, amp)
++            loss.backward()
++            optimizer.step()
++            optimizer.zero_grad(set_to_none=True)
++            synchronize(device)
++            done = time.perf_counter()
++            if step >= warmup_steps:
++                data_seconds += fetched - start
++                compute_seconds += done - fetched
++                measured_steps += 1
++                if data_seconds + compute_seconds > max_seconds:
++                    break
++    finally:
++        del batches, loader
++    return {
++        "steps": measured_steps,
++        "data_seconds": data_seconds,
++        "compute_seconds": compute_seconds,
++        "final_loss": float(loss.detach()),
++    }
++
++
++def benchmark_batch_size(cfg: DictConfig, batch_size: int, device: torch.device, warmup_steps: int,
++                         max_steps: int, max_seconds: float, train_samples: int, amp: bool) -> dict:
++    """Throughput, data-wait share and peak memory at one micro-batch size, or status 'oom'."""
++    cfg.train.batch_size = batch_size
++    if device.type == "cuda":
++        torch.cuda.empty_cache()
++        torch.cuda.reset_peak_memory_stats(device)
++    try:
++        timing = time_steps(cfg, device, warmup_steps, max_steps, max_seconds, amp)
++    except torch.cuda.OutOfMemoryError:
++        return {"batch_size": batch_size, "amp_bf16": amp, "status": "oom"}
++    finally:
++        gc.collect()
++
++    total_seconds = timing["data_seconds"] + timing["compute_seconds"]
++    samples_per_second = timing["steps"] * batch_size / total_seconds
++    peak_gb = torch.cuda.max_memory_allocated(device) / 1e9 if device.type == "cuda" else float("nan")
++    return {
++        "batch_size": batch_size,
++        "amp_bf16": amp,
++        "status": "ok",
++        "steps_measured": timing["steps"],
++        "samples_per_second": samples_per_second,
++        "seconds_per_step": total_seconds / timing["steps"],
++        "data_wait_fraction": timing["data_seconds"] / total_seconds,
++        "peak_memory_gb": peak_gb,
++        "est_minutes_per_epoch": train_samples / samples_per_second / 60,
++        "final_loss": timing["final_loss"],
++    }
++
++
++def count_train_samples(cfg: DictConfig) -> int:
++    cfg.train.batch_size = 1
++    return len(get_train_dataloader_from_cfg(cfg, stage="train", rank=0, world_size=1).dataset)
++
++
++def print_table(results: list[dict]) -> None:
++    print(f"\n{'batch':>5} {'samples/s':>10} {'s/step':>8} {'data wait':>10} {'peak GB':>8} {'min/epoch':>10}")
++    for row in results:
++        if row["status"] != "ok":
++            print(f"{row['batch_size']:>5} {'OOM':>10}")
++            continue
++        print(f"{row['batch_size']:>5} {row['samples_per_second']:>10.2f} {row['seconds_per_step']:>8.3f} "
++              f"{row['data_wait_fraction']:>10.0%} {row['peak_memory_gb']:>8.2f} {row['est_minutes_per_epoch']:>10.1f}")
++
++
++def parse_args() -> argparse.Namespace:
++    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    parser.add_argument("config", type=str)
++    parser.add_argument("overrides", nargs="*", help="Hydra-style overrides, e.g. train.std_coeff=0")
++    parser.add_argument("--batch_sizes", type=int, nargs="+", default=[4, 8, 16, 32, 64])
++    parser.add_argument("--warmup_steps", type=int, default=5, help="untimed steps per size (cuDNN autotune, worker start-up)")
++    parser.add_argument("--max_steps", type=int, default=50)
++    parser.add_argument("--max_seconds", type=float, default=120.0, help="stop timing a size after this long")
++    parser.add_argument("--device", type=str, default="cuda")
++    parser.add_argument("--amp", action="store_true", help="run forward and loss under bf16 autocast")
++    parser.add_argument("--out", type=Path, default=None, help="optional JSON output path")
++    return parser.parse_args()
++
++
++def main() -> None:
++    args = parse_args()
++    cfg = compose(args.config, args.overrides)
++    OmegaConf.set_struct(cfg, False)
++    device = torch.device(args.device)
++    if device.type == "cuda":
++        torch.backends.cudnn.benchmark = True
++        print(f"GPU: {torch.cuda.get_device_name(device)}, "
++              f"{torch.cuda.get_device_properties(device).total_memory / 1e9:.1f} GB")
++
++    train_samples = count_train_samples(cfg)
++    print(f"{train_samples} training samples per epoch; bf16 autocast: {args.amp}")
++
++    results = []
++    for batch_size in sorted(args.batch_sizes):
++        print(f"\n=== micro-batch {batch_size} ===", flush=True)
++        row = benchmark_batch_size(cfg, batch_size, device, args.warmup_steps, args.max_steps,
++                                   args.max_seconds, train_samples, args.amp)
++        results.append(row)
++        print(json.dumps(row), flush=True)
++        if row["status"] == "oom":
++            print("out of memory; skipping larger sizes")
++            break
++
++    print_table(results)
++    if args.out is not None:
++        args.out.parent.mkdir(parents=True, exist_ok=True)
++        args.out.write_text(json.dumps({"config": args.config, "overrides": args.overrides, "amp_bf16": args.amp, "results": results}, indent=2))
++        print(f"\nwrote {args.out}")
++
++
++if __name__ == "__main__":
++    main()
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/physics_jepa/pooled_queue.py anticollapse-7f9238a/physics_jepa/pooled_queue.py
+--- baseline/physics_jepa/pooled_queue.py	1969-12-31 19:00:00
++++ anticollapse-7f9238a/physics_jepa/pooled_queue.py	2026-12-21 14:28:03
+@@ -0,0 +1,71 @@
++"""VICReg variance / covariance terms on spatially pooled clip vectors, with a queue of recent clips.
++
++The probe sees only the spatial mean of the encoder map, but VICReg's terms act on every spatial token, and a
++clip-independent spatial pattern satisfies them (proxy D46). Adding the same terms on the pooled clip vectors
++gave the best proxy kNN (pooled std 40 + pooled cov 2: 0.261 vs 0.293).
++
++At full size a micro-batch holds only 4 clips, too few for a variance or a 128 x 128 covariance. So, as MoCo
++does for negatives, the statistics use the current micro-batch (with gradients) plus a queue of the pooled
++vectors of the last `queue_size` clips (detached). With queue_size = B_eff - micro-batch, the statistics cover
++the clips of one optimizer step, at most one update stale.
++
++Scale: the trainer divides every micro-batch loss by the number of accumulation steps. A pooled term computed
++over (micro + queue) clips gives each live clip about the gradient it would get in one big batch, so after that
++division it would be `accum_steps` times weaker than the same weight in a single batch (the proxy). The term is
++multiplied by `accum_steps` to undo this, so weights mean the same as on the proxy.
++"""
++import torch
++import torch.nn.functional as F
++
++
++def pool(z: torch.Tensor) -> torch.Tensor:
++    """(B, C, ...) -> (B, C): mean over every axis after the channels (space, and time if present)."""
++    return z.float().flatten(2).mean(dim=-1)
++
++
++def std_cov_terms(pooled: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
++    """VICReg's formulas (one group): mean hinge relu(1 - std) / 2 and squared off-diagonal covariances / D."""
++    centered = pooled - pooled.mean(dim=0)
++    std = torch.sqrt(centered.var(dim=0, unbiased=False) + 1e-4)
++    cov = centered.T @ centered / max(1, centered.shape[0] - 1)
++    off_diagonal = cov - torch.diag(torch.diagonal(cov))
++    return F.relu(1.0 - std).mean() / 2.0, off_diagonal.pow(2).sum() / centered.shape[1]
++
++
++class PooledQueueTerms:
++    """Adds std_weight x pooled std + cov_weight x pooled cov (prediction and target summed) to a loss dict."""
++
++    def __init__(self, std_weight: float, cov_weight: float, queue_size: int, accum_steps: int):
++        self.std_weight, self.cov_weight = float(std_weight), float(cov_weight)
++        self.queue_size, self.accum_steps = int(queue_size), int(accum_steps)
++        self.queues: dict[str, torch.Tensor | None] = {"pred": None, "target": None}
++
++    @property
++    def active(self) -> bool:
++        return bool(self.std_weight or self.cov_weight)
++
++    def _with_queue(self, name: str, current: torch.Tensor) -> torch.Tensor:
++        queue = self.queues[name]
++        return current if queue is None else torch.cat([current, queue.to(current.device)], dim=0)
++
++    def _push(self, name: str, current: torch.Tensor) -> None:
++        stacked = self._with_queue(name, current.detach())
++        self.queues[name] = stacked[: self.queue_size] if self.queue_size > 0 else None
++
++    def __call__(self, loss_dict: dict, pred: torch.Tensor, target: torch.Tensor) -> dict:
++        """Training (grad enabled) also pushes the batch into the queue; validation only reads it."""
++        out = dict(loss_dict)
++        std_loss, cov_loss = pred.new_zeros((), dtype=torch.float32), pred.new_zeros((), dtype=torch.float32)
++        for name, z in (("pred", pred), ("target", target)):
++            current = pool(z)
++            samples = self._with_queue(name, current)
++            if samples.shape[0] >= 2:
++                std_term, cov_term = std_cov_terms(samples)
++                std_loss, cov_loss = std_loss + std_term, cov_loss + cov_term
++            if torch.is_grad_enabled():
++                self._push(name, current)
++        extra = self.accum_steps * (self.std_weight * std_loss + self.cov_weight * cov_loss)
++        out["loss"] = out["loss"] + extra.to(out["loss"].dtype)
++        out["pooled_std_loss"], out["pooled_cov_loss"] = std_loss.detach(), cov_loss.detach()
++        out["pooled_samples"] = torch.tensor(float(samples.shape[0]), device=std_loss.device)
++        return out
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/physics_jepa/test_pooled_queue.py anticollapse-7f9238a/physics_jepa/test_pooled_queue.py
+--- baseline/physics_jepa/test_pooled_queue.py	1969-12-31 19:00:00
++++ anticollapse-7f9238a/physics_jepa/test_pooled_queue.py	2026-12-21 14:28:03
+@@ -0,0 +1,69 @@
++"""Checks for pooled_queue.py. CPU, a few seconds.
++
++Run from baselines/:  python -m physics_jepa.test_pooled_queue
++"""
++import torch
++
++from .pooled_queue import PooledQueueTerms, pool, std_cov_terms
++
++
++def full_batch_loss(maps: torch.Tensor, std_weight: float, cov_weight: float) -> torch.Tensor:
++    std_term, cov_term = std_cov_terms(pool(maps))
++    return 2 * (std_weight * std_term + cov_weight * cov_term)  # prediction and target views, same maps here
++
++
++def check_matches_full_batch_gradient() -> None:
++    """Frozen features: one cycle of 16 micro-batches of 4 (queue 60) gives exactly the gradient of one batch of 64."""
++    torch.manual_seed(0)
++    maps = (torch.randn(64, 16, 4, 4) * 0.5 + torch.randn(1, 16, 4, 4)).requires_grad_(True)
++    full_grad, = torch.autograd.grad(full_batch_loss(maps, 40, 2), maps)
++
++    accum, micro = 16, 4
++    terms = PooledQueueTerms(40, 2, queue_size=60, accum_steps=accum)
++    with torch.no_grad():                                   # warm the queue (validation-style calls do not push)
++        for chunk in maps.detach().split(micro):
++            with torch.enable_grad():
++                terms({"loss": torch.zeros(())}, chunk, chunk)
++    maps.grad = None
++    for chunk in maps.split(micro):                         # second cycle: the queue holds the other 60 clips
++        out = terms({"loss": torch.zeros(())}, chunk, chunk)
++        (out["loss"] / accum).backward()                    # as the trainer does
++    error = float((maps.grad - full_grad).abs().max() / full_grad.abs().max())
++    assert error < 1e-4, error
++    assert float(out["pooled_samples"]) == 64
++    print(f"ok   16 micro-batches of 4 + queue 60 = full-batch gradient of 64 clips (rel. error {error:.1e})")
++
++
++def check_queue_and_validation() -> None:
++    torch.manual_seed(0)
++    terms = PooledQueueTerms(40, 2, queue_size=8, accum_steps=1)
++    for _ in range(5):
++        terms({"loss": torch.zeros(())}, torch.randn(4, 16, 2, 2), torch.randn(4, 16, 2, 2))
++    assert terms.queues["pred"].shape == (8, 16) and not terms.queues["pred"].requires_grad
++    before = terms.queues["pred"].clone()
++    with torch.no_grad():
++        terms({"loss": torch.zeros(())}, torch.randn(4, 16, 2, 2), torch.randn(4, 16, 2, 2))
++    assert torch.equal(before, terms.queues["pred"]), "validation must not change the queue"
++    first = PooledQueueTerms(40, 2, queue_size=8, accum_steps=1)({"loss": torch.zeros(())},
++                                                                 torch.randn(1, 16, 2, 2), torch.randn(1, 16, 2, 2))
++    assert float(first["loss"]) == 0.0, "one sample: no statistics yet, no term"
++    off = PooledQueueTerms(0, 0, queue_size=8, accum_steps=1)
++    assert not off.active
++    print("ok   queue keeps the newest clips, detached; validation does not push; single clip adds nothing; off by default")
++
++
++def check_5d_and_proxy_formula() -> None:
++    """Same numbers as the proxy's pooled_vicreg_terms formula on (B, C, T, H, W) maps with T = 1."""
++    torch.manual_seed(0)
++    maps = torch.randn(32, 16, 4, 4)
++    terms = PooledQueueTerms(1, 1, queue_size=0, accum_steps=1)
++    out = terms({"loss": torch.zeros(())}, maps.unsqueeze(2), maps.unsqueeze(2))
++    std_term, cov_term = std_cov_terms(maps.mean(dim=(-2, -1)))
++    assert torch.allclose(out["pooled_std_loss"], 2 * std_term) and torch.allclose(out["pooled_cov_loss"], 2 * cov_term)
++    print("ok   5-D maps pool over time and space; terms = proxy formula summed over the two views")
++
++
++if __name__ == "__main__":
++    check_matches_full_batch_gradient()
++    check_queue_and_validation()
++    check_5d_and_proxy_formula()
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/physics_jepa/train.py anticollapse-7f9238a/physics_jepa/train.py
+--- baseline/physics_jepa/train.py	2026-12-21 14:28:03
++++ anticollapse-7f9238a/physics_jepa/train.py	2026-12-21 14:28:03
+@@ -6,7 +6,10 @@
+ from torch.nn import MSELoss
+ 
+ import os
++import random
+ from pathlib import Path
++
++import numpy as np
+ from tqdm import tqdm
+ from einops import rearrange
+ import wandb
+@@ -22,8 +25,15 @@
+ from .utils.hydra import compose
+ from .utils.misc import distprint
+ from .utils.train_utils import ddp_setup, gather_losses_and_report
++
++
++def set_seed(seed: int) -> None:
++    """Seed Python, NumPy and PyTorch (all GPUs). DataLoader workers derive their seeds from this."""
++    random.seed(seed)
++    np.random.seed(seed)
++    torch.manual_seed(seed)
++    torch.cuda.manual_seed_all(seed)
+ from .utils.model_summary import summarize_convs
+-from .utils.checkpoint import set_seed, get_rng_states, set_rng_states, save_checkpoint, load_checkpoint
+ from .attentive_pooler import AttentiveClassifier
+ 
+ class Trainer:
+@@ -43,14 +53,13 @@
+         else:
+             self.rank = 0
+             self.world_size = 1
+-            if torch.cuda.is_available():
+-                torch.cuda.set_device(0)
+-        # [infra] CPU fallback so the pipeline can be smoke-tested without a GPU.
+-        self.device = self.rank if torch.cuda.is_available() else "cpu"
++            torch.cuda.set_device(0)
+ 
+-        # [infra] Global seed for reproducibility. The seed is part of the logged config.
+-        self.seed = int(self.train_cfg.get("seed", 42))
+-        set_seed(self.seed + self.rank)
++        # Opt-in seeding: runs without train.seed keep the original unseeded behaviour.
++        seed = self.train_cfg.get("seed", None)
++        if seed is not None:
++            set_seed(int(seed) + self.rank)
++            distprint(f"seed {seed} (+ rank {self.rank})", local_rank=self.rank)
+ 
+         distprint(OmegaConf.to_yaml(self.cfg, resolve=True), local_rank=self.rank)
+ 
+@@ -79,29 +88,15 @@
+         run_name = f"{self.cfg.dataset.name}-{self.cfg.dataset.num_frames}frames-{self.cfg.model.name}-{self.cfg.model.objective}"
+         if self.train_cfg.get("run_name", None) is not None:
+             run_name = f"{run_name}-{self.train_cfg.run_name}"
+-
+-        # [infra] Stable run directory (no timestamp), so a requeued job finds its own checkpoint.
+-        self.run_dir = Path(self.cfg.out_path) / f"{run_name}_seed{self.seed}"
+-        resume_state = None
+-        if self.train_cfg.get("resume", True):
+-            resume_state = load_checkpoint(self.run_dir)
+-        if resume_state is not None:
+-            for component, state_dict in zip(model_components, resume_state["model_state_dicts"]):
+-                component.load_state_dict(state_dict)
+-            optimizer.load_state_dict(resume_state["optimizer"])
+-            distprint(f"[resume] loaded {self.run_dir / 'last.pt'}; continuing from epoch {resume_state['epoch'] + 1}", local_rank=self.rank)
+-
+-        self.wandb_run_id = resume_state.get("wandb_run_id") if resume_state else None
+         if self.rank == 0 and not self.cfg.dry_run:
+-            run = wandb.init(project=self.cfg.get("wandb_project", "physics-jepa"),
+-                entity=self.cfg.get("wandb_entity", None),
++            default_project = "physics-jepa-seeds" if "seed" in self.cfg.out_path else "physics-jepa"
++            wandb.init(
++                project=os.environ.get("WANDB_PROJECT") or default_project,
+                 name=run_name,
+-                id=self.wandb_run_id,
+-                resume="allow",
+-                config=OmegaConf.to_container(self.cfg))
+-            self.wandb_run_id = run.id
++                config=OmegaConf.to_container(self.cfg),
++            )
+ 
+-        self.training_loop(model_components, loss_fn, optimizer, run_name, resume_state=resume_state)
++        self.training_loop(model_components, loss_fn, optimizer, run_name)
+ 
+         if self.world_size > 1:
+             dist.destroy_process_group()
+@@ -110,7 +105,7 @@
+         actual_global_batch_size = self.train_cfg.batch_size * self.world_size
+         return max(self.train_cfg.get("target_global_batch_size", 256) // actual_global_batch_size, 1)
+ 
+-    def training_loop(self, model_components, loss_fn, optimizer, run_name, resume_state=None):
++    def training_loop(self, model_components, loss_fn, optimizer, run_name):
+         # set up gradient accumulation
+         grad_accum_steps = self.set_up_gradient_accumulation()
+         distprint(f"using gradient accumulation with {grad_accum_steps} steps", local_rank=self.rank)
+@@ -141,30 +136,39 @@
+         else:
+             lr_scheduler = None
+ 
+-        # [infra] Restore scheduler position and RNG streams when resuming.
+-        start_epoch = 0
+-        if resume_state is not None:
+-            start_epoch = resume_state["epoch"] + 1
+-            if lr_scheduler is not None and resume_state.get("lr_scheduler") is not None:
+-                # Restore only the position; the schedule itself is rebuilt from the current config.
+-                lr_scheduler.idx = resume_state["lr_scheduler"]["idx"]
+-            set_rng_states(resume_state["rng_states"])
+-
+         if not self.is_iterable_dataset:
+             distprint(f"starting to train w/ {len(self.train_loader)} batches per device", local_rank=self.rank)
+ 
+-        # [infra] Was a timestamped directory; now stable so resume can find it.
+-        out_path = self.run_dir
++        date_str = datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
++        out_path = Path(self.cfg.out_path) / f"{run_name}_{date_str}"
+ 
++        restart_path = self.train_cfg.get("restart_path")
++        if restart_path is not None:
++            restart_path = Path(restart_path)
++        start_epoch = 0
++        if restart_path is not None and restart_path.exists():
++            checkpoint = torch.load(restart_path, map_location="cpu", weights_only=True)
++            if checkpoint["config"] != OmegaConf.to_container(self.cfg, resolve=True):
++                raise ValueError(f"Training config does not match restart checkpoint {restart_path}")
++            for component, state in zip(model_components, checkpoint["models"], strict=True):
++                component.load_state_dict(state)
++            optimizer.load_state_dict(checkpoint["optimizer"])
++            if lr_scheduler is not None:
++                lr_scheduler.load_state_dict(checkpoint["scheduler"])
++            # The training loop can carry partially accumulated gradients across epochs.
++            for group, gradients in zip(optimizer.param_groups, checkpoint["gradients"], strict=True):
++                for parameter, gradient in zip(group["params"], gradients, strict=True):
++                    parameter.grad = gradient.to(parameter.device) if gradient is not None else None
++            start_epoch = checkpoint["next_epoch"]
++            out_path = Path(checkpoint["out_path"])
++            del checkpoint
++            distprint(f"Resuming at epoch {start_epoch} from {restart_path}", local_rank=self.rank)
++
++        epochs = range(start_epoch, self.train_cfg.num_epochs)
+         if self.rank == 0:
+-            epochs = tqdm(range(start_epoch, self.train_cfg.num_epochs), initial=start_epoch, total=self.train_cfg.num_epochs)
+-        else:
+-            epochs = range(start_epoch, self.train_cfg.num_epochs)
++            epochs = tqdm(epochs, initial=start_epoch, total=self.train_cfg.num_epochs)
+ 
+         for epoch in epochs:
+-            epoch_start_time = datetime.datetime.now()
+-            if torch.cuda.is_available():
+-                torch.cuda.reset_peak_memory_stats()
+             if self.train_cfg.get("not_from_embeddings", False): # compute embeddings at each epoch
+                 model_components[0].eval()
+                 model_components[1].train()
+@@ -179,7 +183,7 @@
+             for i, batch in enumerate(self.train_loader):
+                 i += self.train_cfg.get("start_step", 0) # add start step to the global step count
+ 
+-                pred, loss_dict = self.step(batch, model_components, loss_fn, self.device, log=(i == 0 and epoch % 10 == 0))
++                pred, loss_dict = self.step(batch, model_components, loss_fn, self.rank, log=(i == 0 and epoch % 10 == 0))
+                 if i == 0:
+                     distprint(f"train batch {i} pred: {pred[:5]}", local_rank=self.rank)
+                     if 'label' in batch:
+@@ -250,28 +254,23 @@
+                 for i, component in enumerate(model_components):
+                     torch.save(component.state_dict(), out_path / f"{component.__class__.__name__}_{epoch}.pth")
+ 
+-            # [infra] Compute accounting: wall time and peak GPU memory per epoch.
+-            epoch_minutes = (datetime.datetime.now() - epoch_start_time).total_seconds() / 60
+-            peak_mem_gb = torch.cuda.max_memory_allocated() / 1024**3 if torch.cuda.is_available() else 0.0
+-            distprint(f"[compute] epoch {epoch}: {epoch_minutes:.2f} min, peak GPU mem {peak_mem_gb:.2f} GB", local_rank=self.rank)
+-            if self.rank == 0 and not self.cfg.dry_run:
+-                wandb.log({'compute/epoch_minutes': epoch_minutes, 'compute/peak_gpu_mem_gb': peak_mem_gb, 'train/epoch': epoch})
+-
+-            # [infra] Full resumable state, overwritten every epoch (atomic write).
+-            if self.rank == 0:
+-                if not (out_path / "config.yaml").exists():
+-                    out_path.mkdir(parents=True, exist_ok=True)
+-                    OmegaConf.save(self.cfg, out_path / "config.yaml")
+-                save_checkpoint(out_path, {
+-                    "epoch": epoch,
+-                    "model_state_dicts": [component.state_dict() for component in model_components],
++            if self.rank == 0 and restart_path is not None:
++                restart_path.parent.mkdir(parents=True, exist_ok=True)
++                pending_path = restart_path.with_suffix(restart_path.suffix + ".tmp")
++                torch.save({
++                    "next_epoch": epoch + 1,
++                    "out_path": str(out_path),
++                    "config": OmegaConf.to_container(self.cfg, resolve=True),
++                    "models": [component.state_dict() for component in model_components],
+                     "optimizer": optimizer.state_dict(),
+-                    "lr_scheduler": lr_scheduler.state_dict() if lr_scheduler is not None else None,
+-                    "rng_states": get_rng_states(),
+-                    "wandb_run_id": self.wandb_run_id,
+-                    "seed": self.seed,
+-                })
+-                distprint(f"[resume] saved resumable state after epoch {epoch} to {out_path / 'last.pt'}", local_rank=self.rank)
++                    "scheduler": lr_scheduler.state_dict() if lr_scheduler is not None else None,
++                    "gradients": [
++                        [parameter.grad for parameter in group["params"]]
++                        for group in optimizer.param_groups
++                    ],
++                }, pending_path)
++                pending_path.replace(restart_path)
++                print(f"Restart checkpoint saved to {restart_path}", flush=True)
+ 
+         distprint(f"all checkpoints saved to {out_path}", local_rank=self.rank)
+ 
+@@ -319,7 +318,7 @@
+         val_losses_dict = defaultdict(list)
+         for i, batch in enumerate(self.val_loader):
+             with torch.no_grad():
+-                pred, loss_dict = self.step(batch, model_components, loss_fn, self.device)
++                pred, loss_dict = self.step(batch, model_components, loss_fn, self.rank)
+                 if i == 0:
+                     distprint(f"val batch {i} pred: {pred[:5]}", local_rank=self.rank)
+                     if 'label' in batch:
+@@ -418,7 +417,7 @@
+                 component = DDP(component.to(self.rank), device_ids=[self.rank])
+         else:
+             for component in model_components:
+-                component = component.to(self.device)
++                component = component.to(self.rank)
+ 
+         return model_components, loss_fn
+ 
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/physics_jepa/train_jepa.py anticollapse-7f9238a/physics_jepa/train_jepa.py
+--- baseline/physics_jepa/train_jepa.py	2026-12-21 14:28:03
++++ anticollapse-7f9238a/physics_jepa/train_jepa.py	2026-12-21 14:28:03
+@@ -2,12 +2,26 @@
+ from pathlib import Path
+ from omegaconf import OmegaConf
+ 
++from .pooled_queue import PooledQueueTerms
+ from .train import Trainer
+ from .utils.hydra import compose
+ 
+ class JepaTrainer(Trainer):
+     def __init__(self, cfg):
+         super().__init__(cfg)
++        # Optional VICReg terms on the pooled clip vectors, statistics over a queue of recent clips (pooled_queue.py).
++        # Off unless train.pooled_std_coeff or train.pooled_cov_coeff is set.
++        accum_steps = self.set_up_gradient_accumulation()
++        default_queue = accum_steps * self.train_cfg.batch_size - self.train_cfg.batch_size  # B_eff - micro-batch
++        self.pooled_terms = PooledQueueTerms(
++            std_weight=self.train_cfg.get("pooled_std_coeff", 0.0),
++            cov_weight=self.train_cfg.get("pooled_cov_coeff", 0.0),
++            queue_size=self.train_cfg.get("pooled_queue_size", default_queue),
++            accum_steps=accum_steps,
++        )
++        if self.pooled_terms.active:
++            print(f"pooled terms: std {self.pooled_terms.std_weight}, cov {self.pooled_terms.cov_weight}, "
++                  f"queue {self.pooled_terms.queue_size} clips, x{accum_steps} for gradient accumulation", flush=True)
+ 
+     def pred_fn(self, batch, model_components, loss_fn):
+         encoder, predictor = model_components
+@@ -20,6 +34,8 @@
+             loss_dict = loss_fn(pred.unsqueeze(2), tgt_embed.unsqueeze(2))
+         else:
+             loss_dict = loss_fn(pred, tgt_embed)
++        if self.pooled_terms.active:
++            loss_dict = self.pooled_terms(loss_dict, pred, tgt_embed)
+ 
+         return pred, loss_dict
+ 
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/physics_jepa/utils/checkpoint.py anticollapse-7f9238a/physics_jepa/utils/checkpoint.py
+--- baseline/physics_jepa/utils/checkpoint.py	2026-12-21 14:28:03
++++ anticollapse-7f9238a/physics_jepa/utils/checkpoint.py	1969-12-31 19:00:00
+@@ -1,64 +0,0 @@
+-"""Seeding and full training-state checkpointing for preemptible (spot) jobs.
+-
+-Infrastructure only: nothing here changes the model, the loss, or the optimisation
+-math. It lets a run that Slurm requeued after preemption continue from its last
+-completed epoch instead of starting from scratch.
+-"""
+-import os
+-import random
+-from pathlib import Path
+-from typing import Any, Optional
+-
+-import numpy as np
+-import torch
+-
+-CHECKPOINT_NAME = "last.pt"
+-
+-
+-def set_seed(seed: int) -> None:
+-    """Seed Python, NumPy and PyTorch (CPU and all GPUs)."""
+-    random.seed(seed)
+-    np.random.seed(seed)
+-    torch.manual_seed(seed)
+-    torch.cuda.manual_seed_all(seed)
+-
+-
+-def get_rng_states() -> dict[str, Any]:
+-    states = {
+-        "python": random.getstate(),
+-        "numpy": np.random.get_state(),
+-        "torch": torch.get_rng_state(),
+-    }
+-    if torch.cuda.is_available():
+-        states["cuda"] = torch.cuda.get_rng_state_all()
+-    return states
+-
+-
+-def set_rng_states(states: dict[str, Any]) -> None:
+-    random.setstate(states["python"])
+-    np.random.set_state(states["numpy"])
+-    torch.set_rng_state(states["torch"])
+-    if "cuda" in states and torch.cuda.is_available():
+-        torch.cuda.set_rng_state_all(states["cuda"])
+-
+-
+-def save_checkpoint(run_dir: Path, state: dict[str, Any]) -> Path:
+-    """Write `state` to run_dir/last.pt atomically.
+-
+-    The file is written to a temporary path and then renamed. If the job is
+-    preempted mid-write, the previous last.pt is still intact.
+-    """
+-    run_dir.mkdir(parents=True, exist_ok=True)
+-    final_path = run_dir / CHECKPOINT_NAME
+-    tmp_path = run_dir / f"{CHECKPOINT_NAME}.tmp"
+-    torch.save(state, tmp_path)
+-    os.replace(tmp_path, final_path)
+-    return final_path
+-
+-
+-def load_checkpoint(run_dir: Path) -> Optional[dict[str, Any]]:
+-    """Return the saved training state from run_dir/last.pt, or None if there is none."""
+-    path = run_dir / CHECKPOINT_NAME
+-    if not path.exists():
+-        return None
+-    return torch.load(path, map_location="cpu", weights_only=False)
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/pyproject.toml anticollapse-7f9238a/pyproject.toml
+--- baseline/pyproject.toml	1969-12-31 19:00:00
++++ anticollapse-7f9238a/pyproject.toml	2026-12-21 14:28:03
+@@ -0,0 +1,48 @@
++[project]
++name = "baseline"
++version = "0.1.0"
++description = "Add your description here"
++readme = "README.md"
++requires-python = ">=3.12"
++dependencies = [
++    "einops>=0.6.0",
++    "h5py>=3.0.0",
++    "hydra-core>=1.3.0",
++    "numpy>=1.24.0",
++    "omegaconf>=2.3.0",
++    "pillow>=9.0.0",
++    "psutil>=5.0.0",
++    "ruamel-yaml>=0.17.0",
++    "scikit-image>=0.19.0",
++    "scikit-learn>=1.0.0",
++    "the-well>=1.2.0",
++    "timm>=0.9.0",
++    "torch>=2.0.0",
++    "tqdm>=4.0.0",
++    "wandb>=0.15.0",
++]
++
++[build-system]
++requires = ["setuptools>=61"]
++build-backend = "setuptools.build_meta"
++
++[dependency-groups]
++notebook = [
++    "ipykernel",
++    "notebook>=7,<8",
++    "poethepoet",
++]
++
++[tool.poe.tasks.notebook]
++help = "Start Jupyter Notebook from the repository root"
++cmd = "python -m notebook"
++cwd = ".."
++executor = "simple"
++
++[tool.poe.tasks.notebook-kernel]
++help = "Register the project environment with an existing Jupyter server"
++cmd = 'python -m ipykernel install --user --name anticollapse --display-name "Python (anticollapse)"'
++executor = "simple"
++
++[tool.setuptools.packages.find]
++include = ["physics_jepa", "physics_jepa.*"]
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/active_matter/run_bench_batch_size.slurm anticollapse-7f9238a/scripts/active_matter/run_bench_batch_size.slurm
+--- baseline/scripts/active_matter/run_bench_batch_size.slurm	1969-12-31 19:00:00
++++ anticollapse-7f9238a/scripts/active_matter/run_bench_batch_size.slurm	2026-12-21 14:28:03
+@@ -0,0 +1,39 @@
++#!/bin/bash
++#SBATCH --job-name=active-matter-bench-bs
++#SBATCH --account=ds_ga_1008_002-2026fa
++#SBATCH --partition=c12m85-a100-1
++#SBATCH --nodes=1
++#SBATCH --ntasks=1
++#SBATCH --gres=gpu:1
++#SBATCH --cpus-per-task=8
++#SBATCH --time=01:00:00
++
++# Speed and memory check for per-GPU micro-batch sizes with the VICReg setup (config defaults:
++# sim/std/cov 2/40/2). No W&B, no checkpoints. Submit from the repository root:
++#   sbatch baselines/scripts/active_matter/run_bench_batch_size.slurm
++#   BATCH_SIZES="4 8 16 32 64 128" sbatch baselines/scripts/active_matter/run_bench_batch_size.slurm
++#   AMP=1 sbatch baselines/scripts/active_matter/run_bench_batch_size.slurm   # bf16 autocast
++
++set -e
++
++BATCH_SIZES=${BATCH_SIZES:-"4 8 16 32 64"}
++AMP=${AMP:-0}
++amp_flag=""
++amp_tag=""
++if [[ "$AMP" == 1 ]]; then
++  amp_flag="--amp"
++  amp_tag="-bf16"
++fi
++
++cd "$SLURM_SUBMIT_DIR/baselines"
++scratch_dir="/scratch/$USER"
++export THE_WELL_DATA_DIR="${THE_WELL_DATA_DIR:-$scratch_dir}"
++source scripts/env_setup.sh
++
++nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv || true
++
++# shellcheck disable=SC2086  # BATCH_SIZES is a space-separated list on purpose
++exec ./.venv/bin/python -u -m physics_jepa.bench_batch_size \
++  configs/train_activematter_small.yaml \
++  --batch_sizes $BATCH_SIZES $amp_flag \
++  --out "$scratch_dir/bench/batch_size$amp_tag-$SLURM_JOB_ID.json"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/active_matter/run_noreg.slurm anticollapse-7f9238a/scripts/active_matter/run_noreg.slurm
+--- baseline/scripts/active_matter/run_noreg.slurm	1969-12-31 19:00:00
++++ anticollapse-7f9238a/scripts/active_matter/run_noreg.slurm	2026-12-21 14:28:03
+@@ -0,0 +1,46 @@
++#!/bin/bash
++#SBATCH --job-name=active-matter-noreg
++#SBATCH --account=ds_ga_1008_002-2026fa
++#SBATCH --partition=c12m85-a100-1
++#SBATCH --nodes=1
++#SBATCH --ntasks=1
++#SBATCH --gres=gpu:1   # burst rejects --gpus=1 on this partition ("partition is invalid for this job")
++#SBATCH --cpus-per-task=8
++#SBATCH --requeue
++#SBATCH --open-mode=append
++#SBATCH --time=06:00:00   # the partition default is only 1 h; 5 epochs take ~4 h (ETA 3:45 + validation)
++
++# No anti-collapse baseline. Same setup as run_sigreg.slurm, with the VICReg variance and
++# covariance weights set to 0, so the loss is only sim_coeff * MSE(prediction, target).
++# std_loss and cov_loss are still computed and logged (with zero weight) to track collapse.
++
++set -e
++
++SEED=${SEED:-1}               # another seed: SEED=2 sbatch baselines/scripts/active_matter/run_noreg.slurm
++NUM_EPOCHS=${NUM_EPOCHS:-5}   # e.g. NUM_EPOCHS=3 sbatch ... (sets the cosine LR schedule length too)
++
++# Submit from the repository root on the burst cluster.
++cd "$SLURM_SUBMIT_DIR/baselines"
++scratch_dir="/scratch/$USER"
++run_dir="$scratch_dir/checkpoints/active_matter_noreg/job-$SLURM_JOB_ID"
++# Must contain active_matter/data/{train,valid,test}. Override when submitting if the data lives elsewhere.
++export THE_WELL_DATA_DIR="${THE_WELL_DATA_DIR:-$scratch_dir}"
++source scripts/env_setup.sh
++
++export WANDB_MODE=online
++export WANDB_ENTITY=noga-nyu
++export WANDB_PROJECT=JEPA-anti-collapse
++export WANDB_RUN_ID="active-noreg-seed$SEED-$SLURM_JOB_ID"
++export WANDB_RESUME=allow
++
++exec ./.venv/bin/python -u -m physics_jepa.train_jepa \
++  configs/train_activematter_small.yaml \
++  train.std_coeff=0 \
++  train.cov_coeff=0 \
++  train.batch_size=4 \
++  train.num_epochs=${NUM_EPOCHS} \
++  train.report_every=10 \
++  train.run_name=noreg-seed${SEED} \
++  +train.seed=${SEED} \
++  "+train.restart_path=$run_dir/restart.pt" \
++  "out_path=$run_dir"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/active_matter/run_sigreg.slurm anticollapse-7f9238a/scripts/active_matter/run_sigreg.slurm
+--- baseline/scripts/active_matter/run_sigreg.slurm	1969-12-31 19:00:00
++++ anticollapse-7f9238a/scripts/active_matter/run_sigreg.slurm	2026-12-21 14:28:03
+@@ -0,0 +1,35 @@
++#!/bin/bash
++#SBATCH --job-name=active-matter-sigreg
++#SBATCH --nodes=1
++#SBATCH --ntasks=1
++#SBATCH --gpus=1
++#SBATCH --cpus-per-task=8
++#SBATCH --requeue
++#SBATCH --open-mode=append
++
++set -e
++
++# Submit from the repository root on the burst cluster.
++cd "$SLURM_SUBMIT_DIR/baselines"
++scratch_dir="/scratch/$USER"
++run_dir="$scratch_dir/checkpoints/active_matter_sigreg/job-$SLURM_JOB_ID"
++export THE_WELL_DATA_DIR="$scratch_dir"
++source scripts/env_setup.sh
++
++export WANDB_MODE=online
++export WANDB_ENTITY=noga-nyu
++export WANDB_PROJECT=JEPA-anti-collapse
++export WANDB_RUN_ID="active-sigreg-$SLURM_JOB_ID"
++export WANDB_RESUME=allow
++
++exec ./.venv/bin/python -u -m physics_jepa.train_jepa \
++  configs/train_activematter_small.yaml \
++  +model.loss=gaussian_matching \
++  +train.bcs_coeff=1 \
++  +train.num_slices=1024 \
++  train.batch_size=4 \
++  train.num_epochs=5 \
++  train.report_every=10 \
++  train.run_name=sigreg \
++  "+train.restart_path=$run_dir/restart.pt" \
++  "out_path=$run_dir"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/active_matter/run_vicreg_batch_sweep.slurm anticollapse-7f9238a/scripts/active_matter/run_vicreg_batch_sweep.slurm
+--- baseline/scripts/active_matter/run_vicreg_batch_sweep.slurm	1969-12-31 19:00:00
++++ anticollapse-7f9238a/scripts/active_matter/run_vicreg_batch_sweep.slurm	2026-12-21 14:28:03
+@@ -0,0 +1,80 @@
++#!/bin/bash
++#SBATCH --job-name=active-matter-vicreg-bs
++#SBATCH --account=ds_ga_1008_002-2026fa
++#SBATCH --partition=c12m85-a100-1
++#SBATCH --nodes=1
++#SBATCH --ntasks=1
++#SBATCH --gres=gpu:1   # burst rejects --gpus=1 on this partition
++#SBATCH --cpus-per-task=8
++#SBATCH --requeue
++#SBATCH --open-mode=append
++#SBATCH --time=06:00:00   # 5 epochs take ~4.4 h at micro-batch 4; the partition default is only 1 h
++
++# VICReg (config defaults sim/std/cov 2/40/2) at one effective batch size, for the batch-size sweep.
++# Micro-batch stays at 4 (8 runs out of memory on the 40 GB A100, see bench job 50608); gradient
++# accumulation reaches B_EFF. lr uses square-root scaling: lr = 1e-3 * sqrt(B_EFF / 256).
++# Submit from the repository root, one job per batch size:
++#   for b in 16 64 256; do B_EFF=$b sbatch baselines/scripts/active_matter/run_vicreg_batch_sweep.slurm; done
++# Optional: COV_COEFF (VICReg covariance weight, default 2) and SAVE_EVERY (checkpoint every N epochs,
++# default 2). A non-default COV_COEFF is added to the run name, e.g. bs64-cov8-seed1:
++#   B_EFF=64 COV_COEFF=8 SAVE_EVERY=1 sbatch baselines/scripts/active_matter/run_vicreg_batch_sweep.slurm
++# Optional: POOLED_STD / POOLED_COV add VICReg variance / covariance terms on the pooled clip vectors, with
++# statistics over a queue of recent clips (physics_jepa/pooled_queue.py; POOLED_QUEUE clips, default
++# B_EFF - MICRO_BS). Added to the run name, e.g. bs64-pstd40-pcov2-seed1:
++#   B_EFF=64 POOLED_STD=40 POOLED_COV=2 SAVE_EVERY=1 sbatch baselines/scripts/active_matter/run_vicreg_batch_sweep.slurm
++
++set -e
++
++: "${B_EFF:?set B_EFF, the effective batch size (a multiple of MICRO_BS)}"
++MICRO_BS=${MICRO_BS:-4}
++SEED=${SEED:-1}
++NUM_EPOCHS=${NUM_EPOCHS:-5}
++COV_COEFF=${COV_COEFF:-2}
++SAVE_EVERY=${SAVE_EVERY:-2}
++POOLED_STD=${POOLED_STD:-0}
++POOLED_COV=${POOLED_COV:-0}
++tag="bs$B_EFF"
++[[ "$COV_COEFF" != 2 ]] && tag="$tag-cov$COV_COEFF"
++pooled_args=()
++if [[ "$POOLED_STD" != 0 || "$POOLED_COV" != 0 ]]; then
++  [[ "$POOLED_STD" != 0 ]] && tag="$tag-pstd$POOLED_STD"
++  [[ "$POOLED_COV" != 0 ]] && tag="$tag-pcov$POOLED_COV"
++  pooled_args=("+train.pooled_std_coeff=$POOLED_STD" "+train.pooled_cov_coeff=$POOLED_COV")
++  if [[ -n "${POOLED_QUEUE:-}" ]]; then
++    tag="$tag-q$POOLED_QUEUE"
++    pooled_args+=("+train.pooled_queue_size=$POOLED_QUEUE")
++  fi
++fi
++if (( B_EFF % MICRO_BS != 0 )); then
++  echo "B_EFF=$B_EFF is not a multiple of MICRO_BS=$MICRO_BS" >&2
++  exit 1
++fi
++LR=$(awk -v b="$B_EFF" 'BEGIN { printf "%.6g", 1e-3 * sqrt(b / 256) }')
++echo "B_EFF=$B_EFF MICRO_BS=$MICRO_BS grad_accum=$((B_EFF / MICRO_BS)) LR=$LR SEED=$SEED NUM_EPOCHS=$NUM_EPOCHS COV_COEFF=$COV_COEFF SAVE_EVERY=$SAVE_EVERY POOLED_STD=$POOLED_STD POOLED_COV=$POOLED_COV POOLED_QUEUE=${POOLED_QUEUE:-default}"
++
++cd "$SLURM_SUBMIT_DIR/baselines"
++scratch_dir="/scratch/$USER"
++run_dir="$scratch_dir/checkpoints/active_matter_vicreg_bs/$tag-seed$SEED-job-$SLURM_JOB_ID"
++export THE_WELL_DATA_DIR="${THE_WELL_DATA_DIR:-$scratch_dir}"
++source scripts/env_setup.sh
++
++export WANDB_MODE=online
++export WANDB_ENTITY=noga-nyu
++export WANDB_PROJECT=JEPA-anti-collapse
++export WANDB_RUN_ID="active-vicreg-$tag-seed$SEED-$SLURM_JOB_ID"
++export WANDB_RESUME=allow
++
++exec ./.venv/bin/python -u -m physics_jepa.train_jepa \
++  configs/train_activematter_small.yaml \
++  train.batch_size=${MICRO_BS} \
++  +train.target_global_batch_size=${B_EFF} \
++  train.lr=${LR} \
++  train.num_epochs=${NUM_EPOCHS} \
++  train.report_every=10 \
++  train.cov_coeff=${COV_COEFF} \
++  train.save_every=${SAVE_EVERY} \
++  train.run_name=vicreg-${tag}-seed${SEED} \
++  +train.seed=${SEED} \
++  "+train.restart_path=$run_dir/restart.pt" \
++  "out_path=$run_dir" \
++  "${pooled_args[@]}"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/active_matter/sbatch_download_data.sh anticollapse-7f9238a/scripts/active_matter/sbatch_download_data.sh
+--- baseline/scripts/active_matter/sbatch_download_data.sh	2026-12-21 14:28:03
++++ anticollapse-7f9238a/scripts/active_matter/sbatch_download_data.sh	1969-12-31 19:00:00
+@@ -1,48 +0,0 @@
+-#!/bin/bash
+-# Download The Well's active_matter dataset (~52 GB) on a CPU node. This uses no GPU hours,
+-# and a CPU node isn't subject to the 20-minute low-GPU-utilization shutdown.
+-#
+-#   mkdir -p /scratch/$USER/fall26/logs
+-#   sbatch scripts/active_matter/sbatch_download_data.sh
+-#
+-# The download skips files that are already complete. If the job is preempted and
+-# requeued, it continues where it stopped.
+-
+-#SBATCH --job-name=download-active-matter
+-#SBATCH --account=ds_ga_1008_002-2026fa
+-#SBATCH --partition=n2c48m24
+-#SBATCH --nodes=1
+-#SBATCH --ntasks-per-node=1
+-#SBATCH --cpus-per-task=4
+-#SBATCH --mem=16GB
+-#SBATCH --time=08:00:00
+-#SBATCH --requeue
+-#SBATCH --open-mode=append
+-#SBATCH --output=/scratch/%u/fall26/logs/%x_%j.out
+-
+-set -euo pipefail
+-
+-# Burst nodes ship the container runtime as 'singularity'; Torch calls it 'apptainer'. Same tool, same flags.
+-CONTAINER=$(command -v apptainer || command -v singularity)
+-
+-OVERLAY=${OVERLAY:-/scratch/$USER/fall26/physics-jepa.ext3}
+-IMAGE=${IMAGE:-/share/apps/images/cuda13.0.1-cudnn9.13.0-ubuntu-24.04.3.sif}
+-TARGET=${TARGET:-/scratch/$USER/data/active_matter}   # the loader expects <THE_WELL_DATA_DIR>/active_matter/data/{train,valid,test}
+-
+-echo "start $(date -Is) on $(hostname), target ${TARGET}"
+-mkdir -p "${TARGET}"
+-
+-"${CONTAINER}" exec --overlay "${OVERLAY}:ro" "${IMAGE}" /bin/bash -c "
+-    source /ext3/env.sh
+-    conda activate physics-jepa
+-    # huggingface_hub >= 1.0 ships 'hf'; older versions ship 'huggingface-cli'.
+-    if command -v hf >/dev/null; then DL='hf download'; else DL='huggingface-cli download'; fi
+-    \$DL polymathic-ai/active_matter --repo-type dataset --local-dir '${TARGET}'
+-"
+-
+-echo "--- files per split"
+-for split in train valid test; do
+-    echo "${split}: $(find "${TARGET}/data/${split}" -name '*.hdf5' -o -name '*.h5' | wc -l) files"
+-done
+-du -sh "${TARGET}"
+-echo "finished $(date -Is)"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/active_matter/sbatch_gpu_check.sh anticollapse-7f9238a/scripts/active_matter/sbatch_gpu_check.sh
+--- baseline/scripts/active_matter/sbatch_gpu_check.sh	2026-12-21 14:28:03
++++ anticollapse-7f9238a/scripts/active_matter/sbatch_gpu_check.sh	1969-12-31 19:00:00
+@@ -1,42 +0,0 @@
+-#!/bin/bash
+-# Quick check (~1-2 min of one A100) that the container + overlay environment can use the GPU:
+-# prints the driver version and checks that PyTorch's bundled CUDA runtime works with it.
+-#
+-#   sbatch scripts/active_matter/sbatch_gpu_check.sh
+-#   cat /scratch/$USER/fall26/logs/gpu-check_<jobid>.out
+-
+-#SBATCH --job-name=gpu-check
+-#SBATCH --account=ds_ga_1008_002-2026fa
+-#SBATCH --partition=c12m85-a100-1
+-#SBATCH --nodes=1
+-#SBATCH --ntasks-per-node=1
+-#SBATCH --cpus-per-task=2
+-#SBATCH --mem=8GB
+-#SBATCH --gres=gpu:1
+-#SBATCH --time=00:10:00
+-#SBATCH --output=/scratch/%u/fall26/logs/%x_%j.out
+-
+-set -euo pipefail
+-
+-CONTAINER=$(command -v apptainer || command -v singularity)
+-OVERLAY=${OVERLAY:-/scratch/$USER/fall26/physics-jepa.ext3}
+-IMAGE=${IMAGE:-/share/apps/images/cuda13.0.1-cudnn9.13.0-ubuntu-24.04.3.sif}
+-
+-echo "host $(hostname)"
+-nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
+-
+-"${CONTAINER}" exec --nv --overlay "${OVERLAY}:ro" "${IMAGE}" /bin/bash -c "
+-    source /ext3/env.sh
+-    conda activate physics-jepa
+-    python - <<'EOF'
+-import torch
+-print('torch', torch.__version__, '| bundled CUDA', torch.version.cuda)
+-print('cuda available:', torch.cuda.is_available())
+-if torch.cuda.is_available():
+-    print('device:', torch.cuda.get_device_name(0))
+-    x = torch.randn(4096, 4096, device='cuda')
+-    torch.cuda.synchronize()
+-    print('matmul ok, checksum', round((x @ x).float().abs().mean().item(), 3))
+-    print('bf16 supported:', torch.cuda.is_bf16_supported())
+-EOF
+-"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/active_matter/sbatch_train_sigreg_baseline.sh anticollapse-7f9238a/scripts/active_matter/sbatch_train_sigreg_baseline.sh
+--- baseline/scripts/active_matter/sbatch_train_sigreg_baseline.sh	2026-12-21 14:28:03
++++ anticollapse-7f9238a/scripts/active_matter/sbatch_train_sigreg_baseline.sh	1969-12-31 19:00:00
+@@ -1,58 +0,0 @@
+-#!/bin/bash
+-# SIGReg baseline (Step 1 of the brief): the course config as provided, with SIGReg turned on.
+-# Loss math unchanged (decision D1 in PROJECT_LOG.md).
+-#
+-# Submit from the repo root on the HPC:
+-#   mkdir -p /scratch/$USER/fall26/logs
+-#   sbatch scripts/active_matter/sbatch_train_sigreg_baseline.sh
+-# Another seed:  SEED=1 sbatch scripts/active_matter/sbatch_train_sigreg_baseline.sh
+-#
+-# Preemption: --requeue makes Slurm restart the job on the same job ID. The trainer then
+-# finds <out_path>/<run>_seed<SEED>/last.pt and continues from the last finished epoch.
+-
+-#SBATCH --job-name=sigreg-baseline
+-#SBATCH --nodes=1
+-#SBATCH --ntasks-per-node=1
+-#SBATCH --cpus-per-task=8
+-#SBATCH --mem=64GB
+-#SBATCH --gres=gpu:1
+-#SBATCH --time=24:00:00
+-#SBATCH --requeue
+-#SBATCH --open-mode=append
+-#SBATCH --output=/scratch/%u/fall26/logs/%x_%j.out
+-# Course allocation (Brightspace announcement, 2026-11-20): 300 GPU hours per student.
+-#SBATCH --account=ds_ga_1008_002-2026fa
+-#SBATCH --partition=c12m85-a100-1   # 1x A100 40GB (12 CPUs, 85GB RAM, per the partition name)
+-
+-set -euo pipefail
+-
+-# Burst nodes ship the container runtime as 'singularity'; Torch calls it 'apptainer'. Same tool, same flags.
+-CONTAINER=$(command -v apptainer || command -v singularity)
+-
+-SEED=${SEED:-42}
+-REPO=${REPO:-/scratch/$USER/fall26/physical-representation-learning}
+-OVERLAY=${OVERLAY:-/scratch/$USER/fall26/physics-jepa.ext3}
+-IMAGE=${IMAGE:-/share/apps/images/cuda13.0.1-cudnn9.13.0-ubuntu-24.04.3.sif}
+-DATA_DIR=${DATA_DIR:-/scratch/$USER/data}   # must contain active_matter/data/{train,valid,test}
+-WANDB_MODE=${WANDB_MODE:-online}            # set to "offline" if compute nodes have no internet
+-
+-echo "job ${SLURM_JOB_ID} restart_count=${SLURM_RESTART_COUNT:-0} host=$(hostname) seed=${SEED} start=$(date -Is)"
+-nvidia-smi --query-gpu=name,memory.total --format=csv || true
+-
+-module purge || true
+-"${CONTAINER}" exec --nv \
+-    --overlay "${OVERLAY}:ro" \
+-    "${IMAGE}" \
+-    /bin/bash -c "
+-        source /ext3/env.sh
+-        conda activate physics-jepa
+-        cd '${REPO}'
+-        export THE_WELL_DATA_DIR='${DATA_DIR}'
+-        export WANDB_MODE='${WANDB_MODE}'
+-        python -m physics_jepa.train_jepa configs/train_activematter_fall26.yaml \
+-            +model.loss=gaussian_matching \
+-            +train.seed=${SEED} \
+-            train.run_name=sigreg-baseline
+-    "
+-
+-echo "finished $(date -Is)"
+diff -ruN -x __pycache__ -x *.pyc -x uv.lock baseline/scripts/env_setup.sh anticollapse-7f9238a/scripts/env_setup.sh
+--- baseline/scripts/env_setup.sh	2026-12-21 14:28:03
++++ anticollapse-7f9238a/scripts/env_setup.sh	2026-12-21 14:28:03
+@@ -1,15 +1,9 @@
+ #!/bin/bash
+-# Edit this file to match your computing environment, then source it from the
+-# other scripts (it is sourced automatically by all scripts in this directory).
++# The launchers use paths relative to the project root.
++if ! cd -- "$(dirname -- "${BASH_SOURCE:-$0}")/.." || ! source .venv/bin/activate; then
++    echo "From the project root, run 'uv venv' and 'uv pip install -e .' to prepare .venv." >&2
++    [[ $- == *i* ]] && return 1
++    exit 1
++fi
+ 
+-# Load Python module if your cluster uses environment modules, e.g.:
+-# module load python/3.11.7
+-
+-# Activate your virtual environment:
+-source /path/to/your/venv/bin/activate
+-
+-# Navigate to the project root:
+-cd /path/to/physics_jepa_public
+-
+-# Set the path to The Well datasets:
+-export THE_WELL_DATA_DIR=/path/to/the_well/datasets
++export THE_WELL_DATA_DIR="${THE_WELL_DATA_DIR:-${PWD%/*}/data}"
