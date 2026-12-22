@@ -1,0 +1,70 @@
+--- a/physics_jepa/train.py
++++ b/physics_jepa/train.py
+@@ -109,10 +109,35 @@
+         date_str = datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
+         out_path = Path(self.cfg.out_path) / f"{run_name}_{date_str}"
+ 
++        restart_path = self.train_cfg.get("restart_path")
++        first_epoch = 0
++        if restart_path is not None:
++            if self.world_size != 1:
++                raise ValueError("Epoch restart currently supports one GPU")
++            restart_path = Path(restart_path)
++            out_path = restart_path.parent
++            out_path.mkdir(parents=True, exist_ok=True)
++            config_path = out_path / "config.yaml"
++            if not config_path.exists():
++                OmegaConf.save(self.cfg, config_path)
++            parameters = [p for model in model_components for p in model.parameters()]
++            if restart_path.is_file():
++                state = torch.load(restart_path, map_location="cpu", weights_only=True)
++                for model, weights in zip(model_components, state["models"], strict=True):
++                    model.load_state_dict(weights)
++                optimizer.load_state_dict(state["optimizer"])
++                if lr_scheduler is not None:
++                    lr_scheduler.load_state_dict(state["scheduler"])
++                for parameter, gradient in zip(parameters, state["gradients"], strict=True):
++                    parameter.grad = None if gradient is None else gradient.to(parameter.device)
++                torch.set_rng_state(state["torch_rng"])
++                torch.cuda.set_rng_state(state["cuda_rng"])
++                first_epoch = state["next_epoch"]
++                print(f"Resuming after {first_epoch} completed epochs", flush=True)
++
++        epochs = range(first_epoch, self.train_cfg.num_epochs)
+         if self.rank == 0:
+-            epochs = tqdm(range(self.train_cfg.num_epochs))
+-        else:
+-            epochs = range(self.train_cfg.num_epochs)
++            epochs = tqdm(epochs)
+         for epoch in epochs:
+             if self.train_cfg.get("not_from_embeddings", False): # compute embeddings at each epoch
+                 model_components[0].eval()
+@@ -183,7 +208,27 @@
+             val_losses_dict = self.val(model_components, loss_fn, epoch)
+             if val_losses_dict is not None:
+                 distprint(f"Epoch {epoch} val loss: {val_losses_dict['val/loss']}", local_rank=self.rank)
+-            if self.rank == 0 and (epoch+1) % self.train_cfg.save_every == 0 and epoch > 0:
++            if restart_path is not None:
++                model_states = [model.state_dict() for model in model_components]
++                for model, weights in zip(model_components, model_states, strict=True):
++                    weights_path = out_path / f"{model.__class__.__name__}_{epoch}.pth"
++                    temp_path = weights_path.with_suffix(".tmp")
++                    torch.save(weights, temp_path)
++                    os.replace(temp_path, weights_path)
++                state = {
++                    "models": model_states,
++                    "optimizer": optimizer.state_dict(),
++                    "scheduler": lr_scheduler.state_dict() if lr_scheduler is not None else None,
++                    "gradients": [parameter.grad for parameter in parameters],
++                    "torch_rng": torch.get_rng_state(),
++                    "cuda_rng": torch.cuda.get_rng_state(),
++                    "next_epoch": epoch + 1,
++                }
++                temp_path = restart_path.with_suffix(".tmp")
++                torch.save(state, temp_path)
++                os.replace(temp_path, restart_path)
++                print(f"Saved checkpoint after epoch {epoch + 1} to {out_path}", flush=True)
++            elif self.rank == 0 and (epoch+1) % self.train_cfg.save_every == 0 and epoch > 0:
+                 if not out_path.exists():
+                     out_path.mkdir(parents=True)
+                     cfg_path = out_path / f"config.yaml"

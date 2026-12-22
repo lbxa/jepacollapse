@@ -1,0 +1,96 @@
+{
+  "models": [
+    {
+      "label": "VICReg control",
+      "checkpoint": "/scratch/ng3459/fall26/checkpoints/vicreg-continuous-control-seed1-8ep-73169/ConvEncoder_3.pth",
+      "top3_explained_variance": [
+        0.7423434629361146,
+        0.09558089415669972,
+        0.0788731019119432
+      ],
+      "trajectories": [
+        {
+          "mean_step_l2": 0.2002373627828474,
+          "mean_turning_cosine": 0.5513152096333941,
+          "within_track_rms_spread": 0.07175581416700975
+        },
+        {
+          "mean_step_l2": 0.5131616464972663,
+          "mean_turning_cosine": 0.020908502999083423,
+          "within_track_rms_spread": 0.07712388278699267
+        },
+        {
+          "mean_step_l2": 0.6096767123318954,
+          "mean_turning_cosine": 0.4311989869387509,
+          "within_track_rms_spread": 0.1394974823599995
+        }
+      ]
+    },
+    {
+      "label": "VICReg + continuous motion",
+      "checkpoint": "/scratch/ng3459/fall26/checkpoints/vicreg-continuous16-seed1-8ep-56780/ConvEncoder_3.pth",
+      "top3_explained_variance": [
+        0.7814269867590122,
+        0.07555388693164627,
+        0.07050324935401613
+      ],
+      "trajectories": [
+        {
+          "mean_step_l2": 0.2012068107085174,
+          "mean_turning_cosine": 0.5398782862075052,
+          "within_track_rms_spread": 0.07170416096346749
+        },
+        {
+          "mean_step_l2": 0.5145088551579289,
+          "mean_turning_cosine": 0.009389094046916199,
+          "within_track_rms_spread": 0.07582499295662898
+        },
+        {
+          "mean_step_l2": 0.6095753887152733,
+          "mean_turning_cosine": 0.41795213559458383,
+          "within_track_rms_spread": 0.13852828260165603
+        }
+      ]
+    },
+    {
+      "label": "Plain SVReg",
+      "checkpoint": "/scratch/ng3459/fall26/checkpoints/svreg-seed1-50314/ConvEncoder_3.pth",
+      "top3_explained_variance": [
+        0.7991007675806736,
+        0.09357984685468639,
+        0.053201370697139226
+      ],
+      "trajectories": [
+        {
+          "mean_step_l2": 0.36800131551479004,
+          "mean_turning_cosine": 0.9505468199136493,
+          "within_track_rms_spread": 0.17701643701808942
+        },
+        {
+          "mean_step_l2": 0.6721784580578261,
+          "mean_turning_cosine": 0.7078238014917775,
+          "within_track_rms_spread": 0.22170663721319742
+        },
+        {
+          "mean_step_l2": 0.8625373703218875,
+          "mean_turning_cosine": 0.641308602429398,
+          "within_track_rms_spread": 0.32574951203130115
+        }
+      ]
+    }
+  ],
+  "trajectories": [
+    {
+      "shard": "active_matter_L_10.0_zeta_15.0_alpha_-1.0.hdf5",
+      "parameters": "\u03b1 = -1   \u03b6 = 15"
+    },
+    {
+      "shard": "active_matter_L_10.0_zeta_15.0_alpha_-4.0.hdf5",
+      "parameters": "\u03b1 = -4   \u03b6 = 15"
+    },
+    {
+      "shard": "active_matter_L_10.0_zeta_5.0_alpha_-4.0.hdf5",
+      "parameters": "\u03b1 = -4   \u03b6 = 5"
+    }
+  ]
+}
