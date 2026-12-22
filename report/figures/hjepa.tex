@@ -11,22 +11,22 @@
 \sbox{\hjFrames}{\includegraphics[width=112.6125mm,height=8.6mm]{figures/hjepa-frames}}
 \begin{tikzpicture}[
   x=1mm,y=1mm,inner sep=0pt,outer sep=0pt,
-  font=\small,text=paperInk,line width=.6pt,line join=round,
+  font=\small,text=black,line width=.6pt,line join=round,
   heading/.style={font=\sffamily\bfseries\footnotesize,text height=1.9mm,text depth=.5mm},
   label text/.style={font=\sffamily\footnotesize},
   flow/.style={draw=paperInk!80,-{Stealth[length=1.5mm,width=1.3mm]}},
   state/.style={rounded corners=.8mm,minimum width=7.2mm,minimum height=5.2mm,
-                fill=paperBlue,text=white},
+                fill=paperBlue!20,text=black},
   sample/.style={draw=paperBlue!75,fill=paperBlue!4,rounded corners=1.4mm}
 ]
   \foreach \y/\lev/\step in {19/1/2,38/2/4}{
     \node[heading,anchor=west] at (0,\y) {Level \lev};
-    \node[label text,anchor=west,text=paperBlue] at (0,\y-4.3) {+\step\ frames};
+    \node[label text,anchor=west,text=black] at (0,\y-4.3) {+\step\ frames};
   }
   \node[heading,anchor=west] at (0,-4.33) {Frames};
   \draw[flow] (16.5,-13) -- (106.5,-13);
   \foreach \t in {0,...,13}{
-    \draw[paperInk!80] (18.75+6.5*\t,-13) -- ++(0,-.95)
+    \draw[draw=paperInk!80] (18.75+6.5*\t,-13) -- ++(0,-.95)
       node[label text,below=1mm] {\t};
   }
 
@@ -37,7 +37,7 @@
     \begin{scope}[shift={(0,#2)}]
       \draw[draw=paperBlue,fill=paperBlue!5] (-3.5,0) -- (3.5,0) -- (3.5,2.8)
         arc[start angle=0,end angle=180,radius=3.5mm] -- cycle;
-      \node[text=paperBlue!85!black] at (0,2.8) {$E_{#1}$};
+      \node[text=black] at (0,2.8) {$E_{#1}$};
     \end{scope}
   }
   \foreach \i in {0,...,6}{
@@ -57,7 +57,7 @@
       \hjEncoder{1}{6.1}
       \ifnum\i<3
         \draw[flow] (0,12.4) -- (0,16.3);
-        \node[state,fill=paperBlue!12,text=paperBlue!80!black] at (0,19) {$s_{\i}$};
+        \node[state,fill=paperBlue!12,text=black] at (0,19) {$s_{\i}$};
       \else
         \draw[flow] (0,12.4) -- (0,15.2);
         \node[state] at (0,19) {$s_{\i}$};
@@ -81,21 +81,21 @@
   \foreach \y/\lev/\symb/\targetidx/\horizon in {29/2/u/3/4,-1/1/s/6/2}{
     \begin{scope}[shift={(0,\y)}]
       \node[heading,anchor=west] at (113,9) {Level \lev};
-      \node[heading,anchor=east,text=paperOrange] at (\panelRight,9) {\horizon\ frames ahead};
+      \node[heading,anchor=east,text=black] at (\panelRight,9) {\horizon\ frames ahead};
       \foreach \k in {0,1,2}{
         \pgfmathtruncatemacro{\idx}{\targetidx-3+\k}
         \pgfmathtruncatemacro{\firstframe}{\horizon*\idx}
         \pgfmathtruncatemacro{\lastframe}{\firstframe+1}
         \node[state] at (116.6+9*\k,0) {$\symb_{\idx}$};
-        \node[label text,text=paperInk!85] at (116.6+9*\k,-5.5) {\firstframe--\lastframe};
+        \node[label text,text=black] at (116.6+9*\k,-5.5) {\firstframe--\lastframe};
       }
       \draw[flow] (138.8,0) -- (143,0);
       \draw[paperOrange,fill=paperOrange!5] (143.1,-3.5) -- (145.9,-3.5)
         arc[start angle=-90,end angle=90,radius=3.5mm] -- (143.1,3.5) -- cycle;
-      \node[text=paperOrange!90!black] at (145.9,0) {$F_{\lev}$};
+      \node[text=black] at (145.9,0) {$F_{\lev}$};
       \draw[flow,draw=paperOrange] (149.4,0) -- (155.5,0);
-      \node[text=paperOrange!90!black,font=\normalsize] at (159,0) {$\hat{\symb}_{\targetidx}$};
-      \draw[paperInk!80,{Stealth[length=1.3mm]}-{Stealth[length=1.3mm]}]
+      \node[text=black,font=\normalsize] at (159,0) {$\hat{\symb}_{\targetidx}$};
+      \draw[draw=paperInk!80,{Stealth[length=1.3mm]}-{Stealth[length=1.3mm]}]
         (159,-2.6) -- (159,-9.2) node[midway,right=2mm] {$\mathcal{L}_{\mathrm{pred}}^{(\lev)}$};
       \node[label text,anchor=east] at (153,-12) {Target for frames 12--13};
       \node[state] at (159,-12) {$\symb_{\targetidx}$};

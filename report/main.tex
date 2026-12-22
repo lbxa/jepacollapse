@@ -8,8 +8,9 @@
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta}
 \input{figures/palette.tex}
-% After review, change the body to {#1} to restore the surrounding text color.
-\DeclareRobustCommand{\lucas}[1]{{\color{paperBlue}#1}}
+\DeclareRobustCommand{\lucas}[1]{#1}
+% Blue marks text changed on 21 Dec after Lucas's last edits, for his approval. After review, change the body to {#1}.
+\DeclareRobustCommand{\review}[1]{{\color{paperBlue}#1}}
 \usepackage{subcaption}
 \usepackage{booktabs} % for professional tables
 
@@ -55,17 +56,14 @@
 \theoremstyle{remark}
 \newtheorem{remark}[theorem]{Remark}
 
-% Todonotes is useful during development; simply uncomment the next line
-%    and comment out the line below the next line to turn off comments
-%\usepackage[disable,textsize=tiny]{todonotes}
-\usepackage[textsize=tiny]{todonotes}
+\review{\hypersetup{allcolors=black}}
 
-\icmltitlerunning{Representation Collapse on Active Matter}
+\review{\icmltitlerunning{\fontsize{8}{10}\selectfont Understanding the Limits of Regularization in JEPA for Active Matter}}
 
 \begin{document}
 
 \twocolumn[
-  \icmltitle{Representation Collapse on Active Matter}
+  \review{\icmltitle{Understanding the Limits of Regularization in JEPA for Active Matter}}
 
   \begin{icmlauthorlist}
     \icmlauthor{Lucas Barbosa}{nyu}
@@ -100,9 +98,8 @@
 % Or, if applicable, use the standard equal contribution text:
 % \printAffiliationsAndNotice{\icmlEqualContribution}
 
-% Planning copy. Replace prompts with team-written prose before submission.
 \begin{abstract}
-\textbf{TODO - when paper is finished} In four to six sentences, introduce the Active Matter task and the collapse problem. Lead with pooled VICReg, then introduce optical flow and hierarchy. Give the strongest verified probe result with its split and comparator. End with what the evidence supports about preserving useful information.
+\review{Joint-Embedding Predictive Architectures (JEPAs) learn representations by predicting future states in embedding space, making them susceptible to representation collapse. In this work, we investigate how different regularization strategies and architectural choices affect representation collapse and the recovery of physical parameters in the Active Matter dataset from \textit{The Well}. We find that representations can maintain a high effective rank despite exhibiting negligible variation across clips. We also identify a form of collapse in which features vary across spatial positions but become nearly identical after spatial averaging. To address this, we introduce pooled VICReg, which applies additional variance and covariance penalties directly to spatially averaged representations. We also explore sliced variance regularization, optical-flow-based regularization, and hierarchical prediction. Our submitted pooled VICReg model achieved a test MSE of 0.219 and 0.251 using linear and $k$-nearest neighbor probes, respectively. Our findings highlight the importance of evaluating and preventing collapse at the level of the representations used for downstream tasks.}
 \end{abstract}
 
 \section{Introduction}
@@ -112,23 +109,22 @@ We study how well representations learned by predicting the dynamics of active m
 
 We use a Joint-Embedding Predictive Architecture (JEPA) to predict the representation of a future state from a sequence of observed frames~\citep{lecun2022path,qu2026representation}. JEPA computes the prediction loss in embedding space by comparing the predicted embedding with the encoder's representation of the future state.
 
-Because the encoder also produces the prediction targets, the model can achieve a low prediction loss even when its representations capture little variation across samples. We examine four forms of representation collapse. In \emph{complete collapse}, the encoder maps every input to the same embedding. In \emph{dimensional collapse}, most of the variation across embeddings is concentrated in a few directions~\citep{jing2022dimensional}. In \emph{scale collapse}, the overall spread of the embeddings shrinks toward zero, even if variation remains distributed across many directions~\citep[cf. the EEG example in][App.~E]{guetschel2026masking}. In \emph{average collapse} the spread of the pooled average values of the embeddings shrinks to zero; this is collapse as our probe only receives these pooled averages.
+\review{Because the encoder also produces the prediction targets, the model can achieve a low prediction loss even when its representations capture little variation across samples. We examine three forms of representation collapse. In \emph{scale collapse}, the overall spread of the embeddings shrinks toward zero, even if variation remains distributed across many directions. In \emph{dimensional collapse}, most of the variation across embeddings is concentrated in a few directions~\citep{jing2022dimensional}. In \emph{average collapse}, features vary across spatial positions within a clip, but their spatial averages vary little between clips.}
 
 We investigate how different regularization strategies and architectural choices affect these forms of collapse. To evaluate whether the learned representations preserve information about $\alpha$ and $\zeta$, we freeze the encoder and fit linear and $k$-nearest neighbor ($k$-NN) regression probes to predict both parameters.
 
 \section{Related Work}
-% Replace each list with one short paragraph. Verify original sources before citing them.
 \subsection{JEPA for Active Matter}
 In his paper \textit{A Path Towards Autonomous Machine Intelligence}, \citet{lecun2022path} introduced the Joint-Embedding Predictive Architecture (JEPA), which learns to predict the latent representation of one input from that of another. In the context of temporal data, JEPA predicts the latent representation of future frames from observed frames without requiring reconstruction in pixel space.
 
 Later, \citet{qu2026representation} applied JEPA to physical simulations and researched whether the learned representations could be used to recover the underlying physical parameters. Their findings showed that methods operating in latent space outperformed those optimizing pixel-level prediction objectives on downstream parameter estimation tasks. Their implementation serves as the baseline for our experiments.
 
-\subsection{SIGReg, VICReg and Representation Collapse}
-Since JEPA computes its prediction loss in embedding space, the encoder can map all inputs to the same representation, allowing the model to achieve zero prediction loss. This makes JEPA susceptible to representation collapse~\citep{assran2023ijepa}. Several regularization methods have been implemented to address this issue~\citep[e.g., C-JEPA,][Sec.~3.3]{mo2024connecting}.
-
-\citet{balestriero2025lejepa} introduced Sketched Isotropic Gaussian Regularization (SIGReg), which encourages embeddings to follow an isotropic Gaussian distribution by matching their projections onto random directions to a standard normal distribution.
+\subsection{\review{VICReg, SIGReg and Representation Collapse}} % GEORGE
+\review{Since JEPA computes its prediction loss in embedding space, the encoder can map all inputs to the same representation, allowing the model to achieve zero prediction loss. This makes JEPA susceptible to representation collapse~\citep{assran2023ijepa}. In C-JEPA, \citet{mo2024connecting} addressed this problem by incorporating VICReg into the JEPA training objective.}
 
 \citet{bardes2022vicreg} introduced Variance-Invariance-Covariance Regularization (VICReg), which encourages agreement between representations of different views of the same input while maintaining sufficient variance across samples and reducing redundancy between embedding dimensions.
+
+\review{\citet{balestriero2025lejepa} introduced Sketched Isotropic Gaussian Regularization (SIGReg), which encourages embeddings to follow an isotropic Gaussian distribution by matching their projections onto random directions to a standard normal distribution.}
 
 \subsection{Hierarchical Prediction Across Timescales}
 Predictors can share a latent space across forecast horizons~\citep{zhang2026planning} or learn separate representations of fast and slow changes~\citep{saxena2021clockwork}.
@@ -136,7 +132,7 @@ In hierarchical JEPA (H-JEPA), higher levels predict farther ahead~\citep{lecun2
 In Visual AntMaze, probes of an action-conditioned H-JEPA recovered position at every level, while the faster-changing body state became harder to recover with depth~\citep{zhang2026hjepa}.
 The parameters $\alpha$ and $\zeta$ remain fixed throughout each Active Matter simulation~\citep{maddu2024learning,ohana2024well}. We test whether a second prediction timescale makes these parameters easier to recover from frozen representations.
 
-\section{Methods [TODO - shared]}
+\section{Methods}
 As part of this study, we first evaluated three baselines: JEPA without anti-collapse regularization, JEPA with SIGReg, and JEPA with VICReg. We then explored several alternative approaches to preventing representation collapse through modifications to the regularization objective and model architecture.
 
 \subsection{Baselines}
@@ -145,16 +141,16 @@ We retained the encoder and predictor from the provided JEPA implementation \cit
 
 \subsubsection{SIGReg}
 We used the SIGReg implementation provided in the baseline codebase \citep[reference code]{qu2026representation}. The predicted and target embeddings were each flattened into a single vector per clip before applying the regularization term. We used 1,024 random projections and weighted the JEPA prediction loss and SIGReg penalty by 2 and 1, respectively. We used 16-frame clips at a resolution of $224\times224$ and set the random seed to 1.
-\lucas{We computed SIGReg separately for predictions and targets on each two-clip microbatch. A full update accumulated gradients over 128 microbatches (256 clips). We evaluated SIGReg at epoch~20.}
+\review{GPU memory constraints limited each microbatch to two clips. We accumulated gradients over 128 microbatches (256 clips) per optimizer update, but computed SIGReg separately for predictions and targets within each microbatch. Each projected distribution was therefore estimated from only two samples. We evaluated SIGReg at epoch~20.}
 
 \subsubsection{VICReg}
-% W&B jepa-e009-83081-seed1, step 21880, collapse artifact v11.
-We used the VICReg implementation provided in the baseline codebase \citep{qu2026representation}. We treated each spatial and temporal position in the predicted and target embeddings as a separate feature vector. We weighted the prediction, variance and covariance terms by 2, 40 and 2, respectively. We used 16-frame clips at $224\times224$ resolution, seed 1 and a microbatch size of 2. We accumulated gradients over four steps for a target effective batch size of 8 and evaluated the epoch-20 checkpoint (21,880 updates).
+% W&B jepa-e009-83081-seed1, step 547, collapse artifact v1.
+\review{We used the VICReg implementation provided in the baseline codebase \citep{qu2026representation}. We treated each spatial and temporal position in the predicted and target embeddings as a separate feature vector. We weighted the prediction, variance and covariance terms by 2, 40 and 2, respectively. We used 16-frame clips at $224\times224$ resolution, seed 1 and a microbatch size of 2. We accumulated gradients over four steps for a target effective batch size of 8 and evaluated the checkpoint at optimizer step~547.}
 
 
 \subsection{Pooled VICReg}
 \label{sec:pooled-vicreg}
-The VICReg baseline computes its variance and covariance terms over all spatial positions of all clips in a batch. The baseline probes receive one 128-dimensional vector per clip, obtained by averaging the $14\times14$ feature map. For example, rotating a map with positive values on one half and equally large negative values on the other changes the spatial pattern while preserving its zero mean.
+\review{The VICReg baseline computes its variance and covariance terms over all spatial positions of all clips in a batch. The baseline probes receive one 128-dimensional vector per clip, obtained by averaging the $14\times14$ feature map. For example, rotating a map with positive values on one half and equally large negative values on the other changes the spatial pattern while preserving its zero mean. An encoder that outputs such a map, rotated differently for each clip, satisfies the variance criterion of VICReg, yet all of the clips have the same spatial mean.} % GEORGE
 
 Let $h_{ip}$ denote one channel at position $p$ of clip $i$, and $\bar h_i$ its spatial mean. With uniform weights over clips and positions, the law of total variance gives
 \begin{equation}
@@ -163,9 +159,9 @@ Let $h_{ip}$ denote one channel at position $p$ of clip $i$, and $\bar h_i$ its 
 \end{equation}
 VICReg constrains the left-hand side. A probe on spatial means only has access to the term on the right. We say that an encoder is \emph{average collapsed} when the between-clip term is a negligible fraction of the total (\cref{sec:average-collapse}).
 
-Our contribution is to constrain the between-clip term, we add the VICReg variance and covariance penalties, computed on the clip means $\bar{\mathbf h}_i\in\mathbb{R}^{128}$ with the baseline coefficients (40 and 2), to the standard baseline loss~\citep[cf. the local and global losses in VICRegL,][Fig.~1]{bardes2022vicregl}. The penalties are computed separately for the predicted and target maps and summed.
+\review{VICRegL combines losses on local and global image features~\citep{bardes2022vicregl}. In our setting, we constrain the between-clip term directly. We add the VICReg variance and covariance penalties, computed on the clip means $\bar{\mathbf h}_i\in\mathbb{R}^{128}$ with the baseline coefficients (40 and 2), to the standard baseline loss. The penalties are computed separately for the predicted and target maps and summed.} % GEORGE
 \lucas{Centering $m$ clip means makes their sum zero, so the $128\times128$ sample covariance has rank at most $\min(128,m-1)$. Our four-clip microbatches therefore allow rank at most three. Following MoCo's queue design~\citep{he2020momentum}, each branch retains 60 past clip means without gradients. Combining these with the four current clips raises the bound to 63. We multiply the pooled terms by 16 to cancel the trainer's division by the number of accumulation steps.}
-\Cref{sec:pooling-ablation} isolates the effect of the pooled terms at fixed batch size.
+\review{\Cref{sec:pooling-ablation} isolates the effect of the pooled terms at fixed batch size. Pooled VICReg was our best-performing method, and we use it for the final evaluation (\cref{sec:final-test}).} % GEORGE
 
 \subsection{Alternative Approaches Explored} % GEORGE
 \subsubsection{Sliced Variance Regularization (SVReg)}
@@ -193,7 +189,7 @@ Another direction we wanted to explore was whether encouraging the encoder to pr
 
 We estimated optical flow between consecutive frames of each observed clip using the method of \citet{farneback2003flow}. We averaged the median flow magnitudes across frame pairs and converted each clip’s score to a percentile $p_i\in[0,1]$ among training clips.
 
-For each clip, we pooled the last 16 context channels over space and time and normalized the resulting vector $z_i$ to unit length. For pairs in the same batch with $d_{ij}=|p_i-p_j|\geq 0.25$, we penalized embeddings that were too close~\citep[cf. the fixed margin in][]{hadsell2006dimensionality}:
+\review{For each clip, we pooled the last 16 context channels over space and time and normalized the resulting vector $z_i$ to unit length. We adapted the contrastive loss of \citet{hadsell2006dimensionality} by replacing the fixed margin with one proportional to the gap in motion percentiles. For pairs in the same batch with $d_{ij}=|p_i-p_j|\geq 0.25$, we used the following penalty.}
 \[
 \ell_{ij}=\max(0,\,0.5d_{ij}-\|z_i-z_j\|_2)^2.
 \]
@@ -211,7 +207,7 @@ At level~$\ell$, encoder $E_\ell$ combines a window of $W_\ell$ consecutive inpu
 \end{equation}
 Windows overlap when $S_\ell<W_\ell$ and skip inputs when $S_\ell>W_\ell$.
 
-The context length $C_\ell$ limits how many states the predictor sees. In frames, let $\Delta_\ell$ denote the spacing between window starts, $R_\ell$ the span of one state~\citep[cf.][]{araujo2019receptive} and $H_\ell$ the span of a full context. Both spans include any gaps. With $\Delta_0=R_0=1$,
+\review{The context length $C_\ell$ limits how many states the predictor sees. We use the receptive field calculation of \citet{araujo2019receptive} along the time axis. In frames, let $\Delta_\ell$ denote the spacing between window starts, $R_\ell$ the span of one state, and $H_\ell$ the span of a full context. Both spans include any gaps. With $\Delta_0=R_0=1$,}
 \begin{equation}
   \label{eq:hjepa-span}
   \begin{aligned}
@@ -295,55 +291,59 @@ To measure average collapse, we divide the between-clip variance in \cref{eq:tot
 \label{sec:results}
 \subsection{Collapse Analysis}
 \label{sec:collapse-analysis}
-Training length, windows per update and clip length vary across methods. We therefore treat the comparisons across encoders as descriptive. To isolate the effect of the pooled terms, we compare VICReg and pooled VICReg at batch size 64 and epoch~5.
+\review{We examined three forms of representation collapse across our experiments. Training length, effective batch size and clip length vary across methods. We therefore treat the comparisons across encoders as descriptive. To isolate the effect of the pooled terms, we compare VICReg and pooled VICReg at batch size 64 and epoch~5.}
 
 \subsubsection{Scale Collapse}
 \label{sec:scale-collapse}
+
+\review{Scale collapse occurs when the variation across representations approaches zero. Since effective rank is invariant to uniform rescaling, an encoder can retain a high effective rank even as its representations become nearly identical. We therefore measure the RMS spread of the embeddings alongside their effective rank.}
+
+\review{JEPA without regularization and SIGReg showed signs of scale collapse at step~700 (\cref{tab:dimensional}). Their RMS spreads were $2.84\times10^{-6}$ and $3.22\times10^{-6}$, respectively, despite RankMe values of 75.2 and 68.7. VICReg had an RMS spread of 0.114 at step~547.}
+
+\review{At batch size 64 and epoch~5, adding pooled regularization increased the RMS spread from 0.119 to 0.246 for the first seed and from 0.118 to 0.167 for the second.}
+
+\review{SVReg maintained an RMS spread of 0.394 at epoch~20, while VICReg with optical flow maintained a spread of 0.195 at epoch~8.}
+
 % E010, seed 4, contexts 11/3, run hjepa-e010-83765-seed4-l1-w2s2c11_l2-w1s2c3.
 % index/E010/geometry.tsv and collapse_{547,2188}.npz, level_{1,2}/singular_values.
 % Each level has 1,024 features, so the combined squared spread is (s_1^2 + s_2^2)/2.
-\lucas{For H-JEPA with $(C_1,C_2)=(11,3)$ and seed~4, RMS spread fell by factors of 1,092 at level~1 and 904 at level~2 between updates 547 and 2,188. For the two grids concatenated per clip, it fell from $0.188$ to $1.84\times10^{-4}$. All 1,024 singular values decreased at each level. On the full level~2 grid, RankMe rose from 198.8 to 560.4 and covariance rank from 44.2 to 147.8.}
+\review{H-JEPA exhibited a similar discrepancy between scale and effective rank. For the $(11,3)$ configuration (seed~4), the RMS spread of the concatenated feature grids decreased from 0.188 to $1.84\times10^{-4}$ between updates 547 and 2,188, while RankMe on the full second-level grid increased from 198.8 to 560.4.}
 
 \subsubsection{Dimensional Collapse}
 \label{sec:dimensional-collapse}
-\begin{table}[t]
-\caption{Validation clip means, one run per method. PC1 gives the variance explained by the first component. The PCs column counts the components needed to explain 90\% of the variance. Cov. denotes covariance rank. Pooled VICReg uses the first reported seed at batch size 64. H-JEPA uses 64 spatial means per clip (eight level~2 states with eight channels each).}
+\begin{table*}[t]
+\caption{\review{Validation clip means, one run per method. PC1 gives the variance explained by the first component. The PCs column counts the components needed to explain 90\% of the variance. Cov. denotes covariance rank. RMS spread measures the absolute spread of centered clip means. Pooled VICReg uses the first reported seed at batch size 64. H-JEPA uses 64 spatial means per clip (eight level~2 states with eight channels each).}}
 \label{tab:dimensional}
 \centering
 \small
 \setlength{\tabcolsep}{1.5pt}
-\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
 \toprule
-Encoder & Epoch & PC1 (\%) & PCs & RankMe & Cov. \\
+\review{Encoder} & \review{Optimizer steps} & \review{PC1 (\%)} & \review{PCs} & \review{RankMe} & \review{Cov.} & \review{RMS spread} \\
 \midrule
-No regularizer & 20 & 25 & 26 & 75.2 & 17.2 \\
-SIGReg & 20 & 31 & 20 & 68.7 & 15.0 \\
-VICReg & 20 & 5.5 & 79 & 114.3 & 83.8 \\
-Pooled VICReg & 5 & 59.7 & 4 & 26.8 & 4.1 \\ % GEORGE
-SVReg & 20 & 77 & 2 & 8.4 & 2.3 \\
-VICReg + motion & 8 & 67 & 3 & 32.0 & 3.3 \\
+\review{No regularizer} & \review{700} & \review{25} & \review{26} & \review{75.2} & \review{17.2} & \review{$2.84\times10^{-6}$} \\
+\review{SIGReg} & \review{700} & \review{31} & \review{20} & \review{68.7} & \review{15.0} & \review{$3.22\times10^{-6}$} \\
+\review{VICReg} & \review{547} & \review{29.5} & \review{32} & \review{82.9} & \review{18.2} & \review{0.114} \\
+\review{Pooled VICReg} & \review{685} & \review{59.7} & \review{4} & \review{26.8} & \review{4.1} & \review{0.246} \\ % GEORGE
+\review{SVReg} & \review{700} & \review{77} & \review{2} & \review{8.4} & \review{2.3} & \review{0.394} \\
+\review{VICReg + motion} & \review{88} & \review{67} & \review{3} & \review{32.0} & \review{3.3} & \review{0.195} \\
 % E010, seed 4, contexts 11/3, update 547. Average each 4x4 map before centering across clips.
-H-JEPA & 0.5 & 21.5 & 18 & 40.1 & 18.0 \\
+\review{H-JEPA} & \review{547} & \review{21.5} & \review{18} & \review{40.1} & \review{18.0} & \review{0.0182} \\
 \bottomrule
 \end{tabular*}
-\end{table}
+\end{table*}
 
-At update~547 of the same H-JEPA run, the first three training axes captured 24.9\% of the validation variance in the full level~2 grid. \Cref{tab:dimensional} compares the spectra of spatial means across methods.
+\review{Dimensional collapse occurs when most of the variance of the embeddings is concentrated in a small number of directions. Since a frozen probe can only use directions along which clips differ, dimensional collapse limits the number of independent directions available to represent $\alpha$ and $\zeta$. \Cref{tab:dimensional} reports the variance explained by the first principal component, the number of components needed to explain 90\% of the variance, RankMe \citep{garrido2023rankme} and the covariance rank of the validation clip means.} % GEORGE
 
-At batch size 64, adding the pooled terms to VICReg reduced RankMe from 44.1 to 26.8 and the number of components needed for 90\% from five to four, while the first component and the covariance rank changed little (63.6\% to 59.7\% and 4.3 to 4.1).
+\review{Among the baselines, VICReg retained the highest dimensionality, requiring 32 principal components to explain 90\% of the variance, compared with 26 for JEPA without regularization and 20 for SIGReg.}
 
-Among the models evaluated at epoch 20, SVReg showed the strongest signs of dimensional collapse. Its first principal component explained 77\% of the variance, and only two components were needed to explain 90\%, compared with 20 for SIGReg and 26 for JEPA without regularization.
+\review{At batch size 64 and epoch~5, adding pooled regularization reduced RankMe from 44.1 to 26.8 and the number of components required to explain 90\% of the variance from five to four. The variance explained by the first principal component and the covariance rank changed relatively little, from 63.6\% to 59.7\% and from 4.3 to 4.1, respectively.}
 
-This result illustrates a limitation of SVReg. Its variance floor acts on the per-position features, not on the clip means on which the principal components are computed, and 96\% of the variance of these features lies within clips (\cref{sec:average-collapse}).
+\review{Among the models evaluated at epoch~20, SVReg exhibited the strongest dimensional collapse. Its first principal component explained 77\% of the variance, and only two components were needed to explain 90\%. SVReg applies its variance floor to per-position features, where approximately 96\% of the variance lies within clips (\cref{sec:average-collapse}). Even a rank-one covariance matrix can satisfy the variance constraint for a finite set of random projections (Appendix~\ref{app:svreg-rank}).}
 
-\lucas{For $\Sigma=\operatorname{Cov}(Z)$ and a uniform unit vector $u$, $\mathbb E[uu^\top]=I_D/D$, so $\mathbb E[u^\top\Sigma u]=\operatorname{tr}(\Sigma)/D$. Even rank-one covariance can yield zero SVReg loss on a finite draw. Fix a unit vector $v$ and let $\Sigma=a vv^\top$ with $a>0$. Then
-\[
-  \operatorname{std}(Zu_k)=\sqrt{u_k^\top\Sigma u_k}=\sqrt{a}\,|u_k^\top v|.
-\]
-Each $u_k$ is orthogonal to $v$ with probability zero. Thus for finite $K$, $m=\min_{1\le k\le K}|u_k^\top v|>0$ almost surely. For that draw, $a\geq(\gamma/m)^2$ suffices to meet every variance floor.}
+\review{In the optical flow experiment with four-frame clips, the first principal component explained 67\% of the variance, and three principal components explained 90\% of the variance at epoch~8. The model still achieved a $k$-NN MSE of 0.0419 for $\alpha$ (\cref{tab:probe-ablation}), suggesting that even a concentrated representation can retain information relevant to parameter recovery.}
 
-In the motion experiment with four-frame clips, three principal components explained 90\% of the variance at epoch~8. The model still achieved a $k$-NN MSE of 0.0419 for $\alpha$ (\cref{tab:probe-ablation}), suggesting that even a concentrated representation can retain information relevant to parameter recovery.
-
+\review{For H-JEPA with $(C_1,C_2)=(11,3)$, 18 principal components explained 90\% of the variance in the spatially averaged second-level representations at update~547. On the full second-level grid, the first three principal axes fitted on training embeddings captured 24.9\% of the validation variance.}
 
 % DONE (Lucas) Added H-JEPA to fig:average-collapse and tab:dimensional.
 \subsubsection{Average Collapse}
@@ -354,21 +354,25 @@ In the motion experiment with four-frame clips, three principal components expla
 % L2 exports, X_val (1200,8,8,4,4). Share (%) = 100 * mean_tc Var_i(mean_hw X) / mean_tc Var_ihw(X).
 % E010 hjepa-e010-83765-seed4-l1-w2s2c11_l2-w1s2c3, 094df048063f, 0.00033196888963 / 1.1257165491.
 % E011 hjepa-e011-84579-seed6-learned, a5d26a3cc42a, 4.1848959135e-7 / 1.1752648416.
-\caption{Percentage of total feature variance that remains after spatial averaging on validation clips. VICReg and pooled VICReg use batch size 64 at epoch 5. H-JEPA bars show level~2 results for two VICReg runs labeled by context lengths $(C_1,C_2)$. The $(11,3)$ run (seed~4, update~547) also appears in \cref{tab:dimensional}. The $(3,3)$ run (seed~6, update~1,094) uses the configuration in \cref{fig:hjepa}.}
+\caption{Percentage of total feature variance that remains after spatial averaging on validation clips. \review{VICReg uses the step-547 checkpoint of \cref{tab:dimensional}. VICReg (B64) and pooled VICReg use batch size 64 at epoch~5.} H-JEPA bars show level~2 results for two VICReg runs labeled by context lengths $(C_1,C_2)$. The $(11,3)$ run (seed~4, update~547) also appears in \cref{tab:dimensional}. The $(3,3)$ run (seed~6, update~1,094) uses the configuration in \cref{fig:hjepa}.}
 \label{fig:average-collapse}
 \end{figure}
 
 
-JEPA without regularization and SIGReg retained less than 0.002\% of their total variance after spatial averaging (\cref{fig:average-collapse}). Their per-position spreads were also small ($1.4\times10^{-3}$ and $7.8\times10^{-4}$, respectively). SVReg retained 3.7\% and the motion experiment 4.6\%.
+\review{Average collapse occurs when features vary across spatial positions within a clip, but their spatial averages vary little between clips. This matters because the baseline probes receive only the spatial average of each channel. An encoder can therefore satisfy a per-position variance criterion, such as those of VICReg and SVReg, while the inputs to the probes differ little between clips.} % GEORGE
 
-At batch size 64, adding the pooled terms to VICReg increased the between-clip share from 2.4\% to 8.5\%.
+\review{JEPA without regularization and SIGReg retained less than 0.002\% of their total variance after spatial averaging (\cref{fig:average-collapse}). Their per-position RMS spreads were also small ($1.4\times10^{-3}$ and $7.8\times10^{-4}$, respectively), indicating that scale and average collapse occurred simultaneously.}
 
-We further examined whether the variation within clips contained useful information by including the spatial standard deviation of each channel in the probe inputs~\citep[cf.][]{li2019quality}. For pooled VICReg, this reduced the validation MSE, averaged over two seeds, from 0.250 to 0.173 for the linear probe and from 0.228 to 0.130 for $k$-NN (\cref{tab:readouts}).
+\review{At batch size 64 and epoch~5, adding pooled regularization to VICReg increased the between-clip variance share from 2.4\% to 8.5\%, the highest among the evaluated encoders.}
+
+\review{VICReg retained 1.5\% at step~547. SVReg and VICReg with optical flow retained 3.7\% and 4.6\% of their total variance, respectively. Both H-JEPA configurations retained less than 0.03\% of their second-level feature variance after spatial averaging.}
+
+\review{To test whether within-clip variation helped recover the physical parameters, we concatenated each channel's spatial mean and standard deviation, as in \citet{li2019quality}. For pooled VICReg, this reduced the validation MSE, averaged over two seeds, from 0.250 to 0.173 for the linear probe and from 0.228 to 0.130 for $k$-NN (\cref{tab:readouts}). These additional experiments were conducted after the official submission.}
 
 \subsection{Parameter Recovery on Validation Clips}
 \label{sec:validation-probes}
 \begin{table}[ht]
-\caption{Active Matter validation MSE. Mean averages the four probe errors. \lucas{The constant baseline predicts each parameter's training mean on 16-frame clips.} We re-encoded 90 trained two-level H-JEPA checkpoints from 33 runs on the same hardware. The lowest mean used temporal averaging (seed~1, update~547, $C_1=3$, $C_2=6$). \Cref{tab:hjepa-readout} compares readouts.}
+\caption{\review{Validation MSE for predicting $\alpha$ and $\zeta$ using linear and $k$-NN probes on frozen representations. Mean denotes the average of the four probe errors. The constant baseline predicts each parameter's training mean. Training budgets and clip lengths vary across methods. Bold indicates the lowest MSE in each column.}}
 \label{tab:probe-ablation}
 \centering
 \small
@@ -383,62 +387,28 @@ Method & $\alpha$ & $\zeta$ & $\alpha$ & $\zeta$ & Mean \\
 \lucas{Training mean} & \lucas{0.7717} & \lucas{0.8590} & \lucas{0.7717} & \lucas{0.8590} & \lucas{0.8154} \\
 \midrule
 % E007 runs in row order: ptlwnie3, bgevf5pa, zrb7pr2y
-NoReg & 0.1136 & 0.4263 & 0.1193 & 0.3805 & 0.2599 \\
-SIGReg & 0.1359 & 0.4098 & 0.1590 & 0.3466 & 0.2628 \\
-VICReg & 0.2609 & 0.7670 & 1.0467 & 0.6967 & 0.6928 \\
+\review{No regularizer} & \review{0.1136} & \review{0.4263} & \review{0.1193} & \review{0.3805} & \review{0.2599} \\ % GEORGE
+\review{SIGReg} & \review{0.1359} & \review{0.4098} & \review{0.1590} & \review{\textbf{0.3466}} & \review{0.2628} \\
+\review{VICReg} & \review{0.0755} & \review{0.6250} & \review{0.0885} & \review{0.4664} & \review{0.3139} \\
 \midrule
-SVReg & 0.0795 & 0.3736 & 0.3827 & 0.4745 & 0.3276 \\
-% TODO: Replace the cross-reference when validation MSEs by parameter are available for this readout.
-VICReg + Pool & \multicolumn{5}{c}{Probe means in \cref{tab:readouts}} \\
+% Pooled VICReg, batch 64, seed 1, epoch 5, 16-frame spatial means (course scorer, validation).
+\review{Pooled VICReg} & \review{\textbf{0.0392}} & \review{0.4473} & \review{0.0462} & \review{0.4063} & \review{\textbf{0.2348}} \\ % GEORGE
+\review{SVReg} & \review{0.0795} & \review{\textbf{0.3736}} & \review{0.3827} & \review{0.4745} & \review{0.3276} \\
+% Continuous motion. Reported linear mean 0.3063, kNN mean 0.3158.
+\review{VICReg + motion} & \review{0.1171} & \review{0.4955} & \review{\textbf{0.0419}} & \review{0.5897} & \review{0.3110} \\
 % E012 results.tsv, hjepa-e004-e005-81550-seed1-l1-w2s2c3_l2-w1s2c6, step 547, time_mean.
 H-JEPA & 0.2162 & 0.5421 & 0.3917 & 0.7435 & 0.4734 \\
-% Continuous motion. Reported linear mean 0.3063, kNN mean 0.3158.
-VICReg + motion & 0.1171 & 0.4955 & 0.0419 & 0.5897 & 0.3110 \\
 \bottomrule
 \end{tabular*}
 \end{table}
 
 Despite their small between-clip shares, JEPA without regularization and SIGReg achieved mean validation errors of 0.260 and 0.263, respectively (\cref{tab:probe-ablation}). The probes standardize each feature, so the between-clip share alone does not determine how much information the probes can recover.
 
-\begin{table}[ht]
-\caption{H-JEPA validation MSE. Each pair uses the same weights and clips, with probes retuned for each readout. At update~547 of the run in \cref{tab:probe-ablation}, validation selected $k=5$ for flattening and $k=20$ for temporal averaging. Temporal averaging lowered mean MSE at all 90 trained checkpoints. With this readout, only two outperformed their own initialization. The best of 33 archived A100 exports (seed~7, update~1,641) scored 0.4396 with temporal averaging and 0.8820 after local re-encoding.}
-\label{tab:hjepa-readout}
-\centering
-\small
-\setlength{\tabcolsep}{2pt}
-\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrrr@{}}
-\toprule
-Checkpoint & Readout & Linear & $k$-NN & Mean \\
-\midrule
-% E012 results.tsv, same run as tab:probe-ablation, matched steps 0 and 547.
-Untrained & Flatten & 0.4529 & 1.5902 & 1.0216 \\
-          & Time mean & 0.4534 & 0.5278 & 0.4906 \\
-\midrule
-Update 547 & Flatten & 0.4512 & 1.1994 & 0.8253 \\
-           & Time mean & 0.3792 & 0.5676 & 0.4734 \\
-\midrule
-% E012 results.tsv, unweighted mean over eligible checkpoint pairs.
-All 90 & Flatten & 0.6174 & 1.3520 & 0.9847 \\
-       & Time mean & 0.5844 & 0.8559 & 0.7201 \\
-\bottomrule
-\end{tabular*}
-\end{table}
-
 \lucas{Averaging over time helped $k$-NN more than linear regression (\cref{tab:hjepa-readout}). At update~547, it reduced $k$-NN MSE from 1.1994 to 0.5676. With the same temporal mean, the untrained encoder scored 0.5278. The gain over initialization in the combined score came from the linear probe.}
-
-\begin{figure*}[t]
-  \centering
-  \input{figures/hjepa-readout.tex}
-  \caption{A one-state shift of validation window~600 at the checkpoint in \cref{tab:hjepa-readout} (seed~1, update~547, $C_1=3$, $C_2=6$). Flattening replaces all five neighbors. Temporal averaging retains all 20. Each stack shows a level~2 state labeled by its original frame pair. Color shows the first channel relative to its training mean at each spatial position. Both probes use all eight channels. Dots show neighbors' $\zeta$ values after the shift, with retained neighbors filled. The dashed line marks the true $\zeta=15$.}
-  \label{fig:hjepa-readout}
-\end{figure*}
-
-% E012 shift_sweep.tsv, 90 checkpoints x 1,200 validation windows, fixed k=20.
-\lucas{Flattening compares states at matching time indices, even though $\alpha$ and $\zeta$ are constant throughout a simulation. We moved the first encoded state of each validation clip to the end, leaving the training clips unchanged. \Cref{fig:hjepa-readout} shows the probes selected in \cref{tab:hjepa-readout}. For the comparison across 90 checkpoints, we fixed $k=20$ for both readouts. Flattening retained 11.4 neighbors on average and changed 75.8\% of the $\zeta$ predictions. Temporal averaging preserved every neighbor (\cref{app:hjepa-probes}).}
 
 \subsection{Separating Pooling from Batch Size}
 \label{sec:pooling-ablation}
-\begin{table}[t]
+\begin{table}[ht]
 \caption{Test MSE at epoch 5, averaged over seeds 1 and 2 (16-frame clip means, 128 features). Bold indicates the lowest value in each column.}
 \label{tab:pooling}
 \centering
@@ -454,16 +424,16 @@ Batch 64 + pooled terms & \textbf{0.234} & 0.224 \\
 \end{tabular}
 \end{table}
 
-Reducing the effective batch size from 256 to 64 reduces the mean test error from 0.338 to 0.204 for the linear probe and from 0.354 to 0.284 for $k$-NN (\cref{tab:pooling}). Over five epochs, the smaller batch size also allows roughly four times as many optimizer updates (685 instead of about 170). We scaled the learning rate with the square root of the batch size~\citep[cf.][]{malladi2022sdes}.
+\review{Reducing the effective batch size from 256 to 64 reduces the mean test error from 0.338 to 0.204 for the linear probe and from 0.354 to 0.284 for $k$-NN (\cref{tab:pooling}). Over five epochs, the smaller batch size also allows roughly four times as many optimizer updates (685 instead of about 170). We scaled the learning rate with the square root of the batch size, following the rule derived by \citet{malladi2022sdes} for adaptive optimizers.}
 
 At batch size 64, the pooled terms reduce the test $k$-NN error from 0.284 to 0.234 and increase the linear error from 0.204 to 0.224. Both seeds show this trade-off. The increase in linear error on $\zeta$ outweighs the improvement on $\alpha$. Appendix~\ref{app:pooling} gives the breakdown by seed and parameter and the validation curves by epoch.
 
 \subsection{Final Test Evaluation}
 \label{sec:final-test}
-% TODO: Verify the selected encoder, frame count, dimension and both test MSEs against the submitted file's receipt.
-Before test evaluation, we selected the export with the lowest average of the linear and $k$-NN validation MSEs. The selected epoch-6 checkpoint of pooled VICReg + contrastive used the 32-frame mean + std readout (256 features per window). Its validation MSE was 0.110 for the linear probe and 0.113 for $k$-NN.
+% Receipt: BaGoBu.npz, course score.py --test, F = 16, d = 128. Validation: seed 1 0.2433 / 0.2263, seed 2 0.2560 / 0.2295. % GEORGE
+\review{We submitted pooled VICReg (batch size 64, epoch~5) with the reference readout, the spatial mean of each channel over a 16-frame clip (128 features). Before evaluating on test, we chose seed~1 over seed~2 because it had the lower validation MSE for both probes (linear 0.243 vs.\ 0.256, $k$-NN 0.226 vs.\ 0.230). On test, the course scorer gave an MSE of 0.219 for the linear probe and 0.251 for $k$-NN (0.249 with the probe implementation used for \cref{tab:pooling} and \cref{app:pooling}).} % GEORGE
 
-On test, the linear probe achieved an MSE of 0.125 ($\alpha$ 0.041, $\zeta$ 0.209) and $k$-NN achieved 0.137 ($\alpha$ 0.048, $\zeta$ 0.225). The selected variant trained for one more epoch than pooled VICReg, so this comparison cannot isolate the effect of the contrastive terms. Appendices~\ref{app:readouts} and~\ref{sec:run-level} give the readout and checkpoint comparisons.
+\review{We developed the readouts of \cref{app:readouts} and the run-level terms of \cref{sec:run-level} after this submission, so they did not inform its selection.} % GEORGE
 
 \section{Compute and Reproducibility}
 \label{sec:compute} % GEORGE
@@ -479,7 +449,7 @@ On test, the linear probe achieved an MSE of 0.125 ($\alpha$ 0.041, $\zeta$ 0.20
 % Of the remaining W&B IDs, 334 have positive _runtime and one GPU in system
 % metrics, 37 have zero runtime and 6 lack GPU telemetry.
 \begin{table}[ht]
-\caption{Recorded compute by GPU model, including interrupted runs. Each job used one GPU. We rounded after summing. These totals exclude the local H-JEPA re-encoding in \cref{tab:hjepa-readout}, which took 3.7 hours on Apple silicon (GPU for the frame CNN, CPU for subsequent layers).}
+\caption{\review{Recorded GPU use across all experiments, including interrupted runs. Each job used one GPU. We rounded the totals after summing.}}
 \label{tab:compute}
 \centering
 \small
@@ -496,27 +466,25 @@ T4 & 4 & 0.67 \\
 \end{tabular*}
 \end{table}
 
-We recorded \textbf{449.81 GPU-hours} across 103 training attempts and 39 separate benchmarks, implementation checks and probe jobs (\cref{tab:compute}). The standard and rapid H-JEPA experiments, including single-level controls, used 111.66 A100 GPU-hours across seeds 0--7. All 103 attempts used FP32 parameters, with BF16 mixed precision in 21 of them.
+\review{\textbf{Recorded compute.} Across all methods, we recorded \textbf{449.81 GPU-hours} for 103 training attempts and 39 additional jobs covering benchmarks, implementation checks, and probe evaluation (\cref{tab:compute}). All 103 training attempts used FP32 parameters, and 21 also used BF16 mixed precision. This total excludes local re-encoding (Appendix~\ref{app:hjepa-probes}) and optical flow preprocessing.}
 
-Another 334 runs logged a single GPU and elapsed time without a GPU-hour counter. Assuming each held its GPU throughout the recorded runtime adds 509.60 GPU-hours, bringing the project estimate to \textbf{959 GPU-hours}. CPU time for optical-flow preprocessing was unavailable.
-
-\textbf{Dataset.} The public \href{https://huggingface.co/datasets/polymathic-ai/active_matter}{Active Matter dataset}~\citep{maddu2024learning,ohana2024well} contains 175 training, 24 validation and 26 test trajectories. Each trajectory has 81 frames at $256\times256$ resolution. For the baseline, we evaluated all 50 windows per trajectory by sliding a 16-frame context and its 16-frame target forward one frame at a time.
+\review{\textbf{Dataset.} The public \href{https://huggingface.co/datasets/polymathic-ai/active_matter}{Active Matter dataset}~\citep{maddu2024learning,ohana2024well} contains 175 training, 24 validation and 26 test trajectories. Each trajectory has 81 frames at $256\times256$ resolution. For experiments with a 16-frame context and a 16-frame target, sliding the window forward one frame at a time yielded 50 windows per trajectory.}
 
 % Suppress identifying links in the anonymous ICML build.
 \begingroup
 \newcommand{\projectlink}[2]{\ificmlshowauthors\href{#1}{#2}\else#2\fi}
-\textbf{Code, runs and weights.} Our public \projectlink{https://github.com/lbxa/jepacollapse}{GitHub repository} contains the training and evaluation code, experiment configurations and dependency lockfile. We logged run configurations and metrics in \projectlink{https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse}{Weights \& Biases} and stored model weights and frozen embeddings in a \projectlink{https://huggingface.co/buckets/ds-ga-1008-fl26/jepacollapse}{private Hugging Face bucket}. For H-JEPA, the run ID identifies the folder containing the selected checkpoint and \texttt{embeddings.npz}. Each archive pairs embeddings with window IDs and $(\alpha,\zeta)$ labels for all three splits.
+\review{\textbf{Code, runs and weights.} Our public \projectlink{https://github.com/lbxa/jepacollapse}{GitHub repository} contains the training and evaluation code, experiment configurations and dependency lockfile. We logged run configurations and metrics in \projectlink{https://forge.coreweave.com/wandb/noga-nyu/JEPA-anti-collapse}{Weights \& Biases} and stored model weights and frozen embeddings in a \projectlink{https://huggingface.co/buckets/ds-ga-1008-fl26/jepacollapse}{private Hugging Face bucket}.}
 \par\endgroup
 
 \section{Limitations and Ethics}
 
 \lucas{\textbf{Overlapping windows.} Each of 24 validation trajectories contributes 50 windows. Adjacent 16-frame contexts share 15 frames, so the 1,200 windows are not independent observations.}
 
-\textbf{Seeds and budgets.} The batch-size and pooling comparisons use two seeds, and pooled VICReg + contrastive uses one. The discrepancy here between validation and test is largest for $\zeta$. For example, the $k$-NN error on $\zeta$ of pooled seed 1 is 0.400 on validation and 0.456 on test. 
+\review{\textbf{Seeds and budgets.} The batch-size and pooling comparisons use two seeds, and pooled VICReg + contrastive uses one. The discrepancy here between validation and test is largest for $\zeta$. For example, the $k$-NN error on $\zeta$ of pooled seed 1 is 0.406 on validation and 0.461 on test.} % GEORGE
 
-\textbf{Selection.} Readouts and checkpoints were selected on validation, but the epoch-6 file of pooled VICReg + contrastive was selected among twelve candidates (three checkpoints and four readouts) and each pooled seed among four. A larger number of candidates makes a low validation error more likely to occur by chance~\citep{cawley2010overfitting}.
+\review{\textbf{Selection.} We chose the submitted file between two seeds on validation. The appendix results were selected among more candidates, the contrastive file among twelve (three checkpoints and four readouts), which makes a low validation error more likely to occur by chance~\citep{cawley2010overfitting}.} % GEORGE
 
-\textbf{Training budgets.} The regularizer comparison used a cosine learning-rate schedule, microbatches of two windows, a prediction weight of 2 and one seed per configuration. \Cref{tab:dimensional} reports epoch 20 for prediction alone, SIGReg and SVReg with 256 windows per update. The VICReg baseline in \cref{tab:dimensional,tab:probe-ablation} uses 8 windows per update at epoch 20. For the matched pooling comparison in \cref{fig:average-collapse}, we use the separate epoch-5 VICReg run with 64 windows per update. We evaluated the separate SVReg run with 8 windows per update at epoch 8. The two SVReg runs differ in both windows per update and updates per epoch. The pooling comparison uses epoch 5, except for pooled VICReg + contrastive at epoch 6. We do not directly compare probe errors across these training budgets. The variance measurements of the 5-epoch runs use clean clips while the training clips are noisy, and those of the prediction-only and batch-256 encoders use a single seed.
+\review{\textbf{Training budgets.} We evaluated VICReg after 547 updates with 8 windows per update and unregularized JEPA, SIGReg, and SVReg after 700 updates with 256 windows per update. With one seed per configuration and different numbers of updates, we cannot isolate the effect of regularization. The two-sample estimates may also have limited how effectively SIGReg encouraged Gaussian projections. For the pooling comparison (\cref{fig:average-collapse}), we matched both models at 64 windows per update and epoch~5. We measured variance on clean clips after training with noise.} % GEORGE
 
 \textbf{Physical scope.} All experiments use a single simulated system. The JEPA recipe adds Gaussian noise with $\sigma=1$ to every training clip, and we did not measure its effect on the recovery of $\zeta$. We make no claim about generalization to other systems or parameter ranges.
 
@@ -524,9 +492,11 @@ Another 334 runs logged a single GPU and elapsed time without a GPU-hour counter
 \textbf{Ethics.} The data are simulations and contain no personal information. The main cost is compute. Each five-epoch full-size run used about 4.4--5.8 A100 GPU-hours, and \cref{sec:compute} reports the total.
 
 \section{Conclusion}
-\lucas{Our pooled VICReg method performed best overall on Active Matter. The contrastive variant with a 32-frame mean and standard deviation readout achieved the lowest test MSE averaged across probes (0.131). At batch size 64 and epoch~5, regularizing clip means lowered this average from 0.244 to 0.229 as $k$-NN gains outweighed higher linear error.}
+\review{\lucas{Pooled VICReg gave the lowest mean validation MSE of the methods in \cref{tab:probe-ablation} (0.235). Our submitted encoder, pooled VICReg (seed~1) with the 16-frame clip-mean readout, achieved a test MSE of 0.219 for the linear probe and 0.251 for $k$-NN. The gain came from $\alpha$. Against VICReg at the same batch size, the pooled terms reduced the error on $\alpha$ for both probes, but increased the linear error on $\zeta$ (test: 0.338 to 0.389).}} % GEORGE
 
-\lucas{VICReg yielded the highest effective rank for clip means. With SIGReg or no regularizer, we observed severe average collapse. We also trained H-JEPA with VICReg at both levels for two epochs. Temporal averaging lowered mean validation MSE relative to flattening at all 90 checkpoints, yet only two improved on initialization with this readout. Longer runs with matched single-level controls could establish whether a second prediction timescale improves parameter recovery.}
+\review{\lucas{VICReg had the highest RankMe for clip means (82.9), yet its mean validation MSE (0.314) exceeded those of unregularized JEPA and SIGReg. These two baselines retained less than 0.002\% of their variance after spatial averaging, yet ranked second and third (0.260 and 0.263). SVReg kept the largest spread but concentrated 90\% of the variance of the clip means in two components. The optical-flow objective concentrated it in three, yet gave the lowest $k$-NN error on $\alpha$ (0.042).}} % GEORGE
+
+\review{\lucas{On validation, the readout mattered more than batch size or the pooled terms. Adding the spatial standard deviation of each channel and averaging two consecutive clips halved the error of the frozen pooled encoders (linear 0.250 to 0.125, $k$-NN 0.228 to 0.114; \cref{app:readouts}). H-JEPA, trained for two epochs, improved on its untrained initialization at only two of 90 checkpoints, so testing a second prediction timescale requires longer runs with matched single-level controls.}} % GEORGE
 
 \section*{Statement of Contributions}
 \textbf{Lucas Barbosa.} Designed experiments, built the shared training and evaluation infrastructure, and ran JEPA baselines. Led the H-JEPA study, adapting the model to Active Matter and analyzing representation collapse and parameter recovery across prediction timescales.
@@ -537,18 +507,42 @@ Another 334 runs logged a single GPU and elapsed time without a GPU-hour counter
 
 \textbf{LLM use.} We used large language models to help write code, edit parts of the report, and format the paper in \LaTeX.
 
-\renewcommand{\refname}{References [TODO - add as we go]}
+\renewcommand{\refname}{References}
 \bibliography{main}
 \bibliographystyle{icml2026}
 
-\newpage
+\clearpage
 \appendix
+\suppressfloats[t]
 % GEORGE
 
-\section{Reading Out Within-Clip Spread}
+\section{\review{Additional Pooling Experiments}}
+\label{app:pooling}
+\subsection{\review{Test Error by Seed and Parameter}}
+\label{app:pooling-by-parameter}
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/pooling_by_parameter.pdf}
+\caption{\review{Test MSE by parameter at batch size 64, epoch 5. For each parameter, VICReg appears on the left and pooled VICReg on the right. Markers show individual runs (seeds 1 and 2) and horizontal bars show their mean.}}
+\label{fig:pooling-by-parameter}
+\end{figure}
+
+\review{At batch size 64, adding the pooled terms reduced $k$-NN test MSE from 0.295 to 0.249 for seed~1 and from 0.273 to 0.219 for seed~2. Linear MSE rose from 0.213 to 0.219 and from 0.195 to 0.228, respectively. \Cref{fig:pooling-by-parameter} shows how the two parameters contributed to the means in \cref{tab:pooling}. The pooled terms reduced the error on $\alpha$ for both probes. On $\zeta$, they reduced the $k$-NN error (0.489 to 0.422) but increased the linear error (0.338 to 0.389).}
+
+\subsection{\review{Validation Error by Epoch}}
+\label{app:epochs}
+% Table tab:readouts reports 0.228 for the pooled 16-frame means averaged over two seeds.
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\columnwidth]{figures/epochs_by_batch.pdf}
+\caption{\review{Validation MSE by epoch for VICReg at four effective batch sizes and pooled VICReg at batch size 64 (16-frame clip means). Solid and dashed lines show seeds 1 and 2, respectively. Most runs have no epoch-3 checkpoint.}}
+\label{fig:epochs-by-batch}
+\end{figure}
+\review{We compare checkpoints at a fixed epoch because the best epoch depends on batch size (\cref{fig:epochs-by-batch}). At batch size 16, the linear validation error was lowest at epoch~2 for both seeds. For seed~1, it rose from 0.206 at epoch~2 to 0.286 at epoch~5. At batch size 64, linear validation error decreased through epoch~5.}
+
+\section{\review{Alternative Representation Readouts}}
 \label{app:readouts}
-\todo[inline]{GEORGE}
-\begin{table}[t]
+\begin{table}[ht]
 \caption{Validation MSE of the frozen pooled VICReg encoders (batch size 64, epoch 5) with four readouts, averaged over seeds 1 and 2. Mean + std concatenates the spatial mean and standard deviation of each channel. The 32-frame readout averages the vectors of the two consecutive 16-frame clips of a window.}
 \label{tab:readouts}
 \centering
@@ -567,64 +561,51 @@ Readout & Features & Linear & $k$-NN \\
 
 \Cref{tab:readouts} compares four readouts of the same frozen encoders on validation. Adding the spatial standard deviation and averaging two consecutive clips reduces both errors by about half relative to the reference readout, from 0.250 to 0.125 for the linear probe and from 0.228 to 0.114 for $k$-NN. On validation, this change is larger than those obtained with the batch size and the pooled terms. Both probes rank the four readouts in the same order. The course scorer accepts 16- and 32-frame windows with up to 1{,}024 features, and readouts were selected on validation only.
 
-\section{Run-Level Contrastive Terms}
+\section{\review{Run-Level Contrastive Regularization}}
 \label{sec:run-level}
-\todo[inline]{GEORGE}
 The pooled terms require the clip means to be spread out, but do not specify which differences between clips should be preserved. We add a contrastive objective on pairs of clips from the same simulation. Each training item consists of a 16-frame context clip and the following 16 frames of the same simulation. We treat the two clips as a positive pair and clips from other items as negatives. This pairing uses only temporal adjacency within a simulation, which the JEPA objective already uses, and no $\alpha$ or $\zeta$ labels are used during training.
 
-For each clip, we compute the spatial mean and standard deviation of every channel (256 values) and map them with a projector (linear $256\!\to\!512$, LayerNorm, GELU, linear $512\!\to\!256$) that is discarded after training. The InfoNCE loss~\citep{oord2018representation}, with temperature 0.1, is computed between each context projection and the target projections of the micro-batch together with a queue of the 256 most recent target projections~\citep[cf.][]{he2020momentum}. A persistence term applies the VICReg loss~\citep{bardes2022vicreg} to the same pair, with invariance, variance and covariance coefficients 25, 25 and 1. The total loss is
+\review{For each clip, we compute the spatial mean and standard deviation of every channel (256 values) and map them with a projector (linear $256\!\to\!512$, LayerNorm, GELU, linear $512\!\to\!256$) that is discarded after training. The InfoNCE loss~\citep{oord2018representation}, with temperature 0.1, is computed between each context projection and the target projections of the micro-batch and a queue of the 256 most recent target projections. The queue follows the design of MoCo~\citep{he2020momentum}. A persistence term applies the VICReg loss~\citep{bardes2022vicreg} to the same pair, with invariance, variance and covariance coefficients 25, 25 and 1. The total loss is}
 \begin{equation}
 \mathcal L = \mathcal L_{\text{JEPA+VICReg}} + \mathcal L_{\text{pooled}} + 3\,\mathcal L_{\text{InfoNCE}} + 0.2\,\mathcal L_{\text{persist}},
 \end{equation}
-where $\mathcal L_{\text{pooled}}$ is the loss of \cref{sec:pooled-vicreg}. We chose the InfoNCE coefficient such that its contribution at chance level, with a full queue, is approximately 0.6 times the baseline loss, measured over 40 batches. The runs reported here used an implementation in which the variance coefficient of the persistence term was halved twice, giving 12.5 instead of 25. We fixed this after the runs and refer to the reported model as the pre-fix variant.
+\review{where $\mathcal L_{\text{pooled}}$ is the loss of \cref{sec:pooled-vicreg}. We chose the InfoNCE coefficient such that its contribution at chance level, with a full queue, is approximately 0.6 times the baseline loss, measured over 40 batches. The runs reported here used an implementation in which the variance coefficient of the persistence term was halved, giving 12.5 instead of 25. We fixed this after the runs and refer to the reported model as the pre-fix variant.} % GEORGE
 
-\begin{table}[t]
+\begin{table}[ht]
 \caption{Test MSE with the 32-frame mean + std readout ($\alpha$ / $\zeta$ in parentheses). Pooled VICReg is trained for 5 epochs (685 updates). Pooled + contrastive is the pre-fix variant of \cref{sec:run-level} at epoch 6 (822 updates), selected on validation among three checkpoints, seed 1. Each file was evaluated on test once.}
 \label{tab:run-level}
 \centering
 \footnotesize
 \setlength{\tabcolsep}{2.5pt}
-\begin{tabular}{lll}
+\begin{tabular}{@{}lll@{}}
 \toprule
 Encoder & Linear & $k$-NN \\
 \midrule
 Pooled, seed 1 & 0.115 (0.020/0.211) & 0.190 (0.023/0.356) \\
 Pooled, seed 2 & 0.177 (0.045/0.309) & 0.163 (0.037/0.290) \\
 Pooled, mean & 0.146 & 0.177 \\
-Pooled + contrastive & 0.125 (0.041/0.209) & \textbf{0.137} (0.048/0.225) \\
+\review{\shortstack[l]{Pooled +\\contrastive}} & \review{0.125 (0.041/0.209)} & \review{\textbf{0.137} (0.048/0.225)} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 On validation, the run-level terms do not improve over the pooled baseline with the same training budget. After five epochs, pooled VICReg + contrastive obtains 0.141 (linear) and 0.146 ($k$-NN), compared with 0.102 and 0.127 for pooled seed 1. With the longer training schedule, the epoch-6 checkpoint obtains 0.110 and 0.113. On test (\cref{tab:run-level}), it has the lowest $k$-NN error of the three encoders (0.137, against 0.190 and 0.163) and a linear error of 0.125, between those of the two pooled seeds. The improvement comes from $\zeta$. The error on $\alpha$ is higher than the pooled mean for both probes (linear: 0.041 vs.\ 0.033; $k$-NN: 0.048 vs.\ 0.030). This result is based on a single seed of the pre-fix variant, which was trained for 137 more updates and selected among more checkpoints than the baseline, and we cannot attribute the difference to the run-level terms.
 
-\section{Additional Pooling Ablations}
-\label{app:pooling}
-\subsection{Test Error by Seed and Parameter}
-\label{app:pooling-by-parameter}
-\begin{figure}[tbp]
-\centering
-\includegraphics[width=\columnwidth]{figures/pooling_by_parameter.pdf}
-\caption{Test MSE by parameter at batch size 64, epoch 5. For each parameter, VICReg appears on the left and pooled VICReg on the right. Markers show individual runs (seeds 1 and 2) and horizontal bars show their mean.}
-\label{fig:pooling-by-parameter}
-\end{figure}
-
-At batch size 64, adding the pooled terms reduced $k$-NN test MSE from 0.295 to 0.249 for seed~1 and from 0.273 to 0.219 for seed~2. Linear MSE rose from 0.213 to 0.219 and from 0.195 to 0.228, respectively. \Cref{fig:pooling-by-parameter} shows how the two parameters contributed to the means in \cref{tab:pooling}. The pooled terms reduced the error on $\alpha$ for both probes. On $\zeta$, they reduced the $k$-NN error (0.489 to 0.422) but increased the linear error (0.338 to 0.389).
-
-\subsection{Validation Error by Epoch}
-\label{app:epochs}
-% TODO (George) Check seed coverage for the draft's validation k-NN comparison (0.233 to 0.224).
-% Table tab:readouts reports 0.228 for the pooled 16-frame means averaged over two seeds.
-\begin{figure}[tbp]
-\centering
-\includegraphics[width=\columnwidth]{figures/epochs_by_batch.pdf}
-\caption{Validation MSE by epoch for VICReg at four effective batch sizes and pooled VICReg at batch size 64 (16-frame clip means). Solid and dashed lines show seeds 1 and 2, respectively. Most runs have no epoch-3 checkpoint.}
-\label{fig:epochs-by-batch}
-\end{figure}
-We compare checkpoints at a fixed epoch because the best epoch depends on batch size (\cref{fig:epochs-by-batch}). At batch size 16, the linear validation error was lowest at epoch~2 for both seeds. For seed~1, it rose from 0.206 at epoch~2 to 0.286 at epoch~5. At batch size 64, linear validation error decreased through epoch~5.
-
-\section{Adapting H-JEPA to Clip-Level Probes}
+\section{\review{Adapting H-JEPA to Clip-Level Probes}}
 \label{app:hjepa-probes}
+
+\review{\textbf{H-JEPA compute and checkpoints.} The standard and rapid H-JEPA experiments, including single-level controls, accounted for 111.66 A100 GPU-hours across seeds 0--7 (\cref{tab:compute}). Local re-encoding for \cref{tab:hjepa-readout} took an additional 3.7 hours on Apple silicon, using the GPU for the frame CNN and the CPU for subsequent layers. The run ID identifies the folder containing the selected checkpoint and \texttt{embeddings.npz}. Each archive pairs embeddings with window IDs and $(\alpha,\zeta)$ labels for all three splits.}
+
+
+\review{We re-encoded 90 trained two-level H-JEPA checkpoints from 33 runs on the same hardware. The H-JEPA result in \cref{tab:probe-ablation} corresponds to the lowest mean validation MSE among these checkpoints, obtained with temporal averaging (seed~1, update~547, $C_1=3$, $C_2=6$). \Cref{tab:hjepa-readout} compares readouts.}
+
+
+\begin{figure*}[t]
+  \centering
+  \input{figures/hjepa-readout.tex}
+  \caption{\review{A one-state shift of validation window~600 at the checkpoint in \cref{tab:hjepa-readout} (seed~1, update~547, $C_1=3$, $C_2=6$). Flattening replaces all five neighbors. Temporal averaging retains all 20. Each stack shows a level~2 state labeled by its original frame pair. Color shows the first channel relative to its training mean at each spatial position. Both probes use all eight channels. Dots show neighbors' $\zeta$ values after the shift, with retained neighbors filled. The dashed line marks the true $\zeta=15$.}}
+  \label{fig:hjepa-readout}
+\end{figure*}
 
 \lucas{The evaluator accepts one vector of at most 1,024 features per clip. During training, the second predictor in \cref{fig:hjepa} uses every other frame pair. At evaluation, we freeze $E_1$ and $E_2$ and apply the same pointwise map $v_i=E_2(s_i)$ to every observed pair. The training sequence corresponds to $u_j=v_{2j}$. The probes use only the first 16 frames and neither predictor.}
 
@@ -634,6 +615,35 @@ We compare checkpoints at a fixed epoch because the best epoch depends on batch 
   \qquad r_{\mathrm{mean}}=\frac{1}{T}\sum_{i=0}^{T-1}v_i .
 \]
 \lucas{Frame pairs give $T=8$. One run used six-frame windows at stride two, giving $T=6$. We standardize each feature using its training mean and standard deviation. The temporal mean preserves all 16 spatial locations. The spatial means in \cref{fig:average-collapse} preserve time and average over locations.}
+
+% Moved from the validation results section. % GEORGE
+\begin{table}[ht]
+\caption{\review{H-JEPA validation MSE. Each pair uses the same weights and clips, with probes retuned for each readout. At update~547 of the run in \cref{tab:probe-ablation}, validation selected $k=5$ for flattening and $k=20$ for temporal averaging. Temporal averaging lowered mean MSE at all 90 trained checkpoints. With this readout, only two outperformed their own initialization. The best of 33 archived A100 exports (seed~7, update~1,641) scored 0.4396 with temporal averaging and 0.8820 after local re-encoding.}}
+\label{tab:hjepa-readout}
+\centering
+\small
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llrrr@{}}
+\toprule
+\review{Checkpoint} & \review{Readout} & \review{Linear} & \review{$k$-NN} & \review{Mean} \\
+\midrule
+% E012 results.tsv, same run as tab:probe-ablation, matched steps 0 and 547.
+\review{Untrained} & \review{Flatten} & \review{0.4529} & \review{1.5902} & \review{1.0216} \\
+           & \review{Time mean} & \review{0.4534} & \review{0.5278} & \review{0.4906} \\
+\midrule
+\review{Update 547} & \review{Flatten} & \review{0.4512} & \review{1.1994} & \review{0.8253} \\
+            & \review{Time mean} & \review{0.3792} & \review{0.5676} & \review{0.4734} \\
+\midrule
+% E012 results.tsv, unweighted mean over eligible checkpoint pairs.
+\review{All 90} & \review{Flatten} & \review{0.6174} & \review{1.3520} & \review{0.9847} \\
+        & \review{Time mean} & \review{0.5844} & \review{0.8559} & \review{0.7201} \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+% Moved from the validation results section. % GEORGE
+% E012 shift_sweep.tsv, 90 checkpoints x 1,200 validation windows, fixed k=20.
+\review{\lucas{Flattening compares states at matching time indices, even though $\alpha$ and $\zeta$ are constant throughout a simulation. We moved the first encoded state of each validation clip to the end, leaving the training clips unchanged. \Cref{fig:hjepa-readout} shows the probes selected in \cref{tab:hjepa-readout}. For the comparison across 90 checkpoints, we fixed $k=20$ for both readouts. Flattening retained 11.4 neighbors on average and changed 75.8\% of the $\zeta$ predictions. Temporal averaging preserved every neighbor (\cref{app:hjepa-probes}).}}
 
 \lucas{We fixed $k=20$ and cyclically shifted each validation sequence before standardization. For each readout, we counted the training windows shared by the original and shifted neighbor sets. A one-state shift changed 81,895 of 108,000 predictions of $\zeta$ under flattening (1,200 windows at each of 90 checkpoints). The temporal mean is invariant to any permutation of the encoded states. It also reduces the feature count, so this diagnostic alone cannot explain the MSE difference.}
 
@@ -664,5 +674,14 @@ Shift & Kept & $\widehat{\zeta}$ & Mean kept & Changed \\
 \bottomrule
 \end{tabular*}
 \end{table}
+
+
+\section{\review{Rank-One Solutions to the SVReg Variance Constraint}}
+\label{app:svreg-rank}
+\review{For $\Sigma=\operatorname{Cov}(Z)$ and a uniform unit vector $u$, $\mathbb E[uu^\top]=I_D/D$, so $\mathbb E[u^\top\Sigma u]=\operatorname{tr}(\Sigma)/D$. Even rank-one covariance can yield zero SVReg loss on a finite draw. Fix a unit vector $v$ and let $\Sigma=a vv^\top$ with $a>0$. Then}
+\[
+  \operatorname{std}(Zu_k)=\sqrt{u_k^\top\Sigma u_k}=\sqrt{a}\,|u_k^\top v|.
+\]
+\review{Each $u_k$ is orthogonal to $v$ with probability zero. Thus for finite $K$, $m=\min_{1\le k\le K}|u_k^\top v|>0$ almost surely. For that draw, $a\geq(\gamma/m)^2$ suffices to meet every variance floor.}
 
 \end{document}
